@@ -38,7 +38,7 @@ Each rule is checkable from code and repository tooling. A finding must cite the
 
 ## Procedure
 
-**1. Scope.** Resolve `target` to a list of Go files. Refuse if it matches more than 12 non-test files. Check that `git status --porcelain -- <target>` (and its direct test file, if any) is empty; if the target has uncommitted changes, stop and ask the user to commit or stash them before auditing so the scan, scratch worktrees (`HEAD`), and generated patches all match. Record the file sizes and the names of the direct test files.
+**1. Scope.** Resolve `target` to a list of Go files. Refuse if it matches more than 12 non-test files. Check that `git status --porcelain -- <package-of-target>` is empty; if any file in the target's package has uncommitted changes, stop and ask the user to commit or stash them before auditing so the scan, scratch worktrees (`HEAD`), and generated patches all match. Record the file sizes and the names of the direct test files.
 
 **2. Scan.** Apply the checks from the quality model. For each finding, record: rule id, file, line, the exact line text, a one-sentence reason, and a severity (`error` for correctness or a failing gate, `warning` for a budget or style rule, `note` for a judgement call).
 
