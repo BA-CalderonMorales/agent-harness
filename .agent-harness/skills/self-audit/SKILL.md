@@ -52,10 +52,12 @@ git worktree add --detach tmp/self-audit/base HEAD
 
 Record the pass and fail list. If the baseline already fails, stop and report that; do not propose changes on a red baseline.
 
-**4. Propose.** For each `error` or `warning` finding that is not an architecture item (rule 4), write the smallest change that fixes it. Apply it only in a second scratch worktree:
+**4. Propose.** For each `error` or `warning` finding that is not an architecture item (rule 4), write the smallest change that fixes it. Create the candidate scratch worktree once, and before each finding (including after any rejected candidate) reset it cleanly to `HEAD` so every patch is generated and validated independently:
 
 ```bash
 git worktree add --detach tmp/self-audit/candidate HEAD
+# Before each finding:
+git -C tmp/self-audit/candidate reset --hard HEAD && git -C tmp/self-audit/candidate clean -fd
 ```
 
 One finding per change. Keep the change inside the target, except that you may add or strengthen tests in its direct test file. Do not weaken tests to make them pass.
