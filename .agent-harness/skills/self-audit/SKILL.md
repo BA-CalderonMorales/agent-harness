@@ -27,7 +27,7 @@ Each rule is checkable from code and repository tooling. A finding must cite the
 
 | Id | Rule | How to check |
 |---|---|---|
-| Q1 | Files stay at or under 400 lines (test and spec files are exempt) | `wc -l` on the target; `make verify-structure` |
+| Q1 | Files stay at or under 400 lines (test and spec files are exempt) | `wc -l` on modified non-test Go files (`make verify-structure` is advisory only) |
 | Q2 | Every exported function that has branches has a test that fails without it | grep for `_test.go` names that mention the function; mutation check on one branch |
 | Q3 | No unused parameters, fields or functions | `go vet ./...`; `staticcheck` on the package |
 | Q4 | Errors are returned or handled, not discarded | grep for `_ = ` and `, _ :=` on calls that return errors |
@@ -38,14 +38,14 @@ Each rule is checkable from code and repository tooling. A finding must cite the
 
 ## Procedure
 
-**1. Scope.** Resolve `target` to a list of Go files. Refuse if it matches more than 12 non-test files. Record the file sizes and the names of the direct test files.
+**1. Scope.** Resolve `target` to a list of Go files. Refuse if it matches more than 12 non-test files. Check that `git status --porcelain -- <target>` (and its direct test file, if any) is empty; if the target has uncommitted changes, stop and ask the user to commit or stash them before auditing so the scan, scratch worktrees (`HEAD`), and generated patches all match. Record the file sizes and the names of the direct test files.
 
 **2. Scan.** Apply the checks from the quality model. For each finding, record: rule id, file, line, the exact line text, a one-sentence reason, and a severity (`error` for correctness or a failing gate, `warning` for a budget or style rule, `note` for a judgement call).
 
 **3. Baseline.** Before any change, run the target's package tests in a scratch copy and record which pass:
 
 ```bash
-mkdir -p tmp/self-audit
+mkdir -p tmp/self-audit/gotmp tmp/self-audit/patches
 git worktree add --detach tmp/self-audit/base HEAD
 (cd tmp/self-audit/base && GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1)
 ```
@@ -58,14 +58,14 @@ Record the pass and fail list. If the baseline already fails, stop and report th
 git worktree add --detach tmp/self-audit/candidate HEAD
 ```
 
-One finding per change. Keep the change inside the target. Do not change tests to make them pass.
+One finding per change. Keep the change inside the target, except that you may add or strengthen tests in its direct test file. Do not weaken tests to make them pass.
 
 **5. Validate.** In the candidate worktree run, in order:
 
-- `gofmt -l <target>` (must be empty)
-- `go vet ./<package-of-target>/...`
-- `go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
-- `make verify-structure` (no new file over 400 lines)
+- `gofmt -l <modified-files>` (must be empty)
+- `GOTMPDIR="$PWD/../gotmp" go vet ./<package-of-target>/...`
+- `GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
+- `wc -l` on every modified non-test Go file in `base` and `candidate`: no file at or under 400 lines in `base` may cross 400 lines in `candidate`, and no file already over 400 lines in `base` may grow.
 
 A candidate is accepted only if every command passes and no baseline test that passed now fails. For a rule-Q2 finding, also show that the new or existing test goes red when the fixed branch is reverted.
 
@@ -92,7 +92,7 @@ A candidate is accepted only if every command passes and no baseline test that p
 
 Write each accepted change as a patch file under `tmp/self-audit/patches/`. Do not apply patches to the working tree.
 
-**7. Clean up.** Keep `tmp/self-audit/` for the user to review. Remove only the worktrees you created (`git worktree remove`).
+**7. Clean up.** Keep `tmp/self-audit/` for the user to review. Remove only the worktrees you created (`git worktree remove --force tmp/self-audit/base tmp/self-audit/candidate`), including on early exits (a failing baseline, a `needs_signoff` stop, or an error).
 
 ## Output to the User
 
