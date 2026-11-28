@@ -27,7 +27,7 @@ Each rule is checkable from code and repository tooling. A finding must cite the
 
 | Id | Rule | How to check |
 |---|---|---|
-| Q1 | Files stay at or under 400 lines (test and spec files are exempt) | `wc -l` on modified non-test Go files (`make verify-structure` is advisory only) |
+| Q1 | Files stay at or under 400 lines (test and spec files are exempt) | `wc -l` on modified non-test Go files; `make verify-structure` |
 | Q2 | Every exported function that has branches has a test that fails without it | grep for `_test.go` names that mention the function; mutation check on one branch |
 | Q3 | No unused parameters, fields or functions | `go vet ./...`; `staticcheck` on the package |
 | Q4 | Errors are returned or handled, not discarded | grep for `_ = ` and `, _ :=` on calls that return errors |
@@ -68,6 +68,7 @@ One finding per change. Keep the change inside the target, except that you may a
 - `GOTMPDIR="$PWD/../gotmp" go vet ./<package-of-target>/...`
 - `GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
 - `wc -l` on every modified non-test Go file in `base` and `candidate`: no file at or under 400 lines in `base` may cross 400 lines in `candidate`, and no file already over 400 lines in `base` may grow.
+- `(cd tmp/self-audit/candidate && make verify-structure)` (must pass)
 
 A candidate is accepted only if every command passes and no baseline test that passed now fails. For a rule-Q2 finding, also show that the new or existing test goes red when the fixed branch is reverted.
 
