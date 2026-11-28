@@ -95,7 +95,7 @@ A candidate is accepted only if every command passes and no baseline test that p
 
 Write each accepted change as a patch file under `tmp/self-audit/patches/`. Do not apply patches to the working tree.
 
-**7. Clean up.** Keep `tmp/self-audit/` for the user to review. Remove only the worktrees you created (`git worktree remove --force tmp/self-audit/base tmp/self-audit/candidate`), including on early exits (a failing baseline, a `needs_signoff` stop, or an error).
+**7. Clean up.** Keep `tmp/self-audit/` for the user to review. Remove each scratch worktree you created with a separate command (`git worktree remove --force tmp/self-audit/base` and `git worktree remove --force tmp/self-audit/candidate`), including on early exits (a failing baseline, a `needs_signoff` stop, or an error).
 
 ## Output to the User
 
