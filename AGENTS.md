@@ -127,7 +127,7 @@ records the invariants it rests on.
   because the release picks the version from them. One change per commit;
   stop and explain before major architectural changes.
 - Zero emojis in root-level .md files; lowercase filenames (except
-  README.md, AGENTS.md); no horizontal rules as section separators.
+  README.md, AGENTS.md, SKILL.md); no horizontal rules as section separators.
 - Tool calling must work flawlessly - no regressions.
 - Follow the Bucket Suffix naming pattern for new buckets.
 - Use `rg` for content search when available; `fzf` for interactive
