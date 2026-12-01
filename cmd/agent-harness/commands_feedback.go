@@ -31,14 +31,18 @@ func (app *App) saveFeedback(args string) (string, error) {
 		return feedbackUsage, nil
 	}
 	sessionID := ""
+	model := app.config.Model
 	if app.session != nil {
 		sessionID = app.session.ID
+		if app.session.Model != "" {
+			model = app.session.Model
+		}
 	}
 	rec := feedback.Record{
 		Time:           time.Now().UTC().Format(time.RFC3339),
 		SessionID:      sessionID,
 		Provider:       app.config.Provider,
-		Model:          app.config.Model,
+		Model:          model,
 		HarnessVersion: Version,
 		Category:       category,
 		Text:           text,

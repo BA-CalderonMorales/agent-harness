@@ -213,3 +213,22 @@ func TestFeedbackCommandWithLabOffAnswersLabsMessageAndWritesNothing(t *testing.
 		t.Fatalf("lab-off answer = %+v", messages)
 	}
 }
+
+func TestFeedbackCommandUsesSessionModelWithConfigFallback(t *testing.T) {
+	app, path := feedbackTestApp(t, true)
+	app.config.Model = "config-default-model"
+	app.session.Model = "session-resumed-model"
+
+	app.handleUserCommand("/feedback bug wrong model check", tui.NewApp())
+	rec := lastFeedbackRecord(t, path)
+	if rec["model"] != "session-resumed-model" {
+		t.Fatalf("model with active session = %v, want %q", rec["model"], "session-resumed-model")
+	}
+
+	app.session = nil
+	app.handleUserCommand("/feedback bug no session fallback", tui.NewApp())
+	rec = lastFeedbackRecord(t, path)
+	if rec["model"] != "config-default-model" {
+		t.Fatalf("model with nil session = %v, want %q", rec["model"], "config-default-model")
+	}
+}
