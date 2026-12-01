@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
@@ -230,5 +232,49 @@ func TestFeedbackCommandUsesSessionModelWithConfigFallback(t *testing.T) {
 	rec = lastFeedbackRecord(t, path)
 	if rec["model"] != "config-default-model" {
 		t.Fatalf("model with nil session = %v, want %q", rec["model"], "config-default-model")
+	}
+}
+
+func TestFeedbackLabToggleRefreshesCommandLists(t *testing.T) {
+	journeyHome(t)
+	app := bootJourneyApp(t)
+	tuiApp := wireJourneyTUI(t, app)
+	app.applyLabs(tuiApp)
+	delegate := &tuiSettingsDelegate{app: app, tuiApp: tuiApp}
+	screen := newJourneyScreen(t, tuiApp, 80, 24)
+
+	// Start in chat insert mode and type "/feed" with feedback lab off.
+	screen.Keys("2")
+	screen.Keys("i")
+	screen.Keys("/feed")
+	if strings.Contains(screen.Text(), "Save a friction note") {
+		t.Fatalf("inline suggestions showed /feedback while lab was off:\n%s", screen.Text())
+	}
+
+	// Enable the feedback lab through Settings and re-open suggestions + palette.
+	delegate.OnSettingChange(config.LabFeedback, "true")
+	screen.Drain(screen.source)
+	screen.Press("backspace")
+	screen.Keys("d")
+	if !strings.Contains(screen.Text(), "Save a friction note") {
+		t.Fatalf("inline suggestions missed /feedback after enabling lab:\n%s", screen.Text())
+	}
+
+	// Open the command palette and filter for feedback.
+	screen.Press("esc")
+	screen.SendAndPump(tea.KeyMsg{Type: tea.KeyCtrlP})
+	screen.Keys("feedback")
+	if !strings.Contains(screen.Text(), "/feedback") {
+		t.Fatalf("command palette missed /feedback after enabling lab:\n%s", screen.Text())
+	}
+	screen.Press("esc")
+
+	// Disable the feedback lab and confirm both palette and suggestions hide it.
+	delegate.OnSettingChange(config.LabFeedback, "false")
+	screen.Drain(screen.source)
+	screen.SendAndPump(tea.KeyMsg{Type: tea.KeyCtrlP})
+	screen.Keys("feedback")
+	if strings.Contains(screen.Text(), "/feedback") {
+		t.Fatalf("command palette still showed /feedback after disabling lab:\n%s", screen.Text())
 	}
 }
