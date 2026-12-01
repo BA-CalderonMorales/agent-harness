@@ -40,13 +40,14 @@ func estimateTokens(msgs []types.Message) int {
 type compactionOutcome struct {
 	Messages     []types.Message
 	RemovedCount int
+	ClearedCount int
 	BeforeTokens int
 	AfterTokens  int
 	Notice       string
 }
 
 func (o compactionOutcome) changed() bool {
-	return o.RemovedCount > 0
+	return o.RemovedCount > 0 || o.ClearedCount > 0
 }
 
 // autoCompactMessages trims old messages when approaching the token limit.
@@ -82,16 +83,50 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 		return compactionOutcome{}, fmt.Errorf("cannot compact a history with fewer than two messages")
 	}
 
+	// Drop stale, re-fetchable read/search tool payloads before resorting to
+	// lossy summarization. If clearing alone brings history within target,
+	// keep every message and skip the summarizer call entirely.
+	origMessages := state.messages
+	working := state.messages
+	clearedCount := 0
+	if cleared, n := clearStaleToolResults(working, toolClearingKeepRecent); n > 0 {
+		afterClear := estimateTokens(cleared)
+		if afterClear < current {
+			if afterClear <= target {
+				state.messages = cleared
+				notice := fmt.Sprintf(
+					"[Context trimmed: cleared %d stale tool result(s), %d estimated tokens → %d]",
+					n,
+					current,
+					afterClear,
+				)
+				diag.Info("context.cleared", fmt.Sprintf(
+					"cleared %d stale tool results · tokens %d → %d · history %d messages",
+					n, current, afterClear, len(state.messages),
+				))
+				return compactionOutcome{
+					Messages:     append([]types.Message(nil), cleared...),
+					ClearedCount: n,
+					BeforeTokens: current,
+					AfterTokens:  afterClear,
+					Notice:       notice,
+				}, nil
+			}
+			working = cleared
+			clearedCount = n
+		}
+	}
+
 	// Reserve half of the target for the durable summary and fill the rest
 	// from newest to oldest. At least one recent message is retained.
 	recentBudget := target / 2
 	if recentBudget < 1 {
 		recentBudget = 1
 	}
-	keepStart := len(state.messages) - 1
-	recentTokens := estimateTokens(state.messages[keepStart:])
+	keepStart := len(working) - 1
+	recentTokens := estimateTokens(working[keepStart:])
 	for keepStart > 0 {
-		nextTokens := estimateTokens(state.messages[keepStart-1 : keepStart])
+		nextTokens := estimateTokens(working[keepStart-1 : keepStart])
 		if recentTokens+nextTokens > recentBudget {
 			break
 		}
@@ -102,7 +137,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 		if !force {
 			return compactionOutcome{}, nil
 		}
-		keepStart = len(state.messages) / 2
+		keepStart = len(working) / 2
 		if keepStart < 1 {
 			keepStart = 1
 		}
@@ -110,12 +145,21 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 
 	// A usable session record stands in for the removed turns without a
 	// model call, which a small window cannot afford.
-	if outcome, handled, err := l.compactFromRecord(state, keepStart, current, target); handled {
-		return outcome, err
+	if clearedCount > 0 {
+		state.messages = working
 	}
+	if outcome, handled, err := l.compactFromRecord(state, keepStart, current, target); handled {
+		if err != nil {
+			state.messages = origMessages
+			return outcome, err
+		}
+		outcome.ClearedCount = clearedCount
+		return outcome, nil
+	}
+	state.messages = origMessages
 
-	removedPrefix := append([]types.Message(nil), state.messages[:keepStart]...)
-	recentSuffix := append([]types.Message(nil), state.messages[keepStart:]...)
+	removedPrefix := append([]types.Message(nil), working[:keepStart]...)
+	recentSuffix := append([]types.Message(nil), working[keepStart:]...)
 	model := state.toolUseContext.Options.MainLoopModel
 	if model == "" {
 		model = config.DefaultModel
@@ -170,6 +214,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 	return compactionOutcome{
 		Messages:     append([]types.Message(nil), compacted...),
 		RemovedCount: len(removedPrefix),
+		ClearedCount: clearedCount,
 		BeforeTokens: current,
 		AfterTokens:  after,
 		Notice:       notice,
