@@ -154,3 +154,42 @@ func TestCompactMessagesFallsThroughAtomicallyWhenClearingInsufficient(t *testin
 		t.Fatal("failed compaction left partially cleared state in state.messages")
 	}
 }
+
+func TestDropClearedToolSignaturesKeepsNonReadTools(t *testing.T) {
+	executed := map[string]int{
+		`read|{"file_path":"a.go"}`:       1,
+		`list_directory|{"path":"."}`:     2,
+		`search_files|{"pattern":"*.go"}`: 1,
+		`bash|{"command":"go test"}`:      3,
+		`edit|{"file_path":"a.go"}`:       1,
+	}
+	out := dropClearedToolSignatures(executed)
+	if len(out) != 2 {
+		t.Fatalf("kept %d entries, want 2 (bash + edit)", len(out))
+	}
+	if out[`bash|{"command":"go test"}`] != 3 {
+		t.Fatalf("bash count lost: %+v", out)
+	}
+}
+
+func TestClearStaleToolResultsSupportsListDirectoryAndSearchFilesAliases(t *testing.T) {
+	big := strings.Repeat("entry\n", 100)
+	var msgs []types.Message
+	msgs = append(msgs, types.Message{UUID: "u", Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: "list"}}})
+	msgs = append(msgs, toolCallPair("a1", "list_directory", map[string]any{"path": "."}, big, false)...)
+	msgs = append(msgs, toolCallPair("a2", "search_files", map[string]any{"pattern": "*.go", "path": "."}, big, false)...)
+	// 3 recent reads to satisfy keepRecent=3 tail.
+	msgs = append(msgs, toolCallPair("r1", "read", map[string]any{"file_path": "x.go"}, big, false)...)
+	msgs = append(msgs, toolCallPair("r2", "read", map[string]any{"file_path": "y.go"}, big, false)...)
+	msgs = append(msgs, toolCallPair("r3", "read", map[string]any{"file_path": "z.go"}, big, false)...)
+
+	cleared, n := clearStaleToolResults(msgs, 3)
+	if n != 2 {
+		t.Fatalf("cleared %d, want 2 (list_directory + search_files aliases)", n)
+	}
+	// First pair = msgs[1], msgs[2]; list_directory result at msg idx 2.
+	got := cleared[2].Content[0].(types.ToolResultBlock).Content
+	if !strings.HasPrefix(got, clearedResultPrefix) {
+		t.Fatalf("list_directory result not cleared: %q", got)
+	}
+}

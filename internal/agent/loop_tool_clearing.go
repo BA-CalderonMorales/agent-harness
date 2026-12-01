@@ -22,14 +22,17 @@ const (
 )
 
 // refetchableReadTools are read-only filesystem/search tools whose outputs can
-// be reproduced on demand if the model needs them again.
+// be reproduced on demand if the model needs them again. Aliases match
+// findTool's alias resolution.
 var refetchableReadTools = map[string]bool{
-	"read":         true,
-	"grep":         true,
-	"glob":         true,
-	"ls":           true,
-	"ls_recursive": true,
-	"find":         true,
+	"read":           true,
+	"grep":           true,
+	"glob":           true,
+	"ls":             true,
+	"list_directory": true,
+	"ls_recursive":   true,
+	"find":           true,
+	"search_files":   true,
 }
 
 type toolCallMeta struct {
@@ -86,7 +89,7 @@ func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Messag
 			continue
 		}
 		meta, ok := calls[blk.ToolUseID]
-		if !ok || !refetchableReadTools[meta.name] {
+		if !ok || !refetchableReadTools[normalizedToolName(meta.name)] {
 			continue
 		}
 		placeholder := formatClearedPlaceholder(meta, len(blk.Content))
@@ -121,6 +124,16 @@ func formatClearedPlaceholder(meta toolCallMeta, origChars int) string {
 	return fmt.Sprintf("%s%s result (%d chars) — re-run %s if needed]", clearedResultPrefix, meta.name, origChars, meta.name)
 }
 
+func normalizedToolName(name string) string {
+	if name == "list_directory" {
+		return "ls"
+	}
+	if name == "search_files" {
+		return "find"
+	}
+	return name
+}
+
 func formatClearedToolTarget(name string, input map[string]any) string {
 	if len(input) == 0 {
 		return ""
@@ -143,4 +156,22 @@ func formatClearedToolTarget(name string, input map[string]any) string {
 		target = truncateMiddle(target, 120)
 	}
 	return target
+}
+
+// dropClearedToolSignatures removes repetition-guard entries for calls whose
+// results are re-fetchable reads, so a model can re-issue a read after clearing.
+func dropClearedToolSignatures(executed map[string]int) map[string]int {
+	if len(executed) == 0 {
+		return executed
+	}
+	out := make(map[string]int, len(executed))
+	for key, count := range executed {
+		// Signature format is "<name>|<canonical-json-input>".
+		name, _, _ := strings.Cut(key, "|")
+		if refetchableReadTools[normalizedToolName(name)] {
+			continue
+		}
+		out[key] = count
+	}
+	return out
 }
