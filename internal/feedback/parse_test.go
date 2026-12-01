@@ -43,3 +43,21 @@ func TestParseArgsTrimsSurroundingSpace(t *testing.T) {
 		t.Fatalf("ParseArgs = (%q, %q), want (missing, a dark mode)", cat, text)
 	}
 }
+
+func TestParseArgsSplitsCategoryOnNewlineAndTab(t *testing.T) {
+	cases := []struct {
+		args string
+		want Category
+		text string
+	}{
+		{"bug\nline one\nline two", CategoryBug, "line one\nline two"},
+		{"annoying\tindented detail", CategoryAnnoying, "indented detail"},
+		{"missing\r\n\tmultiline body\nsecond line", CategoryMissing, "multiline body\nsecond line"},
+	}
+	for _, tc := range cases {
+		gotCat, gotText := ParseArgs(tc.args)
+		if gotCat != tc.want || gotText != tc.text {
+			t.Errorf("ParseArgs(%q) = (%q, %q), want (%q, %q)", tc.args, gotCat, gotText, tc.want, tc.text)
+		}
+	}
+}
