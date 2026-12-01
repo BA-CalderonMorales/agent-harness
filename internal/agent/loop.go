@@ -189,6 +189,11 @@ func (l *Loop) queryLoop(ctx context.Context, params QueryParams, state *loopSta
 				out <- types.StreamError{Error: err}
 				return Terminal{Reason: TerminalReasonUserInterrupt, Error: err}
 			}
+			// Cleared payloads can be re-fetched; don't let the repetition
+			// guard treat a re-read after clearing as a duplicate.
+			if state.executedTools != nil {
+				state.executedTools = dropClearedToolSignatures(state.executedTools, compaction.ClearedSigs)
+			}
 		}
 
 		// Build the request only after compaction so this call uses the same
