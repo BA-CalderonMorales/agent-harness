@@ -16,6 +16,28 @@ const charsPerToken = 4
 // longer than maxTokens by the repo's 4-chars-per-token estimate. When the
 // record is too big it sheds the oldest items first, section by section in a
 // fixed order, then shortens the goal. An empty record renders as "".
+// pinnedShedOrder lists sections by value. Episodic sections shed first;
+// pinned invariants (Constraints, Denied) shed last under token pressure.
+var pinnedShedOrder = []func(*Record) bool{
+	func(r *Record) bool { return dropFirst(&r.Cmds) },
+	func(r *Record) bool { return dropFirst(&r.Files) },
+	func(r *Record) bool { return dropFirst(&r.Verified) },
+	func(r *Record) bool { return dropFirst(&r.Todos) },
+	func(r *Record) bool { return dropFirst(&r.Pending) },
+	func(r *Record) bool { return dropFirst(&r.Denied) },
+	func(r *Record) bool { return dropFirst(&r.Constraints) },
+}
+
+// PinnedInvariants returns exact constraint and denied-action strings that
+// rendering preserves longest under token pressure. Callers building compacted
+// context can re-pin these outside a lossy summary.
+func PinnedInvariants(r Record) []string {
+	out := make([]string, 0, len(r.Constraints)+len(r.Denied))
+	out = append(out, r.Constraints...)
+	out = append(out, r.Denied...)
+	return out
+}
+
 func Render(r Record, maxTokens int) string {
 	if maxTokens <= 0 || isBlank(r) {
 		return ""
@@ -23,17 +45,8 @@ func Render(r Record, maxTokens int) string {
 	maxChars := maxTokens * charsPerToken
 	r = clone(r)
 
-	// Least valuable first. Each section loses its oldest item before the
-	// next section is touched.
-	sheds := []func(*Record) bool{
-		func(r *Record) bool { return dropFirst(&r.Cmds) },
-		func(r *Record) bool { return dropFirst(&r.Files) },
-		func(r *Record) bool { return dropFirst(&r.Verified) },
-		func(r *Record) bool { return dropFirst(&r.Denied) },
-		func(r *Record) bool { return dropFirst(&r.Constraints) },
-		func(r *Record) bool { return dropFirst(&r.Todos) },
-		func(r *Record) bool { return dropFirst(&r.Pending) },
-	}
+	// Least valuable first; pinned invariants (Constraints, Denied) last.
+	sheds := pinnedShedOrder
 	out := body(r)
 	for _, shed := range sheds {
 		for chars(out) > maxChars && shed(&r) {

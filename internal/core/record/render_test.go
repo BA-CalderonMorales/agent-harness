@@ -96,3 +96,51 @@ func TestRecordJSONNeverContainsMessageTypeMarker(t *testing.T) {
 		t.Fatalf("record line contains the message marker: %s", line)
 	}
 }
+
+func TestRenderKeepsConstraintsAndDeniedPastEpisodicUnderMultiRound(t *testing.T) {
+	r := Record{
+		Goal:        "Ship safely",
+		Constraints: []string{"Never push to main", "Always run tests"},
+		Denied:      []string{"tool bash denied: rm -rf", "tool edit denied: secrets"},
+		Cmds:        []CmdRun{{Cmd: "go test"}, {Cmd: "go vet"}},
+		Files:       []FileTouch{{Path: "a.go", Op: "edit"}},
+		Todos:       []Todo{{Text: "finish", Status: "pending"}},
+		Pending:     []string{"later"},
+	}
+	invariants := PinnedInvariants(r)
+	// Simulate multi-round compaction: pinned invariants are re-fed each round
+	// while episodic noise accumulates; assert exact wording survives every round.
+	cur := r
+	for round := 0; round < 5; round++ {
+		cur.Cmds = append(cur.Cmds, CmdRun{Cmd: "round-noise"})
+		cur.Pending = append(cur.Pending, "noise")
+		out := Render(cur, 1000)
+		for _, inv := range invariants {
+			if !strings.Contains(out, inv) {
+				t.Fatalf("round %d lost pinned invariant %q in:\n%s", round, inv, out)
+			}
+		}
+	}
+	// Under a tight (but still content-preserving) budget, episodic sections
+	// shed before pinned invariants whenever anything is left to shed.
+	tight := Render(r, 200)
+	for _, inv := range invariants {
+		if !strings.Contains(tight, inv) {
+			t.Fatalf("tight render lost pinned invariant %q in:\n%s", inv, tight)
+		}
+	}
+}
+
+func TestPinnedInvariantsReturnsConstraintsAndDenied(t *testing.T) {
+	r := Record{
+		Constraints: []string{"Never push to main"},
+		Denied:      []string{"tool bash denied: nope"},
+	}
+	got := PinnedInvariants(r)
+	if len(got) != 2 || got[0] != "Never push to main" || got[1] != "tool bash denied: nope" {
+		t.Fatalf("PinnedInvariants = %#v", got)
+	}
+	if len(PinnedInvariants(Record{})) != 0 {
+		t.Fatal("empty record should have no pinned invariants")
+	}
+}
