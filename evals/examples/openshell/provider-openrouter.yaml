@@ -6,8 +6,8 @@
 # openrouter.ai. The real key never enters the sandbox.
 #
 # Import and create:
-#   openshell profile lint -f examples/openshell/provider-openrouter.yaml
-#   openshell profile import -f examples/openshell/provider-openrouter.yaml
+#   openshell profile lint -f evals/examples/openshell/provider-openrouter.yaml
+#   openshell profile import -f evals/examples/openshell/provider-openrouter.yaml
 #   OPENROUTER_API_KEY=... openshell provider create \
 #     --name openrouter --type agent-harness-openrouter --from-existing
 #

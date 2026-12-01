@@ -58,7 +58,7 @@ The tape is plain text; copy `scripts/demo/tui.tape` and adjust:
 
 ## Local evidence retention
 
-The tracked `evidence/README.md` keeps the recording output directory available
+The tracked `evals/evidence/README.md` keeps the recording output directory available
 on a fresh clone. Generated evidence is ignored and excluded from Docker
 build context. Keep useful recording recipes in source, and attach sanitized
 recordings to a dated release or CI artifact when sharing them. Historical

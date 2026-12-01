@@ -112,7 +112,7 @@ explicitly set `LimitMEMLOCK`. Set the limit for Lemonade and its child
 processes using the supplied drop-in, from the repository root:
 
 ```bash
-sudo install -Dm644 examples/lemonade/90-npu-memlock.conf \
+sudo install -Dm644 evals/examples/lemonade/90-npu-memlock.conf \
   /etc/systemd/system/lemond.service.d/90-npu-memlock.conf
 sudo systemctl daemon-reload
 sudo systemctl restart lemond
@@ -171,7 +171,7 @@ GGUF baseline below.
 Run the server smoke checks from any directory:
 
 ```bash
-python /home/bmoe/Projects/agent-harness/examples/lemonade/smoke.py \
+python /home/bmoe/Projects/agent-harness/evals/examples/lemonade/smoke.py \
   --model gemma4-it-12b-FLM
 ```
 

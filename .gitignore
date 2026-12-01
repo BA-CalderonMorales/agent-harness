@@ -52,5 +52,5 @@ package.json
 package-lock.json
 
 # Generated recordings and run evidence; keep only the retention policy.
-/evidence/*
-!/evidence/README.md
+/evals/evidence/*
+!/evals/evidence/README.md

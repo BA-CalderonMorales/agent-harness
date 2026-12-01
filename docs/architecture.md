@@ -103,4 +103,4 @@ A release is a tag on `origin/main`, cut by the Cut release workflow in
 GitHub Actions; see
 [the release runbook](../.agent-harness/skills/release-workflow/SKILL.md).
 Generated evidence and local campaign results are excluded from source
-checkouts/build context under the [retention policy](../evidence/README.md).
+checkouts/build context under the [retention policy](../evals/evidence/README.md).

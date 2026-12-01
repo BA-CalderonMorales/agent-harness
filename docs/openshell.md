@@ -39,14 +39,14 @@ toolchain by design; add what your repositories need to a derived image.
 
 ## Quickstart
 
-The examples live in [`examples/openshell/`](../examples/openshell/).
+The examples live in [`evals/examples/openshell/`](../evals/examples/openshell/).
 They target OpenRouter because it needs one endpoint and one key. Change
 the profile and policy together for another provider.
 
 ```bash
 # One-time: make the provider available to the gateway.
-openshell profile lint -f examples/openshell/provider-openrouter.yaml
-openshell profile import -f examples/openshell/provider-openrouter.yaml
+openshell profile lint -f evals/examples/openshell/provider-openrouter.yaml
+openshell profile import -f evals/examples/openshell/provider-openrouter.yaml
 OPENROUTER_API_KEY=... openshell provider create \
   --name openrouter --type agent-harness-openrouter --from-existing
 
@@ -57,7 +57,7 @@ openshell sandbox create \
   --name ah \
   --from ghcr.io/ba-calderonmorales/agent-harness:0.3.40 \
   --provider openrouter \
-  --policy examples/openshell/policy-minimal.yaml \
+  --policy evals/examples/openshell/policy-minimal.yaml \
   --upload .:/workspace \
   --detach
 

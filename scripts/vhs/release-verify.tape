@@ -1,7 +1,7 @@
 # Release 0.3.8 TUI verification: tabs, settings editing, palette.
 # Boots the real binary against the mock LLM (scripts/demo/mock-llm.py
-# must be running). Records durable evidence to evidence/.
-Output evidence/release-tui-verify.gif
+# must be running). Records durable evidence to evals/evidence/.
+Output evals/evidence/release-tui-verify.gif
 Set Shell bash
 Set FontSize 14
 Set Width 1200
