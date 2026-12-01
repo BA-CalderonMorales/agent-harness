@@ -45,9 +45,9 @@ Each rule is checkable from code and repository tooling. A finding must cite the
 **3. Baseline.** Before any change, run the target's package tests in a scratch copy and record which pass:
 
 ```bash
-mkdir -p tmp/self-audit/gotmp tmp/self-audit/patches
+mkdir -p tmp/self-audit/gotmp tmp/self-audit/patches tmp/self-audit/home tmp/self-audit/config tmp/self-audit/data tmp/self-audit/sessions
 git worktree add --detach tmp/self-audit/base HEAD
-(cd tmp/self-audit/base && GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1)
+(cd tmp/self-audit/base && GOTMPDIR="$PWD/../gotmp" HOME="$PWD/../home" XDG_CONFIG_HOME="$PWD/../config" XDG_DATA_HOME="$PWD/../data" AGENT_HARNESS_DATA_HOME="$PWD/../data" AGENT_HARNESS_SESSION_DIR="$PWD/../sessions" go test ./<package-of-target>/... -count=1)
 ```
 
 Record the pass and fail list. If the baseline already fails, stop and report that; do not propose changes on a red baseline.
@@ -66,7 +66,7 @@ One finding per change. Keep the change inside the target, except that you may a
 
 - `gofmt -l <modified-files>` (must be empty)
 - `GOTMPDIR="$PWD/../gotmp" go vet ./<package-of-target>/...`
-- `GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
+- `GOTMPDIR="$PWD/../gotmp" HOME="$PWD/../home" XDG_CONFIG_HOME="$PWD/../config" XDG_DATA_HOME="$PWD/../data" AGENT_HARNESS_DATA_HOME="$PWD/../data" AGENT_HARNESS_SESSION_DIR="$PWD/../sessions" go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
 - `wc -l` on every modified non-test Go file in `base` and `candidate`: no file at or under 400 lines in `base` may cross 400 lines in `candidate`, and no file already over 400 lines in `base` may grow.
 - `make verify-structure` (must pass)
 
