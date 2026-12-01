@@ -72,4 +72,9 @@ func (app *App) applyLabs(tuiApp *tui.App) {
 		return
 	}
 	tuiApp.SetLoopTrack(app.config.LabEnabled(config.LabLoopTrack))
+	if app.cmdRegistry != nil {
+		tuiApp.SetCommandCompletions(app.cmdRegistry.GetCompletions())
+		tuiApp.SetCommandDescriptions(app.cmdRegistry.GetCompletionDescriptions())
+		tuiApp.SetCommands(app.cmdRegistry.GetCommandInfos())
+	}
 }
