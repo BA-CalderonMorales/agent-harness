@@ -68,7 +68,7 @@ One finding per change. Keep the change inside the target, except that you may a
 - `GOTMPDIR="$PWD/../gotmp" go vet ./<package-of-target>/...`
 - `GOTMPDIR="$PWD/../gotmp" go test ./<package-of-target>/... -count=1` (the same package list as the baseline)
 - `wc -l` on every modified non-test Go file in `base` and `candidate`: no file at or under 400 lines in `base` may cross 400 lines in `candidate`, and no file already over 400 lines in `base` may grow.
-- `(cd tmp/self-audit/candidate && make verify-structure)` (must pass)
+- `make verify-structure` (must pass)
 
 A candidate is accepted only if every command passes and no baseline test that passed now fails. For a rule-Q2 finding, also show that the new or existing test goes red when the fixed branch is reverted.
 
