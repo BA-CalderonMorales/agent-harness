@@ -236,7 +236,7 @@ See [baseline.md](baseline.md) for the evidence already collected. Start with on
 run per case; repeat a failed or inconsistent case twice before treating a
 prompt-specific result as a model limitation. Avoid an aggregate score that hides
 unsupported capabilities. API-level text/tools/vision checks remain in
-`examples/lemonade/smoke.py`; a server vision pass does not establish TUI images.
+`evals/examples/lemonade/smoke.py`; a server vision pass does not establish TUI images.
 
 The permission regression reproduces the stale Execute checkbox after a preset
 change, then verifies that enabling Execute reaches runtime and disk. A separate

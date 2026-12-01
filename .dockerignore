@@ -16,7 +16,7 @@ Dockerfile*
 .agent-harness/
 
 # Local observations and generated caches are not build inputs.
-evidence/
+evals/evidence/
 evals/results/
 .workspace/
 **/node_modules/

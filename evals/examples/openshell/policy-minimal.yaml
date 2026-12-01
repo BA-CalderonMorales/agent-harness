@@ -5,7 +5,7 @@
 # policy-coding.yaml when the agent should also reach GitHub.
 #
 # Apply at sandbox creation:
-#   openshell sandbox create --policy examples/openshell/policy-minimal.yaml ...
+#   openshell sandbox create --policy evals/examples/openshell/policy-minimal.yaml ...
 #
 # Paths are static: changing them means recreating the sandbox. The network
 # section is hot-reloadable with `openshell policy set`.

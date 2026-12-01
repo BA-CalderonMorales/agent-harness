@@ -18,7 +18,7 @@ nothing.
 Check the policy and profile before using them:
 
 ```bash
-openshell profile lint -f examples/openshell/provider-openrouter.yaml
+openshell profile lint -f evals/examples/openshell/provider-openrouter.yaml
 ```
 
 `openshell` validates policy YAML when the sandbox is created. Filesystem
