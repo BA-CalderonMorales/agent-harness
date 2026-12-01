@@ -41,6 +41,7 @@ type compactionOutcome struct {
 	Messages     []types.Message
 	RemovedCount int
 	ClearedCount int
+	ClearedSigs  []string
 	BeforeTokens int
 	AfterTokens  int
 	Notice       string
@@ -89,7 +90,8 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 	origMessages := state.messages
 	working := state.messages
 	clearedCount := 0
-	if cleared, n := clearStaleToolResults(working, toolClearingKeepRecent); n > 0 {
+	var clearedSigs []string
+	if cleared, n, sigs := clearStaleToolResults(working, toolClearingKeepRecent); n > 0 {
 		afterClear := estimateTokens(cleared)
 		if afterClear < current {
 			if afterClear <= target {
@@ -107,6 +109,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 				return compactionOutcome{
 					Messages:     append([]types.Message(nil), cleared...),
 					ClearedCount: n,
+					ClearedSigs:  sigs,
 					BeforeTokens: current,
 					AfterTokens:  afterClear,
 					Notice:       notice,
@@ -114,6 +117,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 			}
 			working = cleared
 			clearedCount = n
+			clearedSigs = sigs
 		}
 	}
 
@@ -154,6 +158,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 			return outcome, err
 		}
 		outcome.ClearedCount = clearedCount
+		outcome.ClearedSigs = clearedSigs
 		return outcome, nil
 	}
 	state.messages = origMessages
@@ -215,6 +220,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 		Messages:     append([]types.Message(nil), compacted...),
 		RemovedCount: len(removedPrefix),
 		ClearedCount: clearedCount,
+		ClearedSigs:  clearedSigs,
 		BeforeTokens: current,
 		AfterTokens:  after,
 		Notice:       notice,

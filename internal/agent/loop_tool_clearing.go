@@ -38,6 +38,7 @@ var refetchableReadTools = map[string]bool{
 type toolCallMeta struct {
 	name   string
 	target string
+	sig    string
 }
 
 // clearStaleToolResults returns a copy of msgs where bulky, non-error results
@@ -45,7 +46,7 @@ type toolCallMeta struct {
 // The preceding ToolUseBlock records stay intact so the model knows what it
 // already inspected and can re-fetch on demand. The newest keepRecent tool
 // results across the transcript are left untouched.
-func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Message, int) {
+func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Message, int, []string) {
 	if keepRecent < 0 {
 		keepRecent = 0
 	}
@@ -65,6 +66,7 @@ func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Messag
 					calls[blk.ID] = toolCallMeta{
 						name:   blk.Name,
 						target: formatClearedToolTarget(blk.Name, blk.Input),
+						sig:    toolCallSignature(blk),
 					}
 				}
 			case types.ToolResultBlock:
@@ -75,13 +77,14 @@ func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Messag
 
 	cutoff := len(allResults) - keepRecent
 	if cutoff <= 0 {
-		return msgs, 0
+		return msgs, 0, nil
 	}
 
 	// Mark eligible result locations strictly before the keepRecent tail.
 	var out []types.Message
 	clonedMsg := make(map[int]bool)
 	cleared := 0
+	var clearedSigs []string
 
 	for _, loc := range allResults[:cutoff] {
 		blk := msgs[loc.msgIdx].Content[loc.blockIdx].(types.ToolResultBlock)
@@ -109,12 +112,13 @@ func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Messag
 		blk.Content = placeholder
 		out[loc.msgIdx].Content[loc.blockIdx] = blk
 		cleared++
+		clearedSigs = append(clearedSigs, meta.sig)
 	}
 
 	if cleared == 0 {
-		return msgs, 0
+		return msgs, 0, nil
 	}
-	return out, cleared
+	return out, cleared, clearedSigs
 }
 
 func formatClearedPlaceholder(meta toolCallMeta, origChars int) string {
@@ -160,15 +164,20 @@ func formatClearedToolTarget(name string, input map[string]any) string {
 
 // dropClearedToolSignatures removes repetition-guard entries for calls whose
 // results are re-fetchable reads, so a model can re-issue a read after clearing.
-func dropClearedToolSignatures(executed map[string]int) map[string]int {
+func dropClearedToolSignatures(executed map[string]int, clearedSigs []string) map[string]int {
 	if len(executed) == 0 {
 		return executed
 	}
+	if len(clearedSigs) == 0 {
+		return executed
+	}
+	drop := make(map[string]bool, len(clearedSigs))
+	for _, sig := range clearedSigs {
+		drop[sig] = true
+	}
 	out := make(map[string]int, len(executed))
 	for key, count := range executed {
-		// Signature format is "<name>|<canonical-json-input>".
-		name, _, _ := strings.Cut(key, "|")
-		if refetchableReadTools[normalizedToolName(name)] {
+		if drop[key] {
 			continue
 		}
 		out[key] = count

@@ -192,7 +192,7 @@ func (l *Loop) queryLoop(ctx context.Context, params QueryParams, state *loopSta
 			// Cleared payloads can be re-fetched; don't let the repetition
 			// guard treat a re-read after clearing as a duplicate.
 			if state.executedTools != nil {
-				state.executedTools = dropClearedToolSignatures(state.executedTools)
+				state.executedTools = dropClearedToolSignatures(state.executedTools, compaction.ClearedSigs)
 			}
 		}
 

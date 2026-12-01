@@ -41,7 +41,7 @@ func TestClearStaleToolResultsDropsOldReadPayloadsAndKeepsRecentTail(t *testing.
 	msgs = append(msgs, toolCallPair("t7", "glob", map[string]any{"pattern": "*.go", "path": "internal"}, big, false)...)
 	msgs = append(msgs, toolCallPair("t8", "ls", map[string]any{"path": "internal/agent"}, big, false)...)
 
-	cleared, n := clearStaleToolResults(msgs, 3)
+	cleared, n, _ := clearStaleToolResults(msgs, 3)
 	if n != 2 {
 		t.Fatalf("cleared count = %d, want 2 (only t1 read and t2 grep)", n)
 	}
@@ -79,7 +79,7 @@ func TestClearStaleToolResultsDropsOldReadPayloadsAndKeepsRecentTail(t *testing.
 	}
 
 	// Second pass must be a no-op (idempotent).
-	_, n2 := clearStaleToolResults(cleared, 3)
+	_, n2, _ := clearStaleToolResults(cleared, 3)
 	if n2 != 0 {
 		t.Fatalf("second clearStaleToolResults pass cleared %d, want 0", n2)
 	}
@@ -155,20 +155,37 @@ func TestCompactMessagesFallsThroughAtomicallyWhenClearingInsufficient(t *testin
 	}
 }
 
-func TestDropClearedToolSignaturesKeepsNonReadTools(t *testing.T) {
+func TestDropClearedToolSignaturesOnlyResetsActuallyCleared(t *testing.T) {
+	readSig := `read|{"file_path":"a.go"}`
+	listSig := `list_directory|{"path":"."}`
 	executed := map[string]int{
-		`read|{"file_path":"a.go"}`:       1,
-		`list_directory|{"path":"."}`:     2,
-		`search_files|{"pattern":"*.go"}`: 1,
-		`bash|{"command":"go test"}`:      3,
-		`edit|{"file_path":"a.go"}`:       1,
+		readSig:                        1,
+		listSig:                        2,
+		`search_files|{"pattern":"*"}`: 1,
+		`bash|{"command":"go test"}`:   3,
+		`edit|{"file_path":"a.go"}`:    1,
+		`read|{"file_path":"other"}`:   1,
 	}
-	out := dropClearedToolSignatures(executed)
-	if len(out) != 2 {
-		t.Fatalf("kept %d entries, want 2 (bash + edit)", len(out))
+	// Only readSig was actually cleared; list_directory + search_files + read(other) stay.
+	out := dropClearedToolSignatures(executed, []string{readSig})
+	if _, ok := out[readSig]; ok {
+		t.Fatalf("cleared read sig not reset: %+v", out)
+	}
+	if out[listSig] != 2 {
+		t.Fatalf("uncleared list_directory was reset: %+v", out)
+	}
+	if out[`search_files|{"pattern":"*"}`] != 1 {
+		t.Fatalf("uncleared search_files was reset: %+v", out)
+	}
+	if out[`read|{"file_path":"other"}`] != 1 {
+		t.Fatalf("uncleared read was reset: %+v", out)
 	}
 	if out[`bash|{"command":"go test"}`] != 3 {
 		t.Fatalf("bash count lost: %+v", out)
+	}
+	// No cleared sigs -> identity.
+	if got := dropClearedToolSignatures(executed, nil); len(got) != len(executed) {
+		t.Fatalf("nil clearedSigs changed map size: %d", len(got))
 	}
 }
 
@@ -183,7 +200,7 @@ func TestClearStaleToolResultsSupportsListDirectoryAndSearchFilesAliases(t *test
 	msgs = append(msgs, toolCallPair("r2", "read", map[string]any{"file_path": "y.go"}, big, false)...)
 	msgs = append(msgs, toolCallPair("r3", "read", map[string]any{"file_path": "z.go"}, big, false)...)
 
-	cleared, n := clearStaleToolResults(msgs, 3)
+	cleared, n, _ := clearStaleToolResults(msgs, 3)
 	if n != 2 {
 		t.Fatalf("cleared %d, want 2 (list_directory + search_files aliases)", n)
 	}
