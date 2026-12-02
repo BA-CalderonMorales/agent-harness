@@ -104,29 +104,39 @@ func TestRenderKeepsConstraintsAndDeniedPastEpisodicUnderMultiRound(t *testing.T
 		Denied:      []string{"tool bash denied: rm -rf", "tool edit denied: secrets"},
 		Cmds:        []CmdRun{{Cmd: "go test"}, {Cmd: "go vet"}},
 		Files:       []FileTouch{{Path: "a.go", Op: "edit"}},
+		Verified:    []string{"go test ./..."},
 		Todos:       []Todo{{Text: "finish", Status: "pending"}},
 		Pending:     []string{"later"},
 	}
 	invariants := PinnedInvariants(r)
-	// Simulate multi-round compaction: pinned invariants are re-fed each round
-	// while episodic noise accumulates; assert exact wording survives every round.
+	pinnedOnly := Render(Record{
+		Goal:        r.Goal,
+		Constraints: r.Constraints,
+		Denied:      r.Denied,
+	}, 10000)
+	full := Render(r, 10000)
+	if len(full) <= len(pinnedOnly) {
+		t.Fatalf("setup error: full render (%d) must exceed pinned-only render (%d)", len(full), len(pinnedOnly))
+	}
+	// Budget fits Goal + Constraints + Denied exactly, forcing every episodic
+	// section (Cmds, Files, Verified, Todos, Pending) to shed.
+	pinnedBudget := (len(pinnedOnly) + charsPerToken - 1) / charsPerToken
+
 	cur := r
+	episodic := []string{"ok go test", "ok go vet", "edit a.go", "go test ./...", "[pending] finish", "later", "round-noise"}
 	for round := 0; round < 5; round++ {
-		cur.Cmds = append(cur.Cmds, CmdRun{Cmd: "round-noise"})
-		cur.Pending = append(cur.Pending, "noise")
-		out := Render(cur, 1000)
+		cur.Cmds = append(cur.Cmds, CmdRun{Cmd: fmt.Sprintf("round-noise-%d", round)})
+		cur.Pending = append(cur.Pending, fmt.Sprintf("round-noise-pending-%d", round))
+		out := Render(cur, pinnedBudget)
 		for _, inv := range invariants {
 			if !strings.Contains(out, inv) {
-				t.Fatalf("round %d lost pinned invariant %q in:\n%s", round, inv, out)
+				t.Fatalf("round %d lost pinned invariant %q under budget %d in:\n%s", round, inv, pinnedBudget, out)
 			}
 		}
-	}
-	// Under a tight (but still content-preserving) budget, episodic sections
-	// shed before pinned invariants whenever anything is left to shed.
-	tight := Render(r, 200)
-	for _, inv := range invariants {
-		if !strings.Contains(tight, inv) {
-			t.Fatalf("tight render lost pinned invariant %q in:\n%s", inv, tight)
+		for _, e := range episodic {
+			if strings.Contains(out, e) {
+				t.Fatalf("round %d kept episodic %q under tight budget %d:\n%s", round, e, pinnedBudget, out)
+			}
 		}
 	}
 }
