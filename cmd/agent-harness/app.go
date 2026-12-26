@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/audit"
@@ -16,6 +18,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
+	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
 	"github.com/BA-CalderonMorales/agent-harness/pkg/git"
 )
 
@@ -33,6 +36,7 @@ type App struct {
 	gitContext     *git.Context
 	cwd            string
 	tuiApp         *tui.App
+	activeTUI      atomic.Pointer[tui.App]
 	executionMode  approval.ExecutionMode
 	agentMode      agentMode
 	mcpManager     *mcp.Manager
@@ -52,6 +56,11 @@ type App struct {
 	// (a stranded model reset to the provider's default) so the notice
 	// reaches the transcript once the TUI is up.
 	modelResetNote string
+
+	// Cached skills registry invalidated whenever skill directory mtimes change.
+	skillsMu         sync.Mutex
+	skillsCache      *skills.Registry
+	skillsCacheStamp string
 }
 
 // newApp creates and initializes a App instance.
@@ -110,6 +119,8 @@ func newApp() (*App, error) {
 func (app *App) run() error {
 	tuiApp := tui.NewApp()
 	app.tuiApp = tuiApp
+	app.activeTUI.Store(tuiApp)
+	defer app.activeTUI.Store(nil)
 
 	// Boot theme: an empty value is the shipped default palette. Stored
 	// under the "theme" settings key via the Settings tab or /theme.

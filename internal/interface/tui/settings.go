@@ -44,6 +44,13 @@ type SettingsModel struct {
 	editErr  string
 	viewport viewport.Model
 
+	// Cached layout metadata updated whenever cursor, edit state, size, or
+	// settings change so View() does not rebuild and reset YOffset to 0.
+	pinnedCat string
+	synced    bool
+	syncedW   int
+	syncedH   int
+
 	delegate SettingsDelegate
 }
 
@@ -57,9 +64,7 @@ func NewSettingsModel() SettingsModel {
 }
 
 // distinctOptions collapses duplicate option entries to their first
-// occurrence, preserving order. A repeated entry can never trap a
-// choice rotation between its indices, and the view can report one
-// stable position for the current value.
+// occurrence, preserving order.
 func distinctOptions(options []string) []string {
 	seen := make(map[string]bool, len(options))
 	out := make([]string, 0, len(options))
@@ -80,6 +85,10 @@ func (m *SettingsModel) SetDelegate(delegate SettingsDelegate) {
 // SetSettings updates the settings list.
 func (m *SettingsModel) SetSettings(settings []Setting) {
 	m.settings = settings
+	if m.cursor >= len(m.settings) && len(m.settings) > 0 {
+		m.cursor = len(m.settings) - 1
+	}
+	m.syncViewport()
 }
 
 // UpdateSettingValue updates a single setting value by key.
@@ -87,6 +96,7 @@ func (m *SettingsModel) UpdateSettingValue(key, value string) {
 	for i := range m.settings {
 		if m.settings[i].Key == key {
 			m.settings[i].Value = value
+			m.syncViewport()
 			return
 		}
 	}
@@ -96,6 +106,7 @@ func (m *SettingsModel) UpdateSettingValue(key, value string) {
 func (m SettingsModel) Init() tea.Cmd {
 	return nil
 }
+
 func (m *SettingsModel) Focus() {
 	m.focused = true
 }
@@ -105,6 +116,7 @@ func (m *SettingsModel) Blur() {
 	m.focused = false
 	m.editing = false
 	m.editBuf = ""
+	m.syncViewport()
 }
 
 // ConsumesTab returns whether this view consumes Tab key.
@@ -131,23 +143,28 @@ func (m *SettingsModel) Scroll(lines int) {
 	}
 	if lines == -1 && m.cursor == 0 {
 		m.cursor = n - 1
+		m.syncViewport()
 		return
 	}
 	if lines == 1 && m.cursor == n-1 {
 		m.cursor = 0
+		m.syncViewport()
 		return
 	}
 	m.cursor = max(0, min(n-1, m.cursor+lines))
+	m.syncViewport()
 }
 
 // GotoTop scrolls to top.
 func (m *SettingsModel) GotoTop() {
 	m.cursor = 0
+	m.syncViewport()
 }
 
 // GotoBottom scrolls to bottom.
 func (m *SettingsModel) GotoBottom() {
 	if len(m.settings) > 0 {
 		m.cursor = len(m.settings) - 1
+		m.syncViewport()
 	}
 }

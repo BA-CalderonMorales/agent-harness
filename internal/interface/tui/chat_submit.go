@@ -39,9 +39,14 @@ func (m *ChatModel) SetThinkingText(text string) {
 	m.thinkingIsStatus = false
 }
 
-// startTimer returns a command that ticks every 100ms to update elapsed time
+// startTimer ticks at 250ms to match the spinner wheel cadence (chat_working.go)
+// instead of 10Hz, and slows to 500ms under reduced motion once visible.
 func (m *ChatModel) startTimer() tea.Cmd {
-	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg {
+	interval := 250 * time.Millisecond
+	if m.reducedMotion && !m.placeholderPending {
+		interval = 500 * time.Millisecond
+	}
+	return tea.Tick(interval, func(t time.Time) tea.Msg {
 		return timerTickMsg{time: t}
 	})
 }

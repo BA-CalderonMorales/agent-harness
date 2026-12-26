@@ -20,27 +20,15 @@ const settingsDetailLines = 3
 // scans labels, not prose. The rationale for the focused row lives in a
 // dedicated panel below the list — never crammed under the row, where it
 // pushed the list around and read as part of the option.
-func (m SettingsModel) View() string {
-	if m.width == 0 {
-		return "Loading..."
-	}
-
+// syncViewport rebuilds the settings viewport content and persists YOffset so
+// navigating back up from the bottom keeps the viewport steady instead of
+// snapping back to 0 on every value-receiver View() call.
+func (m *SettingsModel) syncViewport() {
 	if len(m.settings) == 0 {
-		return RenderEmptyState(ViewPort{Width: m.width, Height: m.height}, EmptyState{
-			Title:       "No Settings",
-			Description: "Settings will appear here when available.",
-			Actions: []ActionHint{
-				{Key: "r", Desc: "Reload settings"},
-			},
-		})
+		m.pinnedCat = ""
+		m.synced = false
+		return
 	}
-
-	var b strings.Builder
-
-	// Build the rows-only list for the viewport. Every row renders one
-	// line (an editing row adds its input line); cursorLine tracks each
-	// row's rendered line so the scroll can land the selection exactly
-	// in view.
 	var settingsContent strings.Builder
 	currentCat := ""
 	cursorLine := make([]int, len(m.settings))
@@ -77,22 +65,21 @@ func (m SettingsModel) View() string {
 		settingsContent.WriteString("\n")
 	}
 
-	// Update viewport content, then land the scroll so the cursor row —
-	// and its whole block — is on screen.
-	m.viewport.SetContent(settingsContent.String())
+	content := settingsContent.String()
+	m.viewport.SetContent(content)
 	if m.cursor >= 0 && m.cursor < len(cursorLine) {
-		totalLines := strings.Count(settingsContent.String(), "\n") + 1
+		totalLines := strings.Count(content, "\n") + 1
 		maxOffset := totalLines - m.viewport.Height
 		if maxOffset < 0 {
 			maxOffset = 0
 		}
 		offset := m.viewport.YOffset
 		rowStart := cursorLine[m.cursor]
-		rowEnd := rowStart + cursorRowLines
+		end := rowStart + cursorRowLines
 		if rowStart < offset {
 			offset = rowStart
-		} else if rowEnd > offset+m.viewport.Height {
-			offset = rowEnd - m.viewport.Height
+		} else if end > offset+m.viewport.Height {
+			offset = end - m.viewport.Height
 		}
 		if offset > maxOffset {
 			offset = maxOffset
@@ -102,6 +89,34 @@ func (m SettingsModel) View() string {
 		}
 		m.viewport.SetYOffset(offset)
 	}
+	m.pinnedCat = pinnedSection(m.settings, rowEnd, headerLine, m.viewport.YOffset)
+	m.synced = m.width > 0
+	m.syncedW = m.width
+	m.syncedH = m.height
+}
+
+func (m SettingsModel) View() string {
+	if m.width == 0 {
+		return "Loading..."
+	}
+
+	if len(m.settings) == 0 {
+		return RenderEmptyState(ViewPort{Width: m.width, Height: m.height}, EmptyState{
+			Title:       "No Settings",
+			Description: "Settings will appear here when available.",
+			Actions: []ActionHint{
+				{Key: "r", Desc: "Reload settings"},
+			},
+		})
+	}
+
+	// Fallback for direct-constructed models in tests that mutate fields without
+	// going through Update/SetSettings/Scroll.
+	if !m.synced || m.syncedW != m.width || m.syncedH != m.height {
+		m.syncViewport()
+	}
+
+	var b strings.Builder
 
 	// Header (always visible, not in viewport). Its spacer line holds the
 	// pinned section header: when the top visible row's own header has
@@ -111,8 +126,8 @@ func (m SettingsModel) View() string {
 		Subtitle: "Choose a row, then change its value",
 		Count:    -1, // no count: 17 settings is noise, not signal
 	}), "\n"))
-	if section := pinnedSection(m.settings, rowEnd, headerLine, m.viewport.YOffset); section != "" {
-		b.WriteString(SectionHeaderStyle.Render("  " + section))
+	if m.pinnedCat != "" {
+		b.WriteString(SectionHeaderStyle.Render("  " + m.pinnedCat))
 	}
 	b.WriteString("\n")
 
@@ -215,7 +230,11 @@ func clipLine(s string, width int) string {
 	}
 	wrapped := ansi.Wordwrap(s, width, " ")
 	if i := strings.IndexByte(wrapped, '\n'); i >= 0 {
-		return ansi.Truncate(wrapped[:i], width, "…")
+		first := wrapped[:i]
+		if lipgloss.Width(first) >= width {
+			return ansi.Truncate(first, width, "…")
+		}
+		return first + "…"
 	}
 	return ansi.Truncate(wrapped, width, "…")
 }
@@ -236,10 +255,9 @@ func (m SettingsModel) renderSetting(setting Setting, selected bool) string {
 		valueStyle = ListSelectedStyle
 	}
 
-	// Fixed label column: every row pads its label to the same width so
-	// values line up vertically instead of ragged after labels of
-	// different lengths (owner M1).
-	const labelCol = 18
+	// Fixed label column wide enough for the longest label ("Session Directory"
+	// = 17 chars) plus the 2-cell cursor prefix and a 2-cell gap before values.
+	const labelCol = 21
 	label := style.Render(lipgloss.NewStyle().Width(labelCol).Render(prefix + setting.Label))
 	b.WriteString(label)
 

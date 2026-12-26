@@ -89,8 +89,10 @@ func (m *fastViewport) SetContent(s string) {
 // ~900µs measured on a 2000-line transcript), and frame-over-frame
 // almost every line is unchanged. On a cold cache this is exactly the
 // bubbles scan plus map writes; warm, it's map lookups.
+const widthCacheMaxEntries = 8192
+
 func (m *fastViewport) cachedLongestLineWidth(lines []string) int {
-	if m.widthCache == nil {
+	if m.widthCache == nil || len(m.widthCache) > widthCacheMaxEntries {
 		m.widthCache = make(map[string]int, 4096)
 	}
 	w := 0

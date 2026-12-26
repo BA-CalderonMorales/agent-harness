@@ -5,7 +5,6 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/internal/ui"
 	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 	"strings"
 	"time"
@@ -13,8 +12,7 @@ import (
 
 // handleUserSubmit processes user message submission.
 func (app *App) handleUserSubmit(text string, tuiApp *tui.App) {
-	validator := ui.NewTermuxValidator()
-	normalizedInput, valid := validator.ValidateInput(text)
+	normalizedInput, valid := validateUserInput(text)
 	if !valid {
 		tuiApp.Send(tui.AgentErrorMsg{Error: fmt.Errorf("invalid input"), Timestamp: time.Now()})
 		return

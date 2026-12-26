@@ -43,15 +43,12 @@ func (m *ChatModel) dropPlaceholderIfEmpty() {
 
 // formatElapsed formats a duration as human-readable string
 func formatElapsed(d time.Duration) string {
-	if d < time.Second {
-		return fmt.Sprintf("%.1fs", d.Seconds())
-	}
 	if d < time.Minute {
 		return fmt.Sprintf("%.1fs", d.Seconds())
 	}
 	mins := int(d.Minutes())
 	secs := int(d.Seconds()) % 60
-	return fmt.Sprintf("%dm%ds", mins, secs)
+	return fmt.Sprintf("%dm%02ds", mins, secs)
 }
 
 // reasoningPreviewTruncate is the visible tail length of the live
@@ -68,9 +65,11 @@ func reasoningPreview(text string) string {
 		return ""
 	}
 	// Single line: reasoning paragraphs collapse for the preview.
+	// Slice by runes so multi-byte UTF-8 characters are never split mid-rune.
 	text = strings.Join(strings.Fields(text), " ")
-	if len(text) > reasoningPreviewTruncate {
-		text = "…" + text[len(text)-reasoningPreviewTruncate:]
+	runes := []rune(text)
+	if len(runes) > reasoningPreviewTruncate {
+		text = "…" + string(runes[len(runes)-reasoningPreviewTruncate:])
 	}
 	return text
 }
@@ -175,7 +174,6 @@ func (m *ChatModel) finalizeStreamingMessage(content string) {
 			Thinking:       false,
 		})
 	}
-	m.turnTools = nil
 	m.currentStreamingAssistantIdx = -1
 	m.currentStreamingAssistantID = ""
 	m.turnTools = nil

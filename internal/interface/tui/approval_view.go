@@ -188,7 +188,7 @@ func (m ApprovalDialogModel) renderOption(i int) string {
 	label := opt.Label
 	row := fmt.Sprintf("%s · %s", key, label)
 	if selected {
-		row = ModePromptStyle.Render("▸ " + row)
+		row = "▸ " + row
 	} else {
 		row = "  " + row
 	}
@@ -225,23 +225,70 @@ type ApprovalDecisionMsg struct {
 	RequestID string
 }
 
-// assessRisk evaluates the danger level of a bash command.
+// assessRisk evaluates the danger level of a bash command by matching whole
+// command tokens per pipeline/chained segment so words like "git add",
+// "terraform", or "consul -v" never false-alarm.
 func (m ApprovalDialogModel) assessRisk(command string) string {
 	cmd := strings.ToLower(command)
+	segments := strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == ';' || r == '&' || r == '|' || r == '\n'
+	})
+	var segTokens [][]string
+	for _, seg := range segments {
+		if toks := strings.Fields(seg); len(toks) > 0 {
+			segTokens = append(segTokens, toks)
+		}
+	}
+	hasCmd := func(name string) bool {
+		for _, toks := range segTokens {
+			for _, tok := range toks {
+				if tok == name {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	hasSuFlag := func() bool {
+		for _, toks := range segTokens {
+			for i := 0; i+1 < len(toks); i++ {
+				if toks[i] == "su" && strings.HasPrefix(toks[i+1], "-") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	hasRecursiveRm := func() bool {
+		for _, toks := range segTokens {
+			for i, tok := range toks {
+				if tok != "rm" {
+					continue
+				}
+				for _, arg := range toks[i+1:] {
+					if arg == "-r" || arg == "-R" || arg == "--recursive" ||
+						(strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg[1:], "rR")) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
 	switch {
-	case strings.Contains(cmd, "rm -rf") || strings.Contains(cmd, "rm -fr"):
+	case hasRecursiveRm():
 		return "HIGH — recursive deletion detected"
-	case strings.Contains(cmd, "rm "):
+	case hasCmd("rm"):
 		return "MEDIUM — file deletion detected"
-	case strings.Contains(cmd, "dd "):
+	case hasCmd("dd"):
 		return "HIGH — disk write detected"
 	case strings.Contains(cmd, "> /dev/") || strings.Contains(cmd, ">/dev/"):
 		return "HIGH — direct device access detected"
-	case strings.Contains(cmd, "curl") && strings.Contains(cmd, "|"):
+	case hasCmd("curl") && strings.Contains(cmd, "|"):
 		return "HIGH — piped network download detected"
-	case strings.Contains(cmd, "sudo") || strings.Contains(cmd, "su -"):
+	case hasCmd("sudo") || hasSuFlag():
 		return "MEDIUM — privilege escalation detected"
-	case strings.Contains(cmd, "chmod") || strings.Contains(cmd, "chown"):
+	case hasCmd("chmod") || hasCmd("chown"):
 		return "LOW — permission modification detected"
 	default:
 		return ""

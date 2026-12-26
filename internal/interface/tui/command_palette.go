@@ -113,36 +113,40 @@ func (m CommandPaletteModel) SelectedCommand() *commandInfo {
 func (m *CommandPaletteModel) Update(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "esc", "q":
+		key := msg.String()
+		// Vim nav keys act only while the search box is empty so users can
+		// type commands containing j, k, g, G, or q (e.g. config, login, skills).
+		empty := m.searchQuery == ""
+		switch {
+		case key == "esc" || (empty && key == "q"):
 			m.Close()
 			return true, nil
-		case "enter":
+		case key == "enter":
 			if len(m.filtered) > 0 && m.cursor < len(m.filtered) {
 				m.selected = &m.filtered[m.cursor]
 				m.Close()
 				return true, nil
 			}
-		case "up", "k":
+		case key == "up" || key == "ctrl+p" || (empty && key == "k"):
 			if m.cursor > 0 {
 				m.cursor--
 				m.updateContent()
 			}
 			return false, nil
-		case "down", "j":
+		case key == "down" || key == "ctrl+n" || (empty && key == "j"):
 			if m.cursor < len(m.filtered)-1 {
 				m.cursor++
 				m.updateContent()
 			}
 			return false, nil
-		case "pgup":
+		case key == "pgup":
 			m.cursor -= 10
 			if m.cursor < 0 {
 				m.cursor = 0
 			}
 			m.updateContent()
 			return false, nil
-		case "pgdown":
+		case key == "pgdown":
 			m.cursor += 10
 			if m.cursor >= len(m.filtered) {
 				m.cursor = len(m.filtered) - 1
@@ -152,18 +156,18 @@ func (m *CommandPaletteModel) Update(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 			}
 			m.updateContent()
 			return false, nil
-		case "home", "g":
+		case key == "home" || (empty && key == "g"):
 			m.cursor = 0
 			m.updateContent()
 			return false, nil
-		case "end", "G":
+		case key == "end" || (empty && key == "G"):
 			m.cursor = len(m.filtered) - 1
 			if m.cursor < 0 {
 				m.cursor = 0
 			}
 			m.updateContent()
 			return false, nil
-		case "backspace":
+		case key == "backspace":
 			if len(m.searchQuery) > 0 {
 				m.searchQuery = m.searchQuery[:len(m.searchQuery)-1]
 				m.applyFilter()
@@ -171,15 +175,15 @@ func (m *CommandPaletteModel) Update(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 				m.Close()
 				return true, nil
 			}
-		case "tab":
-			if len(m.filtered) > 0 {
-				m.selected = &m.filtered[0]
+		case key == "tab":
+			if len(m.filtered) > 0 && m.cursor >= 0 && m.cursor < len(m.filtered) {
+				m.selected = &m.filtered[m.cursor]
 				m.Close()
 				return true, nil
 			}
 		default:
-			if len(msg.String()) == 1 {
-				ch := msg.String()[0]
+			if len(key) == 1 {
+				ch := key[0]
 				if ch >= ' ' && ch <= '~' && ch != '/' {
 					m.searchQuery += strings.ToLower(string(ch))
 					m.applyFilter()
@@ -253,8 +257,11 @@ func (m *CommandPaletteModel) fitViewport() {
 func (m *CommandPaletteModel) syncViewportToCursor() {
 	visualLine := 0
 	for i := 0; i < m.cursor && i < len(m.filtered); i++ {
-		if i == 0 || m.filtered[i].Category != m.filtered[i-1].Category {
+		if i == 0 {
 			visualLine++
+		} else if m.filtered[i].Category != m.filtered[i-1].Category {
+			// Blank spacer line + category header row.
+			visualLine += 2
 		}
 		visualLine++
 	}

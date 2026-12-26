@@ -16,8 +16,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/ui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 )
 
 var (
@@ -29,12 +30,15 @@ var (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintf(os.Stderr, "\n%s %v\n", ui.RenderError(err.Error()), "")
+		fmt.Fprintf(os.Stderr, "\n%s\n", renderCLIError(err.Error()))
 		os.Exit(1)
 	}
 }
 
 func run() error {
+	if ran, err := maybeRunSettingsCLI(); ran {
+		return err
+	}
 	var showVersion, showHelp bool
 	flag.BoolVar(&showVersion, "version", false, "Show version")
 	flag.BoolVar(&showVersion, "v", false, "Show version (shorthand)")
@@ -46,7 +50,7 @@ func run() error {
 	flag.BoolVar(&showDiagnose, "d", false, "Diagnose configuration issues (shorthand)")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: %s [options]\n\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "Usage: agent-harness [options]\n       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--labs] [--json]\n\n")
 		fmt.Fprintf(os.Stderr, "Agent Harness - AI-powered coding assistant\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fmt.Fprintf(os.Stderr, "  -v, --version    Show version\n")
@@ -82,13 +86,26 @@ func run() error {
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	done := make(chan struct{})
 	go func() {
-		<-sigCh
-		fmt.Println("\nSaving session before exit...")
+		select {
+		case <-done:
+			return
+		case <-sigCh:
+		}
+		cancel()
+		if ta := app.activeTUI.Load(); ta != nil {
+			ta.Send(tui.QuitMsg{})
+			select {
+			case <-done:
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
 		if app.sessionManager != nil {
 			_, _ = app.sessionManager.SaveCurrent()
 		}
-		cancel()
 		_ = app.mcpManager.Close()
 		os.Exit(0)
 	}()
@@ -98,6 +115,7 @@ func run() error {
 	if app.sessionManager != nil {
 		_, _ = app.sessionManager.SaveCurrent()
 	}
+	close(done)
 	return err
 }
 
