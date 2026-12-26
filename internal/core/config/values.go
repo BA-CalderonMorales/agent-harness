@@ -213,34 +213,6 @@ func applyEnvString(value string, target *string) {
 	}
 }
 
-func applyEnvInt(value string, target *int) {
-	if value == "" {
-		return
-	}
-	if parsed, err := strconv.Atoi(value); err == nil {
-		*target = parsed
-	}
-}
-
-func applyEnvBool(value string, target *bool, explicit *bool) {
-	if value == "" {
-		return
-	}
-	if parsed, err := strconv.ParseBool(value); err == nil {
-		*target = parsed
-		*explicit = true
-	}
-}
-
-func applyEnvPermissionMode(value string, target *PermissionMode) {
-	if value == "" {
-		return
-	}
-	if mode, err := ParsePermissionMode(value); err == nil {
-		*target = mode
-	}
-}
-
 // parseEnvDuration accepts Go duration strings ("5m", "1h30m") and falls
 // back to plain-integer seconds for shell-friendliness.
 func parseEnvDuration(value string) time.Duration {
