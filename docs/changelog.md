@@ -64,8 +64,6 @@ v0.4.1 and earlier.
   network access. Linux terminal and security regressions now run in CI.
 - MCP lifecycle tests retain race detection without the test peer's artificial
   exit delay colliding with the transport shutdown deadline.
-- Optional GitNexus development dependencies clear high and critical audit
-  findings; three moderate findings remain documented pending upstream fixes.
 
 - Failed shell commands, startup errors and timeouts now carry a tool-error
   result. Their output already included the exit status, but the tool row and
