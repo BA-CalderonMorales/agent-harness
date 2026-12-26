@@ -44,12 +44,13 @@ type SettingsModel struct {
 	editErr  string
 	viewport viewport.Model
 
-	// Cached layout metadata updated whenever cursor, edit state, size, or
-	// settings change so View() does not rebuild and reset YOffset to 0.
-	pinnedCat string
-	synced    bool
-	syncedW   int
-	syncedH   int
+	// Cached layout metadata updated whenever cursor, edit state, size, theme,
+	// or settings change so View() does not rebuild and reset YOffset to 0.
+	pinnedCat   string
+	synced      bool
+	syncedW     int
+	syncedH     int
+	syncedTheme uint64
 
 	delegate SettingsDelegate
 }

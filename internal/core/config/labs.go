@@ -166,6 +166,12 @@ func (c *LayeredConfig) LabPinned(key string) bool {
 	return ok
 }
 
+// LabSetByProject reports whether a project layer defines the lab value.
+func (c *LayeredConfig) LabSetByProject(key string) bool {
+	_, ok := c.labsInherited[key]
+	return ok
+}
+
 // SetLab records the user's choice for a lab. With no lower layer setting
 // the lab, choosing the Default clears the choice instead of storing it,
 // so the lab keeps following the registry. When a project layer sets it,

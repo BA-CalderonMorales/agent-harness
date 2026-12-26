@@ -92,15 +92,26 @@ func (m *fastViewport) SetContent(s string) {
 const widthCacheMaxEntries = 8192
 
 func (m *fastViewport) cachedLongestLineWidth(lines []string) int {
-	if m.widthCache == nil || len(m.widthCache) > widthCacheMaxEntries {
-		m.widthCache = make(map[string]int, 4096)
+	if m.widthCache == nil {
+		m.widthCache = make(map[string]int, min(len(lines), widthCacheMaxEntries))
+	} else if len(m.widthCache) >= widthCacheMaxEntries && len(lines) < widthCacheMaxEntries/2 {
+		// Retain warm entries for active lines while shedding stale lines from earlier sessions.
+		next := make(map[string]int, len(lines))
+		for _, l := range lines {
+			if lw, ok := m.widthCache[l]; ok {
+				next[l] = lw
+			}
+		}
+		m.widthCache = next
 	}
 	w := 0
 	for _, l := range lines {
 		lw, ok := m.widthCache[l]
 		if !ok {
 			lw = ansi.StringWidth(l)
-			m.widthCache[l] = lw
+			if len(m.widthCache) < widthCacheMaxEntries {
+				m.widthCache[l] = lw
+			}
 		}
 		if lw > w {
 			w = lw

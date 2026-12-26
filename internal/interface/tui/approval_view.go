@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
@@ -225,9 +226,20 @@ type ApprovalDecisionMsg struct {
 	RequestID string
 }
 
+// normalizeCmdToken strips shell grouping/quoting punctuation and resolves
+// path-qualified binaries (e.g. "/bin/rm" -> "rm", "(rm" -> "rm").
+func normalizeCmdToken(tok string) string {
+	cleaned := strings.Trim(tok, "(){}\"'`")
+	if cleaned == "" {
+		return ""
+	}
+	return path.Base(cleaned)
+}
+
 // assessRisk evaluates the danger level of a bash command by matching whole
 // command tokens per pipeline/chained segment so words like "git add",
-// "terraform", or "consul -v" never false-alarm.
+// "terraform", or "consul -v" never false-alarm, while path-qualified and
+// subshell-grouped forms like "/bin/rm -rf" and "(rm -rf)" still trigger.
 func (m ApprovalDialogModel) assessRisk(command string) string {
 	cmd := strings.ToLower(command)
 	segments := strings.FieldsFunc(cmd, func(r rune) bool {
@@ -242,7 +254,7 @@ func (m ApprovalDialogModel) assessRisk(command string) string {
 	hasCmd := func(name string) bool {
 		for _, toks := range segTokens {
 			for _, tok := range toks {
-				if tok == name {
+				if normalizeCmdToken(tok) == name {
 					return true
 				}
 			}
@@ -252,7 +264,7 @@ func (m ApprovalDialogModel) assessRisk(command string) string {
 	hasSuFlag := func() bool {
 		for _, toks := range segTokens {
 			for i := 0; i+1 < len(toks); i++ {
-				if toks[i] == "su" && strings.HasPrefix(toks[i+1], "-") {
+				if normalizeCmdToken(toks[i]) == "su" && strings.HasPrefix(strings.Trim(toks[i+1], "(){}\"'`"), "-") {
 					return true
 				}
 			}
@@ -262,10 +274,11 @@ func (m ApprovalDialogModel) assessRisk(command string) string {
 	hasRecursiveRm := func() bool {
 		for _, toks := range segTokens {
 			for i, tok := range toks {
-				if tok != "rm" {
+				if normalizeCmdToken(tok) != "rm" {
 					continue
 				}
-				for _, arg := range toks[i+1:] {
+				for _, rawArg := range toks[i+1:] {
+					arg := strings.Trim(rawArg, "(){}\"'`")
 					if arg == "-r" || arg == "-R" || arg == "--recursive" ||
 						(strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg[1:], "rR")) {
 						return true

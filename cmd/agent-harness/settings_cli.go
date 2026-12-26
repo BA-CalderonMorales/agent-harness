@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
-	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 )
 
 type cliSettingRow struct {
@@ -37,13 +36,25 @@ Flags:
 // runSettingsCLI exposes both core settings and Labs flags on the CLI so
 // scripts and users can inspect or change configuration without opening the TUI.
 func runSettingsCLI(args []string, cwd string, out io.Writer) error {
-	var asJSON, labsOnly bool
+	var asJSON, labsOnly, endFlags bool
 	pos := make([]string, 0, len(args))
 	for _, a := range args {
-		switch a {
-		case "-h", "--help", "help":
+		// In `set <key> <value>`, treat the value position literally so values
+		// like "help", "--json", or "-hello" are stored rather than parsed as flags.
+		inSetValue := len(pos) == 2 && pos[0] == "set"
+		if endFlags || inSetValue {
+			pos = append(pos, a)
+			continue
+		}
+		if a == "--" {
+			endFlags = true
+			continue
+		}
+		if a == "-h" || a == "--help" || (len(pos) == 0 && a == "help") {
 			fmt.Fprintln(out, settingsCLIUsage)
 			return nil
+		}
+		switch a {
 		case "--json":
 			asJSON = true
 		case "--labs":
@@ -55,6 +66,10 @@ func runSettingsCLI(args []string, cwd string, out io.Writer) error {
 			pos = append(pos, a)
 		}
 	}
+
+	// Preserve existing preferences when ~/.agent-harness/settings.json has not
+	// yet been migrated into the XDG config directory.
+	_ = config.MigrateLegacyHome()
 
 	loader := config.NewLayeredLoader(cwd)
 	cfg, err := loader.Load()
@@ -96,39 +111,36 @@ func collectCLISettings(cfg *config.LayeredConfig, labsOnly bool) []cliSettingRo
 		if effort == "" {
 			effort = config.DefaultEffort
 		}
-		execMode := cfg.ExecutionMode
-		if execMode == "" {
-			execMode = approval.ModeInteractive.String()
-		}
+		execMode := effectiveExecutionMode(cfg).String()
+		permRead, permWrite, permDelete, permExecute := effectiveGranularPermissions(cfg)
+		tempStr := strconv.FormatFloat(cfg.Temperature, 'f', -1, 64)
 		core := []struct {
 			key, cat, val, desc string
-			pinned              bool
-			pinEnv              string
 		}{
-			{"provider", "Provider & Connection", cfg.Provider, "Hosted provider or local runtime.", cfg.ProviderPinned, "AH_PROVIDER"},
-			{"endpoint_url", "Provider & Connection", cfg.EndpointURL, "OpenAI-compatible API base URL.", cfg.EndpointPinned, "AH_ENDPOINT_URL"},
-			{"runtime", "Provider & Connection", cfg.Runtime, "Local runtime (llama.cpp, ollama, lemonade).", cfg.RuntimePinned, "AH_RUNTIME"},
-			{"model", "Model & Agent Behavior", cfg.Model, "Default model identifier.", cfg.ModelPinned, "AH_MODEL"},
-			{"persona", "Model & Agent Behavior", cfg.Persona, "Agent behavior mode (developer, designer, pm, scientist, explorer).", false, ""},
-			{"context_length", "Model & Agent Behavior", strconv.Itoa(cfg.ContextLength), "Model context window in tokens.", false, ""},
-			{"max_tokens", "Model & Agent Behavior", strconv.Itoa(cfg.MaxTokens), "Maximum output tokens per turn.", false, ""},
-			{"temperature", "Model & Agent Behavior", fmt.Sprintf("%.2f", cfg.Temperature), "Sampling temperature (0.0-2.0).", false, ""},
-			{"reasoning_effort", "Model & Agent Behavior", effort, "Reasoning effort (low, medium, high).", false, ""},
-			{"permission_mode", "Workspace & Permissions", cfg.PermissionMode.String(), "Permission preset (read-only, workspace-write, danger-full-access).", false, ""},
-			{"execution_mode", "Workspace & Permissions", execMode, "Approval mode (interactive or yolo).", false, ""},
-			{"perm_read", "Workspace & Permissions", boolWord(cfg.PermRead), "Allow read/search tools.", false, ""},
-			{"perm_write", "Workspace & Permissions", boolWord(cfg.PermWrite), "Allow write/edit tools.", false, ""},
-			{"perm_delete", "Workspace & Permissions", boolWord(cfg.PermDelete), "Allow delete tools.", false, ""},
-			{"perm_execute", "Workspace & Permissions", boolWord(cfg.PermExecute), "Enable shell commands.", false, ""},
-			{"session_dir", "System & Storage", cfg.SessionDir, "Directory for saved sessions.", false, ""},
-			{"tagline", "Appearance", cfg.Tagline, "Home dashboard tagline.", false, ""},
-			{"theme", "Appearance", theme, "TUI color palette.", false, ""},
-			{"reduced_motion", "Appearance", boolWord(cfg.ReducedMotion), "Disable TUI animation shimmer.", false, ""},
+			{"provider", "Provider & Connection", cfg.Provider, "Hosted provider or local runtime."},
+			{"endpoint_url", "Provider & Connection", cfg.EndpointURL, "OpenAI-compatible API base URL."},
+			{"runtime", "Provider & Connection", cfg.Runtime, "Local runtime (llama.cpp, ollama, lemonade)."},
+			{"model", "Model & Agent Behavior", cfg.Model, "Default model identifier."},
+			{"persona", "Model & Agent Behavior", cfg.Persona, "Agent behavior mode (developer, designer, pm, scientist, explorer)."},
+			{"context_length", "Model & Agent Behavior", strconv.Itoa(cfg.ContextLength), "Model context window in tokens."},
+			{"max_tokens", "Model & Agent Behavior", strconv.Itoa(cfg.MaxTokens), "Maximum output tokens per turn."},
+			{"temperature", "Model & Agent Behavior", tempStr, "Sampling temperature (0.0-2.0)."},
+			{"reasoning_effort", "Model & Agent Behavior", effort, "Reasoning effort (low, medium, high)."},
+			{"permission_mode", "Workspace & Permissions", cfg.PermissionMode.String(), "Permission preset (read-only, workspace-write, danger-full-access)."},
+			{"execution_mode", "Workspace & Permissions", execMode, "Approval mode (interactive or yolo)."},
+			{"perm_read", "Workspace & Permissions", boolWord(permRead), "Allow read/search tools."},
+			{"perm_write", "Workspace & Permissions", boolWord(permWrite), "Allow write/edit tools."},
+			{"perm_delete", "Workspace & Permissions", boolWord(permDelete), "Allow delete tools."},
+			{"perm_execute", "Workspace & Permissions", boolWord(permExecute), "Enable shell commands."},
+			{"session_dir", "System & Storage", cfg.SessionDir, "Directory for saved sessions."},
+			{"tagline", "Appearance", cfg.Tagline, "Home dashboard tagline."},
+			{"theme", "Appearance", theme, "TUI color palette."},
+			{"reduced_motion", "Appearance", boolWord(cfg.ReducedMotion), "Disable TUI animation shimmer."},
 		}
 		for _, c := range core {
 			src := "default"
-			if c.pinned {
-				src = "env:" + c.pinEnv
+			if env := cfg.EnvOverride(c.key); env != "" {
+				src = "env:" + env
 			} else if cfg.LayerSet(c.key) {
 				src = "config"
 			}
@@ -225,49 +237,38 @@ func setSettingCLI(loader *config.LayeredLoader, cfg *config.LayeredConfig, rawK
 		return err
 	}
 	patch := map[string]interface{}{key: val}
-	if key == "provider" {
+	switch key {
+	case "provider":
 		if provider, ok := val.(string); ok {
 			patch["endpoint_url"] = config.DefaultEndpointForProvider(provider)
 		}
-	}
-	if key == "permission_mode" {
-		if mode, err := config.ParsePermissionMode(fmt.Sprint(val)); err == nil {
-			patch["perm_read"] = true
-			patch["perm_write"] = mode != config.PermissionReadOnly
-			patch["perm_delete"] = mode == config.PermissionDangerFullAccess
-			patch["perm_execute"] = mode == config.PermissionDangerFullAccess
+	case "permission_mode":
+		// Let the preset own granular defaults at load time instead of
+		// writing synthetic perm_* overrides that would survive a reset.
+		patch["perm_read"] = nil
+		patch["perm_write"] = nil
+		patch["perm_delete"] = nil
+		patch["perm_execute"] = nil
+	case "perm_read", "perm_write", "perm_delete", "perm_execute":
+		// Preserve effective sibling preset switches when transitioning from
+		// preset-derived defaults to explicit granular overrides.
+		if !cfg.PermExplicit {
+			r, w, d, x := effectiveGranularPermissions(cfg)
+			patch["perm_read"] = r
+			patch["perm_write"] = w
+			patch["perm_delete"] = d
+			patch["perm_execute"] = x
+			patch[key] = val
 		}
 	}
 	if err := loader.SaveSettings(config.SourceUser, patch); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
 	fmt.Fprintf(out, "set %s %v\n", key, rawVal)
-	if pin := coreSettingEnvPin(cfg, key); pin != "" {
-		fmt.Fprintf(out, "note: %s overrides %s in this session\n", pin, key)
+	if env := cfg.EnvOverride(key); env != "" {
+		fmt.Fprintf(out, "note: %s overrides %s in this session\n", env, key)
 	}
 	return nil
-}
-
-func coreSettingEnvPin(cfg *config.LayeredConfig, key string) string {
-	switch key {
-	case "provider":
-		if cfg.ProviderPinned {
-			return "AH_PROVIDER"
-		}
-	case "endpoint_url":
-		if cfg.EndpointPinned {
-			return "AH_ENDPOINT_URL"
-		}
-	case "runtime":
-		if cfg.RuntimePinned {
-			return "AH_RUNTIME"
-		}
-	case "model":
-		if cfg.ModelPinned {
-			return "AH_MODEL"
-		}
-	}
-	return ""
 }
 
 func resetSettingCLI(loader *config.LayeredLoader, cfg *config.LayeredConfig, rawKey string, out io.Writer) error {
@@ -296,6 +297,9 @@ func labSource(cfg *config.LayeredConfig, lab config.Lab) string {
 			return "settings"
 		}
 	}
+	if cfg.LabSetByProject(lab.Key) {
+		return "project"
+	}
 	return "default"
 }
 
@@ -319,7 +323,13 @@ func updateLabCLI(loader *config.LayeredLoader, cfg *config.LayeredConfig, key s
 	} else {
 		cfg.SetLab(lab.Key, *value)
 	}
-	if err := loader.SaveSettings(config.SourceUser, cfg.LabSettingsValues()); err != nil {
+	// Persist only the single modified lab key so concurrent edits to other
+	// flags are never overwritten from a stale snapshot.
+	var saveVal interface{}
+	if v, ok := cfg.LabsSaved[lab.Key]; ok {
+		saveVal = v
+	}
+	if err := loader.SaveSettings(config.SourceUser, map[string]interface{}{lab.Key: saveVal}); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
 	if value == nil {

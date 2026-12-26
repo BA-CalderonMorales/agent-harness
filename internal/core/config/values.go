@@ -18,62 +18,106 @@ func (ll *LayeredLoader) extractPermissionToggles(config *LayeredConfig, values 
 }
 
 func (ll *LayeredLoader) applyEnvOverrides(config *LayeredConfig) {
-	if firstEnv("AH_PROVIDER", "AGENT_HARNESS_PROVIDER") != "" {
-		applyEnvString(firstEnv("AH_PROVIDER", "AGENT_HARNESS_PROVIDER"), &config.Provider)
+	if val, name := firstEnvWithName("AH_PROVIDER", "AGENT_HARNESS_PROVIDER"); val != "" {
+		applyEnvString(val, &config.Provider)
 		config.ProviderPinned = true
+		config.noteEnvOverride("provider", name)
 	}
-	if firstEnv("AH_RUNTIME", "AGENT_HARNESS_RUNTIME") != "" {
-		applyEnvString(firstEnv("AH_RUNTIME", "AGENT_HARNESS_RUNTIME"), &config.Runtime)
+	if val, name := firstEnvWithName("AH_RUNTIME", "AGENT_HARNESS_RUNTIME"); val != "" {
+		applyEnvString(val, &config.Runtime)
 		config.RuntimePinned = true
+		config.noteEnvOverride("runtime", name)
 	}
-	if firstEnv("AH_MODEL", "AGENT_HARNESS_MODEL") != "" {
-		applyEnvString(firstEnv("AH_MODEL", "AGENT_HARNESS_MODEL"), &config.Model)
+	if val, name := firstEnvWithName("AH_MODEL", "AGENT_HARNESS_MODEL"); val != "" {
+		applyEnvString(val, &config.Model)
 		// The env pin outranks a resumed session's stored model, the
 		// same way EndpointPinned outranks provider defaults.
 		config.ModelPinned = true
+		config.noteEnvOverride("model", name)
 	}
 	applyEnvString(firstEnv("AH_MODEL_PATH", "AGENT_HARNESS_MODEL_PATH"), &config.ModelPath)
-	if endpoint := firstEnv("AH_ENDPOINT_URL", "AGENT_HARNESS_ENDPOINT_URL"); endpoint != "" {
+	if endpoint, name := firstEnvWithName("AH_ENDPOINT_URL", "AGENT_HARNESS_ENDPOINT_URL"); endpoint != "" {
 		applyEnvString(endpoint, &config.EndpointURL)
 		// An env-pinned endpoint survives provider switches: runtime
 		// provider mutations must not clobber an explicit endpoint with
 		// the provider default, or the wizard's verified connection
 		// would lie about what the app will actually use.
 		config.EndpointPinned = true
+		config.noteEnvOverride("endpoint_url", name)
 	}
 	applyEnvString(firstEnv("AH_API_KEY", "AGENT_HARNESS_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY"), &config.APIKey)
 	if config.Provider == "omniroute" && firstEnv("AH_API_KEY", "AGENT_HARNESS_API_KEY") == "" {
 		applyEnvString(firstEnv("OMNIROUTE_API_KEY", "OMNITROUTE_API_KEY"), &config.APIKey)
 	}
-	applyEnvInt(firstEnv("AH_CONTEXT_LENGTH", "AGENT_HARNESS_CONTEXT_LENGTH"), &config.ContextLength)
-	if raw := firstEnv("AH_TEMPERATURE", "AGENT_HARNESS_TEMPERATURE"); raw != "" {
+	if raw, name := firstEnvWithName("AH_CONTEXT_LENGTH", "AGENT_HARNESS_CONTEXT_LENGTH"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			config.ContextLength = parsed
+			config.noteEnvOverride("context_length", name)
+		}
+	}
+	if raw, name := firstEnvWithName("AH_TEMPERATURE", "AGENT_HARNESS_TEMPERATURE"); raw != "" {
 		if parsed, err := strconv.ParseFloat(raw, 64); err == nil {
 			config.Temperature = parsed
 			config.TemperatureSet = true
+			config.noteEnvOverride("temperature", name)
 		}
 	}
-	applyEnvInt(firstEnv("AH_MAX_TOKENS", "AGENT_HARNESS_MAX_TOKENS"), &config.MaxTokens)
+	if raw, name := firstEnvWithName("AH_MAX_TOKENS", "AGENT_HARNESS_MAX_TOKENS"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			config.MaxTokens = parsed
+			config.noteEnvOverride("max_tokens", name)
+		}
+	}
 	applyEnvString(firstEnv("AH_WORKSPACE_PATH", "AGENT_HARNESS_WORKSPACE_PATH"), &config.WorkspacePath)
 	applyEnvString(firstEnv("AH_LOCAL_SERVER_COMMAND", "AGENT_HARNESS_LOCAL_SERVER_COMMAND"), &config.ServerCommand)
-	applyEnvString(firstEnv("AH_PERSONA", "AGENT_HARNESS_PERSONA"), &config.Persona)
-	applyEnvString(firstEnv("AH_SESSION_DIR", "AGENT_HARNESS_SESSION_DIR"), &config.SessionDir)
+	if val, name := firstEnvWithName("AH_PERSONA", "AGENT_HARNESS_PERSONA"); val != "" {
+		applyEnvString(val, &config.Persona)
+		config.noteEnvOverride("persona", name)
+	}
+	if val, name := firstEnvWithName("AH_SESSION_DIR", "AGENT_HARNESS_SESSION_DIR"); val != "" {
+		applyEnvString(val, &config.SessionDir)
+		config.noteEnvOverride("session_dir", name)
+	}
 	// Reduced motion can be pinned from the environment, which is how a
 	// shared session, a screen reader, or a remote shell asks for a
 	// still interface without editing settings.
-	if v := firstEnv("AH_REDUCED_MOTION", "AGENT_HARNESS_REDUCED_MOTION"); v != "" {
+	if v, name := firstEnvWithName("AH_REDUCED_MOTION", "AGENT_HARNESS_REDUCED_MOTION"); v != "" {
 		if parsed, err := strconv.ParseBool(v); err == nil {
 			config.ReducedMotion = parsed
+			config.noteEnvOverride("reduced_motion", name)
 		}
 	}
 	// Labs flags (AH_LOOP_TRACK and the rest of the registry) pin for
 	// the session; see labs.go.
 	applyLabEnvOverrides(config)
-	applyEnvPermissionMode(firstEnv("AH_PERMISSION_MODE", "AGENT_HARNESS_PERMISSION_MODE"), &config.PermissionMode)
-	applyEnvString(firstEnv("AH_EXECUTION_MODE", "AGENT_HARNESS_EXECUTION_MODE"), &config.ExecutionMode)
-	applyEnvBool(firstEnv("AH_PERM_READ", "AGENT_HARNESS_PERM_READ"), &config.PermRead, &config.PermExplicit)
-	applyEnvBool(firstEnv("AH_PERM_WRITE", "AGENT_HARNESS_PERM_WRITE"), &config.PermWrite, &config.PermExplicit)
-	applyEnvBool(firstEnv("AH_PERM_DELETE", "AGENT_HARNESS_PERM_DELETE"), &config.PermDelete, &config.PermExplicit)
-	applyEnvBool(firstEnv("AH_PERM_EXECUTE", "AGENT_HARNESS_PERM_EXECUTE"), &config.PermExecute, &config.PermExplicit)
+	if v, name := firstEnvWithName("AH_PERMISSION_MODE", "AGENT_HARNESS_PERMISSION_MODE"); v != "" {
+		if mode, err := ParsePermissionMode(v); err == nil {
+			config.PermissionMode = mode
+			config.noteEnvOverride("permission_mode", name)
+		}
+	}
+	if v, name := firstEnvWithName("AH_EXECUTION_MODE", "AGENT_HARNESS_EXECUTION_MODE"); v != "" {
+		applyEnvString(v, &config.ExecutionMode)
+		config.noteEnvOverride("execution_mode", name)
+	}
+	for _, item := range []struct {
+		key    string
+		names  []string
+		target *bool
+	}{
+		{"perm_read", []string{"AH_PERM_READ", "AGENT_HARNESS_PERM_READ"}, &config.PermRead},
+		{"perm_write", []string{"AH_PERM_WRITE", "AGENT_HARNESS_PERM_WRITE"}, &config.PermWrite},
+		{"perm_delete", []string{"AH_PERM_DELETE", "AGENT_HARNESS_PERM_DELETE"}, &config.PermDelete},
+		{"perm_execute", []string{"AH_PERM_EXECUTE", "AGENT_HARNESS_PERM_EXECUTE"}, &config.PermExecute},
+	} {
+		if v, name := firstEnvWithName(item.names...); v != "" {
+			if parsed, err := strconv.ParseBool(v); err == nil {
+				*item.target = parsed
+				config.PermExplicit = true
+				config.noteEnvOverride(item.key, name)
+			}
+		}
+	}
 	// Timeouts: pinned by env so a provider switch must not recompute them.
 	if v := firstEnv("AH_STREAM_IDLE_TIMEOUT", "AGENT_HARNESS_STREAM_IDLE_TIMEOUT"); v != "" {
 		config.StreamIdleTimeout = parseEnvDuration(v)
@@ -84,13 +128,18 @@ func (ll *LayeredLoader) applyEnvOverrides(config *LayeredConfig) {
 	config.TimeoutPinned = config.StreamIdleTimeout > 0 || config.HTTPTimeout > 0
 }
 
-func firstEnv(names ...string) string {
+func firstEnvWithName(names ...string) (string, string) {
 	for _, name := range names {
 		if v := os.Getenv(name); v != "" {
-			return v
+			return v, name
 		}
 	}
-	return ""
+	return "", ""
+}
+
+func firstEnv(names ...string) string {
+	v, _ := firstEnvWithName(names...)
+	return v
 }
 
 func envSet(names ...string) bool {

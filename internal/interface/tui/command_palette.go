@@ -59,7 +59,7 @@ func (m CommandPaletteModel) modalSpec() modalSpec {
 	return modalSpec{
 		title:          "Commands",
 		hint:           "Type to filter, Enter to select.",
-		footer:         "j/k: navigate  Enter: select  Tab: auto-complete  Esc: cancel",
+		footer:         "Up/Dn: navigate  Enter: select  Tab: auto-complete  Esc: cancel",
 		preferredWidth: modalMaxWidth,
 	}
 }
@@ -366,9 +366,9 @@ func paletteFooterHint(panelWidth int, canScroll bool) string {
 	// shortest-first list always returned the tersest hint no matter how
 	// much room the panel had.
 	candidates := []string{
-		"j/k: navigate  Enter: select  Tab: auto-complete",
-		"j/k:nav Enter:select Tab:auto",
-		"j/k:nav Enter:select",
+		"Up/Dn: navigate  Enter: select  Tab: auto-complete",
+		"Up/Dn:nav Enter:select Tab:auto",
+		"Up/Dn:nav Enter:select",
 		"Esc:cancel Enter:select",
 		"Esc/Enter",
 	}

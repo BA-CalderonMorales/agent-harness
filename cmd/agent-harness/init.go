@@ -117,19 +117,24 @@ func appendBootNotice(existing, notice string) string {
 	return existing + "\n" + notice
 }
 
+// effectiveExecutionMode resolves the effective approval mode from explicit
+// execution_mode or permission_mode fallback.
+func effectiveExecutionMode(cfg *config.LayeredConfig) approval.ExecutionMode {
+	if cfg.ExecutionMode != "" {
+		if mode, err := approval.ParseExecutionMode(cfg.ExecutionMode); err == nil {
+			return mode
+		}
+		return approval.ModeInteractive
+	}
+	if cfg.PermissionMode == config.PermissionDangerFullAccess {
+		return approval.ModeYolo
+	}
+	return approval.ModeInteractive
+}
+
 // initExecutionMode sets up the execution mode from config.
 func (app *App) initExecutionMode() {
-	if app.config.ExecutionMode != "" {
-		if mode, err := approval.ParseExecutionMode(app.config.ExecutionMode); err == nil {
-			app.executionMode = mode
-		} else {
-			app.executionMode = approval.ModeInteractive
-		}
-	} else if app.config.PermissionMode == config.PermissionDangerFullAccess {
-		app.executionMode = approval.ModeYolo
-	} else {
-		app.executionMode = approval.ModeInteractive
-	}
+	app.executionMode = effectiveExecutionMode(app.config)
 }
 func (app *App) initCommands() {
 	app.initCommandsCore()

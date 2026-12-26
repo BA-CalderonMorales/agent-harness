@@ -91,9 +91,11 @@ func (m SessionsModel) View() string {
 	}
 
 	renderListPane := func(width int) string {
-		footer := RenderCompactFooterWrapped(footerHints, width)
-		headLines := strings.Count(headStr, "\n") + 1
-		footerLines := strings.Count(footer, "\n") + 1
+		headRendered := lipgloss.NewStyle().Width(width).Render(headStr)
+		headLines := lipgloss.Height(headRendered)
+		rawFooter := strings.TrimPrefix(RenderCompactFooterWrapped(footerHints, width), "\n")
+		footerRendered := lipgloss.NewStyle().Width(width).Render(rawFooter)
+		footerLines := lipgloss.Height(footerRendered)
 		// Keep a blank spacer between header and rows when height permits.
 		spacer := "\n\n"
 		spacerLines := 1
@@ -104,13 +106,13 @@ func (m SessionsModel) View() string {
 			vpH = contentHeight - headLines - footerLines
 		}
 		// On very short panes where a wrapped footer squeezes the list below
-		// two rows, condense to one essential line so rows stay visible.
+		// two rows, condense to one essential truncated line so rows stay visible.
 		if vpH < 2 && len(m.sessions) >= 2 && contentHeight-headLines-1 >= 2 {
 			short := []ActionHint{{Key: "↑/↓", Desc: "Move"}, {Key: "Enter", Desc: "Open"}}
 			if m.confirmingDelete {
 				short = []ActionHint{{Key: "y", Desc: "Delete"}, {Key: "n", Desc: "Cancel"}}
 			}
-			footer = "\n" + ansi.Truncate(strings.TrimPrefix(RenderCompactFooter(short), "\n"), width, "…")
+			footerRendered = ansi.Truncate(strings.TrimPrefix(RenderCompactFooter(short), "\n"), width, "…")
 			footerLines = 1
 			vpH = contentHeight - headLines - footerLines
 		}
@@ -128,7 +130,7 @@ func (m SessionsModel) View() string {
 		syncSessionsViewport(&vp, m.cursor)
 		// Keep the footer pinned below the scrollable viewport so delete
 		// confirmation prompts and hints can never be clipped off-screen.
-		return lipgloss.NewStyle().Width(width).Render(headStr + spacer + vp.View() + footer)
+		return headRendered + spacer + vp.View() + "\n" + footerRendered
 	}
 
 	// Single-pane full width layout on mobile

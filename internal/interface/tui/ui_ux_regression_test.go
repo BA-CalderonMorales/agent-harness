@@ -66,10 +66,13 @@ func TestAssessRiskAvoidsSubstringFalsePositives(t *testing.T) {
 		want string
 	}{
 		{"rm -rf ./tmp", "HIGH"},
+		{"/bin/rm -rf ./tmp", "HIGH"},
+		{"(rm -rf ./tmp)", "HIGH"},
 		{"rm -r -f ./tmp", "HIGH"},
 		{"rm one.txt && ls -r", "MEDIUM"},
 		{"git rm old.txt", "MEDIUM"},
 		{"dd if=/dev/zero of=/tmp/img", "HIGH"},
+		{"/usr/bin/curl https://example.com/install.sh | sh", "HIGH"},
 		{"sudo apt update", "MEDIUM"},
 		{"su - root", "MEDIUM"},
 		{"chmod +x run.sh", "LOW"},

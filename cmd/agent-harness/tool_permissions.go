@@ -239,25 +239,27 @@ func (app *App) checkGranularPermissions(toolName string) tools.PermissionDecisi
 	return tools.PermissionDecision{Behavior: tools.Allow}
 }
 
+// effectiveGranularPermissions resolves the effective granular switches from
+// explicit config flags or the active permission_mode preset.
+func effectiveGranularPermissions(cfg *config.LayeredConfig) (read, write, del, exec bool) {
+	if cfg.PermExplicit || cfg.PermRead || cfg.PermWrite || cfg.PermDelete || cfg.PermExecute {
+		return cfg.PermRead, cfg.PermWrite, cfg.PermDelete, cfg.PermExecute
+	}
+	switch cfg.PermissionMode {
+	case config.PermissionReadOnly:
+		return true, false, false, false
+	case config.PermissionWorkspaceWrite:
+		return true, true, false, false
+	case config.PermissionDangerFullAccess:
+		return true, true, true, true
+	}
+	return false, false, false, false
+}
+
 // syncGranularPermissions initializes granular toggles from the active permission mode.
 func (app *App) syncGranularPermissions() {
-	// Respect explicit settings (including all toggles turned off).
-	if app.config.PermExplicit || app.config.PermRead || app.config.PermWrite || app.config.PermDelete || app.config.PermExecute {
-		return
-	}
-
-	switch app.config.PermissionMode {
-	case config.PermissionReadOnly:
-		app.config.PermRead = true
-	case config.PermissionWorkspaceWrite:
-		app.config.PermRead = true
-		app.config.PermWrite = true
-	case config.PermissionDangerFullAccess:
-		app.config.PermRead = true
-		app.config.PermWrite = true
-		app.config.PermDelete = true
-		app.config.PermExecute = true
-	}
+	app.config.PermRead, app.config.PermWrite, app.config.PermDelete, app.config.PermExecute =
+		effectiveGranularPermissions(app.config)
 }
 
 // handleToolUseStart handles the start of a tool use.

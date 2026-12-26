@@ -22,10 +22,13 @@ func renderCLIError(message string) string {
 
 const maxUserInputLength = 10000
 
-// validateUserInput trims whitespace, strips non-printable control runes,
-// and caps length by rune count so multi-byte UTF-8 is never split.
+// validateUserInput trims outer whitespace, strips non-printable control runes
+// while preserving newlines and tabs, and caps length by rune count so
+// multi-byte UTF-8 and multiline pastes stay intact.
 func validateUserInput(input string) (string, bool) {
-	trimmed := strings.TrimSpace(input)
+	normalized := strings.ReplaceAll(input, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	trimmed := strings.TrimSpace(normalized)
 	if trimmed == "" {
 		return "", false
 	}
@@ -37,6 +40,9 @@ func validateUserInput(input string) (string, bool) {
 			break
 		}
 		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+			count++
 		case r >= 32 && r < 127,
 			unicode.IsPunct(r) || unicode.IsSymbol(r),
 			unicode.IsLetter(r) || unicode.IsNumber(r):

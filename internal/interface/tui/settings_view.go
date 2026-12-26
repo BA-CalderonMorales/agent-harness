@@ -93,6 +93,7 @@ func (m *SettingsModel) syncViewport() {
 	m.synced = m.width > 0
 	m.syncedW = m.width
 	m.syncedH = m.height
+	m.syncedTheme = currentThemeGeneration()
 }
 
 func (m SettingsModel) View() string {
@@ -110,9 +111,8 @@ func (m SettingsModel) View() string {
 		})
 	}
 
-	// Fallback for direct-constructed models in tests that mutate fields without
-	// going through Update/SetSettings/Scroll.
-	if !m.synced || m.syncedW != m.width || m.syncedH != m.height {
+	// Rebuild when uninitialized, resized directly in tests, or after a theme switch.
+	if !m.synced || m.syncedW != m.width || m.syncedH != m.height || m.syncedTheme != currentThemeGeneration() {
 		m.syncViewport()
 	}
 

@@ -105,6 +105,56 @@ func TestSettingsCLI_CoreSettingsJSONAndHelp(t *testing.T) {
 	if err := runSettingsCLI([]string{"set", "model", ""}, cwd, &out); err == nil {
 		t.Fatal("expected blank model to fail")
 	}
+	if err := runSettingsCLI([]string{"set", "temperature", "0.125"}, cwd, &out); err != nil {
+		t.Fatalf("set temperature: %v", err)
+	}
+	out.Reset()
+	if err := runSettingsCLI([]string{"get", "temperature"}, cwd, &out); err != nil {
+		t.Fatalf("get temperature: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "0.125" {
+		t.Fatalf("temperature lost precision: got %q, want 0.125", got)
+	}
+	if err := runSettingsCLI([]string{"set", "tagline", "help"}, cwd, &out); err != nil {
+		t.Fatalf("set tagline help: %v", err)
+	}
+	out.Reset()
+	if err := runSettingsCLI([]string{"get", "tagline"}, cwd, &out); err != nil {
+		t.Fatalf("get tagline: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "help" {
+		t.Fatalf("tagline value 'help' was not saved: got %q", got)
+	}
+	if err := runSettingsCLI([]string{"set", "permission_mode", "danger-full-access"}, cwd, &out); err != nil {
+		t.Fatalf("set permission_mode danger-full-access: %v", err)
+	}
+	out.Reset()
+	if err := runSettingsCLI([]string{"get", "execution_mode"}, cwd, &out); err != nil {
+		t.Fatalf("get execution_mode: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "yolo" {
+		t.Fatalf("effective execution_mode under danger-full-access: got %q, want yolo", got)
+	}
+	if err := runSettingsCLI([]string{"reset", "permission_mode"}, cwd, &out); err != nil {
+		t.Fatalf("reset permission_mode: %v", err)
+	}
+	out.Reset()
+	if err := runSettingsCLI([]string{"get", "perm_execute"}, cwd, &out); err != nil {
+		t.Fatalf("get perm_execute after reset: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "off" {
+		t.Fatalf("reset permission_mode left perm_execute=%q, want off", got)
+	}
+	if err := runSettingsCLI([]string{"set", "perm_execute", "on"}, cwd, &out); err != nil {
+		t.Fatalf("set perm_execute: %v", err)
+	}
+	out.Reset()
+	if err := runSettingsCLI([]string{"get", "perm_read"}, cwd, &out); err != nil {
+		t.Fatalf("get perm_read after perm_execute: %v", err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "on" {
+		t.Fatalf("setting perm_execute lost sibling perm_read: got %q, want on", got)
+	}
 	if err := runSettingsCLI([]string{"set", "permission_mode", "read-only"}, cwd, &out); err != nil {
 		t.Fatalf("set permission_mode: %v", err)
 	}

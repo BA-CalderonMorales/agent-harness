@@ -22,10 +22,13 @@ func (app *App) skillDirs() []string {
 	return dirs
 }
 
-// skillsStamp computes a cheap fingerprint of skill roots and SKILL.md mtimes
-// so repeated turns skip full directory walks and file reads unless skills changed.
-func skillsStamp(dirs []string) string {
+// skillsStamp computes a cheap fingerprint of skill roots and SKILL.md
+// metadata (mode, size, mtime) and verifies each file can be opened. It sets
+// incomplete=true if any discovered SKILL.md is unreadable so incomplete
+// results are never cached and permission changes invalidate immediately.
+func skillsStamp(dirs []string) (string, bool) {
 	var b strings.Builder
+	incomplete := false
 	for _, dir := range dirs {
 		info, err := os.Stat(dir)
 		if err != nil {
@@ -33,9 +36,10 @@ func skillsStamp(dirs []string) string {
 			b.WriteString(":missing;")
 			continue
 		}
-		fmt.Fprintf(&b, "%s:%d;", dir, info.ModTime().UnixNano())
+		fmt.Fprintf(&b, "%s:%o:%d;", dir, info.Mode().Perm(), info.ModTime().UnixNano())
 		entries, err := os.ReadDir(dir)
 		if err != nil {
+			incomplete = true
 			continue
 		}
 		for _, entry := range entries {
@@ -43,34 +47,50 @@ func skillsStamp(dirs []string) string {
 				continue
 			}
 			p := filepath.Join(dir, entry.Name(), "SKILL.md")
-			if fi, err := os.Stat(p); err == nil {
-				fmt.Fprintf(&b, "%s:%d:%d;", entry.Name(), fi.Size(), fi.ModTime().UnixNano())
+			fi, err := os.Stat(p)
+			if err != nil {
+				continue
 			}
+			f, openErr := os.Open(p)
+			if openErr != nil {
+				incomplete = true
+				fmt.Fprintf(&b, "%s:unreadable:%o;", entry.Name(), fi.Mode().Perm())
+				continue
+			}
+			_ = f.Close()
+			fmt.Fprintf(&b, "%s:%o:%d:%d;", entry.Name(), fi.Mode().Perm(), fi.Size(), fi.ModTime().UnixNano())
 		}
 	}
-	return b.String()
+	return b.String(), incomplete
 }
 
 // loadSkills discovers the skills available to this session, reusing the
 // cached registry when no skill root or SKILL.md changed on disk.
 func (app *App) loadSkills() *skills.Registry {
 	dirs := app.skillDirs()
-	stamp := skillsStamp(dirs)
-	app.skillsMu.Lock()
-	if app.skillsCache != nil && app.skillsCacheStamp == stamp {
-		reg := app.skillsCache
+	stamp, incomplete := skillsStamp(dirs)
+	if !incomplete {
+		app.skillsMu.Lock()
+		if app.skillsCache != nil && app.skillsCacheStamp == stamp {
+			reg := app.skillsCache
+			app.skillsMu.Unlock()
+			return reg
+		}
 		app.skillsMu.Unlock()
-		return reg
 	}
-	app.skillsMu.Unlock()
 	reg, err := skills.LoadFromDirs(dirs...)
 	if err != nil {
 		diag.Warnf("skills.load", "%v", err)
 		return skills.NewRegistry()
 	}
 	app.skillsMu.Lock()
-	app.skillsCache = reg
-	app.skillsCacheStamp = stamp
+	if incomplete {
+		app.skillsCache = nil
+		app.skillsCacheStamp = ""
+	} else {
+		app.skillsCache = reg
+		app.skillsCacheStamp = stamp
+	}
 	app.skillsMu.Unlock()
 	return reg
 }
@@ -112,7 +132,9 @@ func (app *App) loadSkillPromptsForContext(contextTokens int) []string {
 	}
 
 	if contextTokens <= 0 {
-		if fullChars <= unknownWindowCharCap {
+		// Chat mode has no file-reading tools, so omitting bodies leaves the
+		// model unable to follow a compact catalog.
+		if app.agentMode == AgentModeChat || fullChars <= unknownWindowCharCap {
 			return full
 		}
 		return []string{compactSkillCatalog(all, 0)}
