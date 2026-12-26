@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
@@ -188,7 +189,7 @@ func (m ApprovalDialogModel) renderOption(i int) string {
 	label := opt.Label
 	row := fmt.Sprintf("%s · %s", key, label)
 	if selected {
-		row = ModePromptStyle.Render("▸ " + row)
+		row = "▸ " + row
 	} else {
 		row = "  " + row
 	}
@@ -225,23 +226,82 @@ type ApprovalDecisionMsg struct {
 	RequestID string
 }
 
-// assessRisk evaluates the danger level of a bash command.
+// normalizeCmdToken strips shell grouping/quoting punctuation and resolves
+// path-qualified binaries (e.g. "/bin/rm" -> "rm", "(rm" -> "rm").
+func normalizeCmdToken(tok string) string {
+	cleaned := strings.Trim(tok, "(){}\"'`")
+	if cleaned == "" {
+		return ""
+	}
+	return path.Base(cleaned)
+}
+
+// assessRisk evaluates the danger level of a bash command by matching whole
+// command tokens per pipeline/chained segment so words like "git add",
+// "terraform", or "consul -v" never false-alarm, while path-qualified and
+// subshell-grouped forms like "/bin/rm -rf" and "(rm -rf)" still trigger.
 func (m ApprovalDialogModel) assessRisk(command string) string {
 	cmd := strings.ToLower(command)
+	segments := strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == ';' || r == '&' || r == '|' || r == '\n'
+	})
+	var segTokens [][]string
+	for _, seg := range segments {
+		if toks := strings.Fields(seg); len(toks) > 0 {
+			segTokens = append(segTokens, toks)
+		}
+	}
+	hasCmd := func(name string) bool {
+		for _, toks := range segTokens {
+			for _, tok := range toks {
+				if normalizeCmdToken(tok) == name {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	hasSuFlag := func() bool {
+		for _, toks := range segTokens {
+			for i := 0; i+1 < len(toks); i++ {
+				if normalizeCmdToken(toks[i]) == "su" && strings.HasPrefix(strings.Trim(toks[i+1], "(){}\"'`"), "-") {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	hasRecursiveRm := func() bool {
+		for _, toks := range segTokens {
+			for i, tok := range toks {
+				if normalizeCmdToken(tok) != "rm" {
+					continue
+				}
+				for _, rawArg := range toks[i+1:] {
+					arg := strings.Trim(rawArg, "(){}\"'`")
+					if arg == "-r" || arg == "-R" || arg == "--recursive" ||
+						(strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg[1:], "rR")) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
 	switch {
-	case strings.Contains(cmd, "rm -rf") || strings.Contains(cmd, "rm -fr"):
+	case hasRecursiveRm():
 		return "HIGH — recursive deletion detected"
-	case strings.Contains(cmd, "rm "):
+	case hasCmd("rm"):
 		return "MEDIUM — file deletion detected"
-	case strings.Contains(cmd, "dd "):
+	case hasCmd("dd"):
 		return "HIGH — disk write detected"
 	case strings.Contains(cmd, "> /dev/") || strings.Contains(cmd, ">/dev/"):
 		return "HIGH — direct device access detected"
-	case strings.Contains(cmd, "curl") && strings.Contains(cmd, "|"):
+	case hasCmd("curl") && strings.Contains(cmd, "|"):
 		return "HIGH — piped network download detected"
-	case strings.Contains(cmd, "sudo") || strings.Contains(cmd, "su -"):
+	case hasCmd("sudo") || hasSuFlag():
 		return "MEDIUM — privilege escalation detected"
-	case strings.Contains(cmd, "chmod") || strings.Contains(cmd, "chown"):
+	case hasCmd("chmod") || hasCmd("chown"):
 		return "LOW — permission modification detected"
 	default:
 		return ""

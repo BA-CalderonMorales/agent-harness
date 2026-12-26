@@ -83,7 +83,7 @@ var helpSections = []helpEntry{
 	{key: "Esc", desc: "Normal mode (cancels a running turn)"},
 	{key: "Ctrl+n", desc: "Normal mode, keep the agent running — scroll while it works"},
 	{key: "m", desc: "Toggle mouse capture (native select-and-copy)"},
-	{key: ":", desc: "Open command palette (normal mode)"},
+	{key: "Ctrl+p / :", desc: "Open command palette (normal mode for :)"},
 	{section: "Chat", key: "Enter", desc: "Send message"},
 	{key: "t", desc: "Toggle tool-run collapse"},
 	{key: "Ctrl+r", desc: "Cycle reasoning effort"},
@@ -125,7 +125,7 @@ func (h Help) View() string {
 
 	panel := PanelStyle.
 		Width(h.panelWidth()).
-		Height(h.height - 4).
+		Height(max(3, h.height-4)).
 		Render(h.title() + h.viewport.View() + "\n" + hintRow)
 
 	return placeOverlay(h.width, h.height, panel)

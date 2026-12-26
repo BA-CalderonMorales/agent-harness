@@ -69,8 +69,8 @@ AH_MODEL=nvidia/nemotron-3-super-120b-a12b:free \
 
 ## Commands
 
-Everything happens inside the TUI: four tabs (`Home`, `Chat`, `Sessions`,
-`Settings`) with vim-style navigation and a slash-command system for
+Everything happens inside the TUI: five tabs (`Home`, `Chat`, `Sessions`,
+`Logs`, `Settings`) with vim-style navigation and a slash-command system for
 operations. `/help` lists every command in place; `Ctrl+P` opens the command
 palette.
 
@@ -78,7 +78,7 @@ palette.
 
 | Key | Purpose |
 |---|---|
-| `1` - `4` / `Tab` | Jump to a tab / cycle tabs |
+| `1` - `5` / `Tab` | Jump to a tab / cycle tabs |
 | `j` `k` `g` `G` | Scroll the active pane |
 | `i` / `Esc` | Enter / leave compose mode |
 | `h` `c` | Jump to Home / Chat |

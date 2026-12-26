@@ -46,26 +46,25 @@ func (m SessionsModel) View() string {
 	}))
 
 	// Content area height (subtract header height)
-	contentHeight := m.height - 3
-	if contentHeight < 8 {
-		contentHeight = 8
+	contentHeight := m.height - 2
+	if contentHeight < 6 {
+		contentHeight = 6
 	}
 
-	// Render list
-	var listB strings.Builder
-	listB.WriteString(ListTitleStyle.Render("  All Sessions") + "\n")
-
+	// Pinned list header (title + optional notice/warning).
+	var headB strings.Builder
+	headB.WriteString(ListTitleStyle.Render("  All Sessions"))
 	if m.notice != "" {
 		noticeStyle := InfoStyle
 		if m.noticeType == "error" {
 			noticeStyle = ErrorStyle
 		}
-		listB.WriteString(noticeStyle.Render("  "+m.notice) + "\n")
+		headB.WriteString("\n" + noticeStyle.Render("  "+m.notice))
 	}
 	if m.unreadableCount > 0 {
-		listB.WriteString(WarningStyle.Render("  "+unreadableSessionWarning(m.unreadableCount)) + "\n")
+		headB.WriteString("\n" + WarningStyle.Render("  "+unreadableSessionWarning(m.unreadableCount)))
 	}
-	listB.WriteString("\n")
+	headStr := headB.String()
 
 	// List footer
 	footerHints := []ActionHint{
@@ -91,35 +90,65 @@ func (m SessionsModel) View() string {
 		}
 	}
 
+	renderListPane := func(width int) string {
+		headRendered := lipgloss.NewStyle().Width(width).Render(headStr)
+		headLines := lipgloss.Height(headRendered)
+		rawFooter := strings.TrimPrefix(RenderCompactFooterWrapped(footerHints, width), "\n")
+		footerRendered := lipgloss.NewStyle().Width(width).Render(rawFooter)
+		footerLines := lipgloss.Height(footerRendered)
+		// Keep a blank spacer between header and rows when height permits.
+		spacer := "\n\n"
+		spacerLines := 1
+		vpH := contentHeight - headLines - spacerLines - footerLines
+		if vpH < 2 {
+			spacer = "\n"
+			spacerLines = 0
+			vpH = contentHeight - headLines - footerLines
+		}
+		// On very short panes where a wrapped footer squeezes the list below
+		// two rows, condense to one essential truncated line so rows stay visible.
+		if vpH < 2 && len(m.sessions) >= 2 && contentHeight-headLines-1 >= 2 {
+			short := []ActionHint{{Key: "↑/↓", Desc: "Move"}, {Key: "Enter", Desc: "Open"}}
+			if m.confirmingDelete {
+				short = []ActionHint{{Key: "y", Desc: "Delete"}, {Key: "n", Desc: "Cancel"}}
+			}
+			footerRendered = ansi.Truncate(strings.TrimPrefix(RenderCompactFooter(short), "\n"), width, "…")
+			footerLines = 1
+			vpH = contentHeight - headLines - footerLines
+		}
+		if vpH < 1 {
+			vpH = 1
+		}
+		rows := make([]string, len(m.sessions))
+		for i, session := range m.sessions {
+			rows[i] = m.renderSessionItem(session, i == m.cursor, width)
+		}
+		vp := m.viewport
+		vp.Width = width
+		vp.Height = vpH
+		vp.SetContent(strings.Join(rows, "\n"))
+		syncSessionsViewport(&vp, m.cursor)
+		// Keep the footer pinned below the scrollable viewport so delete
+		// confirmation prompts and hints can never be clipped off-screen.
+		return headRendered + spacer + vp.View() + "\n" + footerRendered
+	}
+
 	// Single-pane full width layout on mobile
 	if isMobilePane(m.width) {
-		for i, session := range m.sessions {
-			item := m.renderSessionItem(session, i == m.cursor, m.width)
-			listB.WriteString(item + "\n")
-		}
-		listB.WriteString(RenderCompactFooterWrapped(footerHints, m.width))
-		listContent := lipgloss.NewStyle().Width(m.width).Height(contentHeight - 2).Render(listB.String())
-		b.WriteString(listContent)
+		b.WriteString(renderListPane(m.width))
 		return b.String()
 	}
 
 	// Two-pane layout on desktop
 	listW, detailW := TwoPaneWidths(m.width)
-
-	for i, session := range m.sessions {
-		item := m.renderSessionItem(session, i == m.cursor, listW)
-		listB.WriteString(item + "\n")
-	}
-
-	listB.WriteString(RenderCompactFooterWrapped(footerHints, listW))
-
-	listContent := lipgloss.NewStyle().Width(listW).Height(contentHeight - 2).Render(listB.String())
+	listContent := renderListPane(listW)
 
 	// Render detail
 	detailContent := ""
 	if m.cursor >= 0 && m.cursor < len(m.sessions) {
-		detailStr := m.renderSessionDetail(m.sessions[m.cursor])
-		detailContent = DetailPanelStyle.Width(detailW).Height(contentHeight - 4).Render(detailStr)
+		detailStr := m.renderSessionDetail(m.sessions[m.cursor], detailW)
+		detailHeight := max(1, contentHeight-2)
+		detailContent = DetailPanelStyle.Width(detailW).Height(detailHeight).Render(detailStr)
 	}
 
 	b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, listContent, detailContent))
@@ -200,8 +229,9 @@ func (m SessionsModel) renderSessionItem(session SessionInfo, selected bool, wid
 	return style.Render(row)
 }
 
-func (m SessionsModel) renderSessionDetail(session SessionInfo) string {
+func (m SessionsModel) renderSessionDetail(session SessionInfo, width int) string {
 	var b strings.Builder
+	valW := max(8, width-22)
 
 	b.WriteString(HeaderSecondary.Render("Session Details"))
 	b.WriteString("\n\n")
@@ -209,7 +239,7 @@ func (m SessionsModel) renderSessionDetail(session SessionInfo) string {
 	// ID
 	idDisplay := session.ID
 	if len(idDisplay) > 16 {
-		idDisplay = idDisplay[:16] + "..."
+		idDisplay = idDisplay[:16] + "…"
 	}
 	b.WriteString(RenderField("ID", idDisplay))
 	b.WriteString("\n")
@@ -219,11 +249,15 @@ func (m SessionsModel) renderSessionDetail(session SessionInfo) string {
 	if title == "" {
 		title = "(untitled)"
 	}
-	b.WriteString(RenderField("Title", title))
+	b.WriteString(RenderField("Title", ansi.Truncate(title, valW, "…")))
 	b.WriteString("\n")
 
 	// Model
-	b.WriteString(RenderField("Model", session.Model))
+	model := session.Model
+	if model == "" {
+		model = "(default)"
+	}
+	b.WriteString(RenderField("Model", ansi.Truncate(model, valW, "…")))
 	b.WriteString("\n\n")
 
 	// Stats

@@ -2,9 +2,16 @@ package tui
 
 import (
 	"sort"
+	"sync/atomic"
 
 	"github.com/charmbracelet/lipgloss"
 )
+
+var themeGeneration atomic.Uint64
+
+func currentThemeGeneration() uint64 {
+	return themeGeneration.Load()
+}
 
 // Themes: 20 scoped palettes over the design system's thirteen tokens.
 // Adding or dropping a theme is a one-block change: one entry in the
@@ -244,6 +251,7 @@ func ApplyTheme(name string) bool {
 	ColorSurface, ColorBorder, ColorMuted, ColorHighlight = p.Surface, p.Border, p.Muted, p.Highlight
 	buildStyles()
 	clearMarkdownCaches()
+	themeGeneration.Add(1)
 	return true
 }
 
@@ -256,6 +264,9 @@ func (a *App) ApplyTheme(name string) bool {
 	if ok {
 		a.chatModel.refreshCursorStyle()
 		a.chatModel.refreshViewport()
+		if a.settingsModel.width > 0 {
+			a.settingsModel.syncViewport()
+		}
 	}
 	return ok
 }

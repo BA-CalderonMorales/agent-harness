@@ -15,6 +15,24 @@ import (
 	"strings"
 )
 
+// EnvOverride returns the environment variable name that supplied key, or "".
+func (c *LayeredConfig) EnvOverride(key string) string {
+	if c == nil || c.envOverrides == nil {
+		return ""
+	}
+	return c.envOverrides[key]
+}
+
+func (c *LayeredConfig) noteEnvOverride(key, envName string) {
+	if envName == "" {
+		return
+	}
+	if c.envOverrides == nil {
+		c.envOverrides = map[string]string{}
+	}
+	c.envOverrides[key] = envName
+}
+
 // ConfigSource represents the source of a configuration entry
 type ConfigSource int
 
@@ -47,6 +65,7 @@ type ConfigEntry struct {
 type LayeredConfig struct {
 	merged        map[string]interface{}
 	loadedEntries []ConfigEntry
+	envOverrides  map[string]string
 	Provider      string
 	APIKey        string
 	Model         string

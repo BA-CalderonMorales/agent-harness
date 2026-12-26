@@ -214,22 +214,24 @@ func (m SessionsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// syncViewportToCursor ensures the selected session is visible
-func (m *SessionsModel) syncViewportToCursor() {
-	// One line per list row (plus its newline): the old ×2 math
-	// scrolled the window twice as fast as the cursor on long lists.
-	cursorLine := m.cursor
-	if cursorLine < m.viewport.YOffset {
-		m.viewport.SetYOffset(cursorLine)
+// syncSessionsViewport keeps the selected row inside vp (one line per row).
+func syncSessionsViewport(vp *viewport.Model, cursor int) {
+	if cursor < vp.YOffset {
+		vp.SetYOffset(cursor)
 	}
-	viewportBottom := m.viewport.YOffset + m.viewport.Height
-	if cursorLine+1 > viewportBottom {
-		newOffset := cursorLine + 1 - m.viewport.Height
+	viewportBottom := vp.YOffset + vp.Height
+	if cursor+1 > viewportBottom {
+		newOffset := cursor + 1 - vp.Height
 		if newOffset < 0 {
 			newOffset = 0
 		}
-		m.viewport.SetYOffset(newOffset)
+		vp.SetYOffset(newOffset)
 	}
+}
+
+// syncViewportToCursor ensures the selected session is visible
+func (m *SessionsModel) syncViewportToCursor() {
+	syncSessionsViewport(&m.viewport, m.cursor)
 }
 func (m *SessionsModel) Focus() {
 	m.focused = true
@@ -269,32 +271,22 @@ func (m *SessionsModel) Scroll(lines int) {
 			m.cursor--
 		}
 	}
-	// Sync viewport to keep cursor visible (approx 2 lines per item)
 	if m.cursor != oldCursor {
-		cursorLine := m.cursor * 2
-		if cursorLine < m.viewport.YOffset {
-			m.viewport.SetYOffset(cursorLine)
-		}
-		viewportBottom := m.viewport.YOffset + m.viewport.Height
-		if cursorLine+2 > viewportBottom {
-			newOffset := cursorLine + 2 - m.viewport.Height
-			if newOffset < 0 {
-				newOffset = 0
-			}
-			m.viewport.SetYOffset(newOffset)
-		}
+		m.syncViewportToCursor()
 	}
 }
 
 // GotoTop scrolls to top.
 func (m *SessionsModel) GotoTop() {
 	m.cursor = 0
+	m.syncViewportToCursor()
 }
 
 // GotoBottom scrolls to bottom.
 func (m *SessionsModel) GotoBottom() {
 	if len(m.sessions) > 0 {
 		m.cursor = len(m.sessions) - 1
+		m.syncViewportToCursor()
 	}
 }
 

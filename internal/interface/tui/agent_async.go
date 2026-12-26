@@ -288,32 +288,3 @@ func StreamingAgentQuery(params AgentQueryParams, updateChan chan<- tea.Msg) tea
 		return nil
 	}
 }
-
-// ---------------------------------------------------------------------------
-// ChatAsyncUpdate - Helper for chat model to receive async updates
-// ---------------------------------------------------------------------------
-
-// ChatAsyncUpdate creates a command that waits for async updates
-func ChatAsyncUpdate(ch <-chan tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		select {
-		case msg := <-ch:
-			return msg
-		case <-time.After(100 * time.Millisecond):
-			// Timeout to prevent blocking - retry will be scheduled
-			return nil
-		}
-	}
-}
-
-// ScheduleAsyncUpdate schedules the next async update check
-func ScheduleAsyncUpdate(ch <-chan tea.Msg) tea.Cmd {
-	return tea.Tick(50*time.Millisecond, func(t time.Time) tea.Msg {
-		select {
-		case msg := <-ch:
-			return msg
-		default:
-			return nil
-		}
-	})
-}

@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
-	"github.com/charmbracelet/lipgloss"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // renderStatusRow applies the footer's width, inset and breathing room in
@@ -97,9 +99,12 @@ func (a App) renderStatusBar() string {
 		if used > a.contextLen {
 			used = a.contextLen
 		}
+		pctLeft := 100 - used*100/a.contextLen
+		if used > 0 && pctLeft == 100 {
+			pctLeft = 99
+		}
 		telemetry = append(telemetry, fmt.Sprintf("ctx %s/%s (%d%% left)",
-			formatTokenCount(used), formatTokenCount(a.contextLen),
-			100-used*100/a.contextLen))
+			formatTokenCount(used), formatTokenCount(a.contextLen), pctLeft))
 	}
 	if a.costTotal > 0 {
 		telemetry = append(telemetry, "$"+fmt.Sprintf("%.2f", a.costTotal))
@@ -150,15 +155,18 @@ func (a App) renderStatusBar() string {
 // (e.g. ~) and the trailing segments and ellipsizing the middle:
 // ~/…/working/agent-harness.
 func fitPath(path string, max int) string {
+	if max <= 0 {
+		return ""
+	}
 	if lipgloss.Width(path) <= max {
 		return path
 	}
+	if max == 1 {
+		return "…"
+	}
 	parts := strings.Split(filepath.ToSlash(path), "/")
 	if len(parts) == 1 {
-		if lipgloss.Width(path) <= max {
-			return path
-		}
-		return path[:max-1] + "…"
+		return ansi.Truncate(path, max, "…")
 	}
 	head := parts[0]
 
@@ -177,16 +185,16 @@ func fitPath(path string, max int) string {
 		return head + "/…/" + tail
 	}
 
-	// Even the last segment alone is too long: hard-ellipsize the tail.
+	// Even the last segment alone is too long: truncate rune-safely.
 	last := parts[len(parts)-1]
 	if lipgloss.Width(head)+3 >= max {
-		return head[:max-2] + "…"
+		return ansi.Truncate(head, max, "…")
 	}
 	avail := max - lipgloss.Width(head) - 3
 	if avail < 1 {
-		avail = 1
+		return ansi.Truncate(head+"/…", max, "…")
 	}
-	return head + "/…/" + last[:avail-1] + "…"
+	return head + "/…/" + ansi.Truncate(last, avail, "…")
 }
 
 // formatTokenCount renders a token count compactly (12k, 8182, 1.2m).

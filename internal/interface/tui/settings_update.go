@@ -62,6 +62,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.viewport.Width = msg.Width
 		m.viewport.Height = vpHeight
+		m.syncViewport()
 
 	case tea.KeyMsg:
 		if !m.focused {
@@ -99,6 +100,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.startEditing()
 				}
+				m.syncViewport()
 			}
 
 		case "left", "h":
@@ -109,6 +111,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if m.delegate != nil {
 						m.delegate.OnSettingChange(s.Key, s.Value)
 					}
+					m.syncViewport()
 				}
 			}
 
@@ -120,6 +123,7 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if m.delegate != nil {
 						m.delegate.OnSettingChange(s.Key, s.Value)
 					}
+					m.syncViewport()
 				}
 			}
 
@@ -141,6 +145,7 @@ func (m *SettingsModel) handleEditMode(msg tea.KeyMsg) (SettingsModel, tea.Cmd) 
 			s := &m.settings[m.cursor]
 			if errMsg := m.validateSetting(s, m.editBuf); errMsg != "" {
 				m.editErr = errMsg
+				m.syncViewport()
 				return *m, nil
 			}
 			m.delegate.OnSettingChange(s.Key, m.editBuf)
@@ -164,6 +169,7 @@ func (m *SettingsModel) handleEditMode(msg tea.KeyMsg) (SettingsModel, tea.Cmd) 
 		m.editBuf += string(msg.Runes)
 	}
 
+	m.syncViewport()
 	return *m, nil
 }
 

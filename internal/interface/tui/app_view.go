@@ -71,11 +71,8 @@ func (a App) view() string {
 		return a.approvalDialog.View()
 	}
 
-	tabBar := a.renderTabBar()
-	content := a.renderActiveView()
-	statusBar := a.renderStatusBar()
-
-	// Render overlays on top (they fill the screen via lipgloss.Place)
+	// Check full-screen overlays before rendering the underlying tab, tab bar,
+	// and status bar so modal interactions skip redundant layout work.
 	if a.loginDialog.IsShowing() {
 		return a.loginDialog.View()
 	}
@@ -94,6 +91,10 @@ func (a App) view() string {
 	if a.nextSteps.IsShowing() {
 		return a.nextSteps.View()
 	}
+
+	tabBar := a.renderTabBar()
+	content := a.renderActiveView()
+	statusBar := a.renderStatusBar()
 
 	// Terminal-native: no painted surface anywhere. Structure comes
 	// from rules, spacing, and color — the terminal's own background is
