@@ -509,7 +509,8 @@ func (m ChatModel) renderToolMessageAt(msg ChatMessage, width int) string {
 }
 
 // renderToolExpansion renders the full call record for an expanded tool
-// message: name, status, the untruncated detail, and the raw input JSON.
+// message: name, status, the command or target, input JSON only when it
+// adds fields beyond that target, and the tail of the result output.
 //
 // This is where the short tag belongs (Task 3c): it is the pointer into
 // the Logs tab, so it rides on the record rather than on the summary row
@@ -527,14 +528,20 @@ func (m ChatModel) renderToolExpansion(msg ChatMessage) string {
 		head += " · " + tag
 	}
 	b.WriteString(ToolTimeStyle.Render(head))
-	if detail := cleanToolDetail(msg.ToolDetail); detail != "" {
-		b.WriteString("\n" + ToolTimeStyle.Render("  │  detail: ") + detail)
+	detail := cleanToolDetail(msg.ToolDetail)
+	if detail != "" {
+		label := "  │  detail: "
+		if msg.ToolName == "bash" || msg.ToolName == "BashTool" {
+			label = "  │  $ "
+		}
+		b.WriteString("\n" + ToolTimeStyle.Render(label) + detail)
 	}
-	if msg.ToolInputJSON != "" {
+	if msg.ToolInputJSON != "" && !toolInputRepeatsDetail(msg, detail) {
 		for _, line := range prettyInputJSON(cleanToolInputJSON(msg.ToolInputJSON)) {
 			b.WriteString("\n" + ToolTimeStyle.Render("  │  "+line))
 		}
 	}
+	b.WriteString(renderToolOutputBlock(msg))
 	b.WriteString("\n" + ToolTimeStyle.Render("  └─ esc to close"))
 	return b.String()
 }

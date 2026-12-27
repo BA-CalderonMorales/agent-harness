@@ -71,6 +71,7 @@ type ChatMessage struct {
 	ToolElapsed     time.Duration // Run-to-settle duration, filled on the terminal status
 	ToolDetail      string        // Target of the call (command, path, pattern) for the detail column
 	ToolInputJSON   string        // Full tool input as JSON, for the expandable detail view
+	ToolOutput      string        // Bounded tail of the tool result, for the expanded record
 	ReasoningText   string        // Model reasoning for this message (in-memory only, never persisted)
 	ResponseTime    time.Duration // Time taken to generate this response
 	StreamedChunks  int           // Token chunks streamed for this response

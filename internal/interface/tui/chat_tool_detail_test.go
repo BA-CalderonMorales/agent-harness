@@ -69,7 +69,7 @@ func TestExpandedRecordCleansLeakedMarkup(t *testing.T) {
 		ID: "call-1", Role: "tool", ToolName: "ls_recursive", ToolDisplayName: "List Files",
 		ToolStatus: ToolStatusError, ToolElapsed: time.Second,
 		ToolDetail:    `Listing /tmp <parameter> <function=bash> find .`,
-		ToolInputJSON: `{"path":"/tmp <parameter=command>rm -rf /tmp/x"}`,
+		ToolInputJSON: `{"path":"/tmp <parameter=command>rm -rf /tmp/x","depth":2}`,
 	}
 	record := ansiStrip(m.renderToolExpansion(msg))
 	if strings.Contains(record, "<parameter") {

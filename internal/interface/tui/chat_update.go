@@ -391,6 +391,7 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				m.messages[i].ToolElapsed = time.Since(m.messages[i].ToolStartedAt)
 				m.messages[i].Content = m.formatToolContent(m.messages[i].ToolDisplayName, detail, status, m.messages[i].ToolStartedAt, m.messages[i].ToolElapsed)
 				m.messages[i].ToolStatus = status
+				m.messages[i].ToolOutput = toolOutputTail(msg.Output)
 				m.messages[i].bumpRev()
 				break
 			}
