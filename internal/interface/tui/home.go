@@ -48,6 +48,7 @@ type HomeModel struct {
 	persona         string
 	estimatedTokens int
 	setupRequired   bool
+	machine         string
 	unreadableCount int
 
 	// deleting indexes the pending session deletion; -1 when idle. The

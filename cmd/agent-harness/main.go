@@ -30,12 +30,27 @@ var (
 
 func main() {
 	if err := run(); err != nil {
+		if err == errCheckFailed {
+			os.Exit(1)
+		}
 		fmt.Fprintf(os.Stderr, "\n%s\n", renderCLIError(err.Error()))
 		os.Exit(1)
 	}
 }
 
 func run() error {
+	if len(os.Args) > 1 && (os.Args[1] == "setup" || os.Args[1] == "ask") {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if os.Args[1] == "setup" {
+			return setup(ctx, cwd, os.Args[2:], os.Stdout)
+		}
+		return ask(ctx, cwd, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if ran, err := maybeRunSettingsCLI(); ran {
 		return err
 	}
@@ -50,7 +65,7 @@ func run() error {
 	flag.BoolVar(&showDiagnose, "d", false, "Diagnose configuration issues (shorthand)")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: agent-harness [options]\n       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--labs] [--json]\n\n")
+		fmt.Fprintf(os.Stderr, "Usage: agent-harness [options]\n       agent-harness setup [--models | --test] [--json]  List status or test one local reply\n       agent-harness ask <prompt|->   Send one prompt without tools or session history\n       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--labs] [--json]\n\n")
 		fmt.Fprintf(os.Stderr, "Agent Harness - AI-powered coding assistant\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fmt.Fprintf(os.Stderr, "  -v, --version    Show version\n")

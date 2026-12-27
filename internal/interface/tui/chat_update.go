@@ -3,15 +3,15 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
-	"github.com/charmbracelet/bubbles/textarea"
-	tea "github.com/charmbracelet/bubbletea"
 	"strings"
 	"time"
+
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func (m ChatModel) Init() tea.Cmd {
-	return textarea.Blink
+	return nil
 }
 
 // settleCurrentTool records a terminal outcome for every still-running tool
@@ -537,7 +537,7 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		errStr := fmt.Sprintf("%v", msg.Error)
 		isLocal := config.IsLocalProvider(m.provider)
 		category := ClassifyProviderError(errStr)
-		feedback := ProviderErrorFeedback(category, errStr, isLocal)
+		feedback := ProviderErrorFeedback(category, SanitizeTerminalText(errStr), isLocal)
 		if m.provider == "openrouter" {
 			switch category {
 			case ProviderErrRateLimit:

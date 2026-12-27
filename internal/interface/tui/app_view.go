@@ -197,25 +197,25 @@ func (a App) renderTabLine(tier tabBarTier) string {
 			continue
 		}
 		style := TabNormal
-		indicator := " "
+		indicator := IndicatorUnselected
 		if i == a.activeView {
 			style = TabActive
 			indicator = IndicatorSelected
+		} else if a.tabActivity[i] {
+			// Share the leading cell so unread activity cannot change tiers.
+			indicator = InfoStyle.Render("* ")
 		}
 		label := indicator + viewLabels[i]
 		if tier.short {
 			label = indicator + shortTabLabels[i]
 		}
-		// Show activity indicator for tabs with unseen updates
-		if a.tabActivity[i] && i != a.activeView {
-			label += " " + InfoStyle.Render(IndicatorActive)
+		// Every label has the same two-cell marker slot. Count its
+		// extra cell against the gap between tabs.
+		left := tier.pad
+		if len(tabs) > 0 {
+			left--
 		}
-		if tier.pad != 2 {
-			style = TabNormal.Padding(0, tier.pad)
-			if i == a.activeView {
-				style = TabActive.Padding(0, tier.pad)
-			}
-		}
+		style = style.Padding(0, tier.pad, 0, left)
 		tabs = append(tabs, style.Render(label))
 	}
 

@@ -117,7 +117,7 @@ func TestChatEmptyStateTriggers(t *testing.T) {
 		fresh := sweepApp(t, sz.w, sz.h, func(a *App) {
 			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
 		})
-		assertEmptyStateShape(t, "chat-new", sz.name, fresh, sz.w, sz.h, "The agent is ready.")
+		assertEmptyStateShape(t, "chat-new", sz.name, fresh, sz.w, sz.h, "Start a conversation")
 
 		// After /clear: the transcript empties, a follow-up notice may
 		// ride along — the panel survives above it.
@@ -126,7 +126,7 @@ func TestChatEmptyStateTriggers(t *testing.T) {
 			a.chatModel.AddMessage("user", "history to clear")
 			a.Update(ClearChatMsg{FollowUpMsg: "Conversation cleared."})
 		})
-		assertEmptyStateShape(t, "chat-cleared", sz.name, cleared, sz.w, sz.h, "The agent is ready.")
+		assertEmptyStateShape(t, "chat-cleared", sz.name, cleared, sz.w, sz.h, "Start a conversation")
 
 		// A system notice (session load, provider note) renders as its
 		// own rows above the panel, never as fake conversation.
@@ -134,7 +134,7 @@ func TestChatEmptyStateTriggers(t *testing.T) {
 			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
 			a.chatModel.AddMessage("system", "Resumed session abcd1234")
 		})
-		assertEmptyStateShape(t, "chat-notice", sz.name, notified, sz.w, sz.h, "The agent is ready.")
+		assertEmptyStateShape(t, "chat-notice", sz.name, notified, sz.w, sz.h, "Start a conversation")
 	}
 }
 

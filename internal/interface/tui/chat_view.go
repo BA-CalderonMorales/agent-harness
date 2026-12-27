@@ -117,8 +117,11 @@ func (m ChatModel) View() string {
 				notices = append(notices, SystemMessageStyle.Render(msg.Content))
 			}
 		}
-		noticeRows := len(notices)
-		panel := chatEmptyState(m.persona, m.width, vpHeight-noticeRows-1)
+		noticeRows := 0
+		for _, notice := range notices {
+			noticeRows += strings.Count(notice, "\n") + 1
+		}
+		panel := chatEmptyState(m.persona, m.width, vpHeight-noticeRows-1, m.focused)
 		if len(notices) > 0 {
 			panel = strings.Join(notices, "\n") + "\n\n" + panel
 		}

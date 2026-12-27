@@ -36,11 +36,7 @@ func (app *App) diagnoseReport() string {
 	fmt.Fprintf(&b, "  endpoint   %s\n", app.config.EndpointURL)
 	fmt.Fprintf(&b, "  model      %s\n", app.config.Model)
 	if app.tuiApp != nil {
-		readiness, notice := app.tuiApp.ProviderState()
-		label := map[int]string{
-			0: "checking", 1: "ready", 2: "warning",
-			3: "unavailable", 4: "misconfigured",
-		}[readiness]
+		label, notice := app.tuiApp.ProviderState()
 		fmt.Fprintf(&b, "  state      %s\n", label)
 		if notice != "" {
 			fmt.Fprintf(&b, "  notice     %s\n", notice)

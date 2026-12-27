@@ -43,6 +43,8 @@ type App struct {
 	auditLogger    *audit.Logger
 	planMode       bool
 
+	approvalMu sync.Mutex
+
 	// approvedCommands holds exact commands approved via "Approve All"
 	// this session: the same command never asks again. Session-scoped by
 	// design — trust must die with the process.
@@ -170,6 +172,7 @@ func (app *App) run() error {
 	tuiApp.AddMessage("system", welcome)
 	tuiApp.RefreshSessions(app.getSessionInfos())
 	tuiApp.SetSettings(app.getSettings())
+	tuiApp.SetMachineHint(config.MachineHint())
 	tuiApp.SetHomeTagline(app.config.Tagline)
 	tuiApp.SetModels(app.getModelItems())
 	tuiApp.SetChatModel(app.session.Model)
@@ -200,6 +203,7 @@ func (app *App) run() error {
 		tuiApp.Send(tui.ProviderReadinessMsg{Readiness: 4, Message: app.bootNotice})
 	}
 	prober := llm.NewHTTPProber(app.config.Provider, app.config.APIKey, app.config.EndpointURL)
+	prober.Model = app.session.Model
 	tuiApp.StartProviderProbe(prober)
 
 	// The first paint must not wait on /models, but the context bar and

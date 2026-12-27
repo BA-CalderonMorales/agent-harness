@@ -47,6 +47,9 @@ func (app *App) wizardModels(provider, apiKey string) ([]tui.ModelItem, error) {
 	// The model the user last ran with this provider outranks the
 	// catalog default, but only when the provider still serves it.
 	lastUsed := app.storedModelForProvider(provider)
+	if app.config.Provider == provider && app.config.Model != "" {
+		lastUsed = app.config.Model
+	}
 	defaultID := getDefaultModel(provider)
 	if lastUsed != "" {
 		for _, id := range ids {
@@ -109,18 +112,13 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 	app.commitConfigChange()
 	app.storeProviderModel(provider, model)
 
-	// The greeting: auth narration, the login state, the fresh-session
-	// notice, and the /help pointer — one system message the new
-	// session opens with.
-	notice := sprintf("%s\nLogged in. Provider: %s | Model: %s", authMsg, provider, model)
-	if err := app.startFreshSession(model); err != nil {
-		// A failed rotation keeps the current session; the notice says
-		// so instead of lying about a fresh start.
-		notice += sprintf("\n[!] Could not start a fresh session: %v", err)
-	} else {
-		notice += sprintf("\nStarted fresh session %s — the previous one is saved and resumable from the Sessions tab.", app.session.ID[:8])
+	notice := sprintf("Provider: %s · %s\n%s", provider, model, authMsg)
+	if config.IsLocalProvider(provider) {
+		notice = "First message loads the model if needed."
 	}
-	notice += "\nType /help for a guided tour of commands, keys, and navigation."
+	if err := app.startFreshSession(model); err != nil {
+		notice += sprintf("\n[!] Could not start a fresh session: %v", err)
+	}
 
 	// Refresh the TUI state with the client and context already committed.
 	tuiApp.SetChatModel(model)
@@ -130,6 +128,7 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 
 	// Re-probe the new provider.
 	prober := llm.NewHTTPProber(app.config.Provider, app.config.APIKey, app.config.EndpointURL)
+	prober.Model = app.session.Model
 	tuiApp.StartProviderProbe(prober)
 
 	// Activate the fresh session the way OnNewChat does: the transcript

@@ -33,6 +33,9 @@ func localRuntimeChecks(ctx context.Context, cwd string, cfg *config.LayeredConf
 	case "lemonade":
 		return []runtimeCheck{checkOpenAIEndpoint(ctx, cfg.EndpointURL)}
 	case "ollama":
+		if cfg.EndpointURL != "" {
+			return []runtimeCheck{checkHTTPEndpoint(ctx, strings.TrimSuffix(strings.TrimRight(cfg.EndpointURL, "/"), "/v1")+"/api/tags")}
+		}
 		return []runtimeCheck{checkOllamaEndpoint(ctx)}
 	case "flm":
 		return []runtimeCheck{checkFLMEndpoint(ctx)}

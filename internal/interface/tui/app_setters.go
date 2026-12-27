@@ -119,6 +119,9 @@ func (a *App) SetModels(models []ModelItem) {
 
 // SetChatModel sets the current model name for display in the status bar.
 func (a *App) SetChatModel(model string) {
+	if a.chatModel.model != model {
+		a.localReply = ""
+	}
 	a.chatModel.SetModel(model)
 }
 
@@ -129,6 +132,9 @@ func (a *App) SetAgentMode(mode string) {
 
 // SetRuntimeContext sets compact runtime metadata for the bottom status line.
 func (a *App) SetRuntimeContext(provider, effortProfile, workspacePath string) {
+	if a.provider != provider {
+		a.localReply = ""
+	}
 	a.provider = provider
 	a.effortProfile = effortProfile
 	a.workspacePath = workspacePath
@@ -183,7 +189,8 @@ func (a *App) SetProjectInfo(info ProjectInfo) {
 	a.homeModel.SetProjectInfo(info)
 }
 
-// SetHomeStatus updates the home dashboard status line.
+func (a *App) SetMachineHint(hint string) { a.homeModel.machine = hint; a.loginDialog.machine = hint }
+
 func (a *App) SetHomeStatus(model, permissionMode, persona string, estimatedTokens int) {
 	a.homeModel.SetStatus(model, permissionMode, persona, estimatedTokens)
 }
@@ -243,16 +250,6 @@ func (a *App) handlePaletteSelection(selected *commandInfo) (App, tea.Cmd) {
 
 	a.chatModel.SetInput(cmdName + " ")
 	return *a, nil
-}
-
-// ShortenModelName returns a compact display name for a model.
-// Never returns "default" - always shows something actionable or informative.
-
-// ProviderState reports the last provider readiness verdict — 0=checking,
-// 1=ready, 2=warning, 3=unavailable, 4=misconfigured — with its notice.
-// Diagnostics surfaces read it instead of probing again.
-func (a *App) ProviderState() (int, string) {
-	return a.providerReadiness, a.statusMessage
 }
 
 // SetHomeTagline updates the workspace introduction shown on Home.

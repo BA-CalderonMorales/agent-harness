@@ -31,6 +31,14 @@ func (app *App) requestCommandApproval(toolName, command string, toolInput map[s
 		return approval.DecisionReject, "", fmt.Errorf("TUI not available")
 	}
 
+	// Parallel tools share one dialog. Keep each prompt paired with its answer.
+	ctx := approvalTurnContext(app)
+	app.approvalMu.Lock()
+	defer app.approvalMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return approval.DecisionReject, "", err
+	}
+
 	// "Approve All" memory: the exact command was already approved this
 	// session — don't ask again.
 	if app.approvedCommands[command] {
@@ -55,7 +63,7 @@ func (app *App) requestCommandApproval(toolName, command string, toolInput map[s
 		Preview:       preview,
 		IsDestructive: isDestructive,
 		Timestamp:     time.Now(),
-	}, approvalTurnContext(app))
+	}, ctx)
 
 	app.tuiApp.Send(tui.ApprovalRequestMsg{Request: req, Input: toolInput})
 

@@ -333,7 +333,7 @@ func TestClearChatWithoutFollowUpMsg(t *testing.T) {
 	if len(chat.messages) != 0 {
 		t.Errorf("expected a bare transcript after clear, got %d messages", len(chat.messages))
 	}
-	if !strings.Contains(chat.View(), "The agent is ready.") {
+	if !strings.Contains(chat.View(), "Start a conversation") {
 		t.Error("expected the empty-state panel after bare clear")
 	}
 }

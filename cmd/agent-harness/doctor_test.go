@@ -14,7 +14,7 @@ import (
 func TestReadinessReportNamesTheMissingKey(t *testing.T) {
 	app := &App{
 		config: &config.LayeredConfig{
-			Provider:    "local",
+			Provider:    "openai",
 			EndpointURL: "http://127.0.0.1:1/v1",
 		},
 		session: state.NewSession("test-model"),
@@ -32,7 +32,7 @@ func TestReadinessReportNamesTheMissingKey(t *testing.T) {
 	}
 }
 
-func TestReadinessReportIsQuietWhenReady(t *testing.T) {
+func TestReadinessReportLocalNeedsNoKey(t *testing.T) {
 	app := &App{
 		config: &config.LayeredConfig{
 			Provider:    "local",
@@ -44,8 +44,8 @@ func TestReadinessReportIsQuietWhenReady(t *testing.T) {
 	}
 
 	report := app.formatReadinessReport()
-	if !strings.Contains(report, "api key") || !strings.Contains(report, "set") {
-		t.Fatalf("report does not show the key as set:\n%s", report)
+	if !strings.Contains(report, "api key") || !strings.Contains(report, "not required") {
+		t.Fatalf("report does not explain local authentication:\n%s", report)
 	}
 	if strings.Contains(report, "press l to log in") {
 		t.Fatalf("report still asks for a key that is set:\n%s", report)

@@ -612,7 +612,7 @@ var _ = Describe("App", func() {
 				model, _ := app.Update(ClearChatMsg{})
 				updated := model.(*App)
 				Expect(updated.chatModel.messages).To(BeEmpty())
-				Expect(updated.chatModel.View()).To(ContainSubstring("The agent is ready."))
+				Expect(updated.chatModel.View()).To(ContainSubstring("Start a conversation"))
 			})
 
 			It("should add follow-up message when provided", func() {

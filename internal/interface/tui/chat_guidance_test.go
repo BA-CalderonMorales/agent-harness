@@ -35,9 +35,9 @@ func TestChatEmptyStatePanel(t *testing.T) {
 	m := newEmptyChatTestModel()
 	got := strings.Join(emptyStateLines(t, m), "\n")
 	for _, want := range []string{
-		"The agent is ready.",
-		"Ask it to Describe a feature to build or a bug to fix.",
-		`"i" to start · "/" commands · "?" help`,
+		"Start a conversation",
+		"Describe a feature to build or a bug to fix.",
+		`Enter to send · Esc to navigate`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("empty-state panel missing %q:\n%s", want, got)
@@ -67,7 +67,7 @@ func TestChatEmptyStateFollowsPersona(t *testing.T) {
 func TestChatEmptyViewRendersPanel(t *testing.T) {
 	m := newEmptyChatTestModel()
 	view := m.View()
-	if !strings.Contains(view, "The agent is ready.") {
+	if !strings.Contains(view, "Start a conversation") {
 		t.Fatalf("empty chat View did not render the panel:\n%s", view)
 	}
 	if strings.Contains(view, "chunks") {
@@ -89,10 +89,10 @@ func TestChatEmptyStateSurvivesSystemNotice(t *testing.T) {
 	if !strings.Contains(joined, "Started new chat 27059f53") {
 		t.Fatalf("notice missing:\n%s", joined)
 	}
-	if !strings.Contains(joined, "The agent is ready.") {
+	if !strings.Contains(joined, "Start a conversation") {
 		t.Fatalf("panel clipped by the notice:\n%s", joined)
 	}
-	if !strings.Contains(joined, `"i" to start · "/" commands · "?" help`) {
+	if !strings.Contains(joined, `Enter to send · Esc to navigate`) {
 		t.Fatalf("panel key line clipped:\n%s", joined)
 	}
 }

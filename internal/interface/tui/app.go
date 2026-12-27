@@ -96,6 +96,7 @@ type App struct {
 	costTotal  float64
 
 	// Provider readiness
+	localReply           string
 	providerReadiness    int // 0=checking, 1=ready, 2=warning, 3=unavailable, 4=misconfigured
 	providerReadinessMsg string
 	providerReadinessGen int // generation counter to discard stale results
@@ -293,6 +294,12 @@ func (a *App) SetLoginModelsProvider(provider LoginModelsProvider) {
 // when the store already holds a key for the chosen provider.
 func (a *App) OpenLoginDialog(stored StoredCredentials) {
 	a.loginDialog.Open(a.width, a.height, stored)
+	for i, provider := range loginProviders {
+		if provider == a.provider {
+			a.loginDialog.providerIdx = i
+			break
+		}
+	}
 }
 
 // SetProviderPickHandler sets the handler that receives the provider
@@ -351,6 +358,7 @@ func (a *App) Send(msg tea.Msg) {
 // StartProviderProbe starts an async provider readiness probe.
 // It returns a generation counter that can be used to discard stale results.
 func (a *App) StartProviderProbe(prober llm.ProviderProber) int {
+	a.localReply = ""
 	a.providerReadinessGen++
 	gen := a.providerReadinessGen
 	a.providerReadiness = 0 // ProviderChecking

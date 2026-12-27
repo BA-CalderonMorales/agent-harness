@@ -147,6 +147,10 @@ func (a App) handleKeys(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		return a, cmd, true
 	}
 
+	if a.activeView == viewHome && a.mode == ModeNormal && msg.String() == "p" && a.homeModel.deleting < 0 {
+		return a, func() tea.Msg { return UserCommandMsg{Command: "/login"} }, true
+	}
+
 	// Global chords: palette and reasoning-effort cycle. The table
 	// lives in keymap.go, so the bindings are data and /keys can list
 	// them.

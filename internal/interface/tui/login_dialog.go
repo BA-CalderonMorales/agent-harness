@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -24,24 +26,6 @@ const (
 	LoginStepModel
 )
 
-// loginProviders are the selectable providers in the modal.
-var loginProviders = []string{"lemonade", "ollama", "flm", "local", "openai", "anthropic", "openrouter", "fireworks", "nvidia", "omniroute"}
-
-// providerBlurbs give each provider a one-line "what is this / pick when"
-// so the first-run user never faces a bare list (requirement #3).
-var providerBlurbs = map[string]string{
-	"lemonade":   "Local model manager with GPU, CPU and NPU backends. No API key.",
-	"local":      "Your own OpenAI-compatible endpoint (default port 8080).",
-	"openai":     "OpenAI hosted models (GPT-4o family) - needs an API key",
-	"anthropic":  "Anthropic Claude models - needs an API key",
-	"openrouter": "One key for many models across vendors",
-	"ollama":     "Ollama on this machine - no API key needed",
-	"flm":        "Direct flm serve (port 52625). For Lemonade choose Lemonade.",
-	"fireworks":  "Fireworks fast hosted inference - needs an API key",
-	"nvidia":     "NVIDIA NIM hosted models (nemotron family)",
-	"omniroute":  "Omniroute: needs API key",
-}
-
 // LoginModelsProvider resolves the model list the wizard's model step
 // shows for a candidate provider+key: a live list is the verified
 // connection, the static catalog is the honest fallback.
@@ -52,6 +36,7 @@ type LoginHandler func(provider, apiKey, model string, a *App)
 
 // LoginDialogModel manages the login overlay.
 type LoginDialogModel struct {
+	machine string
 	width   int
 	height  int
 	showing bool
@@ -322,7 +307,10 @@ func (m LoginDialogModel) View() string {
 	switch m.step {
 	case LoginStepProvider:
 		spec.title = "Connect a model"
-		spec.hint = "Choose models on this computer or a hosted inference service."
+		spec.hint = "Local uses your hardware. Hosted sends prompts to a provider."
+		if m.machine != "" && config.IsLocalProvider(m.provider()) {
+			spec.hint = m.machine
+		}
 		spec.items = m.providerItems()
 		spec.cursor = m.providerIdx
 		spec.footer = "j/k: navigate  Enter: select  Esc: cancel"
@@ -337,7 +325,12 @@ func (m LoginDialogModel) View() string {
 		spec.title = "Connect · Choose model"
 		spec.hint = "Connection: " + connectionLabel(m.provider())
 		if m.probeErr == "" {
-			spec.hint += " · available models"
+			spec.hint += " · listed models"
+			if i := m.picker.cursor; i >= 0 && i < len(m.picker.filtered) {
+				if hint := config.ModelHint(m.provider(), m.picker.filtered[i].ID); hint != "" {
+					spec.hint = connectionLabel(m.provider()) + " · " + hint + " download"
+				}
+			}
 		}
 		spec.items = []modalItem{modalTextItem(m.modelBody())}
 		spec.cursor = -1
@@ -349,7 +342,7 @@ func (m LoginDialogModel) View() string {
 
 // providerItems keeps each connection and its description together.
 func (m LoginDialogModel) providerItems() []modalItem {
-	return connectionItems(m.providerIdx, true)
+	return connectionItems(m.providerIdx, m.height >= 32)
 }
 
 // apiKeyBody is the key step: where a key comes from for this provider,
