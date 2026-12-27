@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -105,6 +106,30 @@ func TestNextStepsBeforeAnyTurnAreStarters(t *testing.T) {
 	}
 	if steps[0].Prompt != "/status" {
 		t.Fatalf("starter = %q, want an orientation command", steps[0].Prompt)
+	}
+}
+
+// TestNextStepsAfterPlainTextReplyAreDerived: a completed turn with no
+// tool calls still counts as a turn. The assistant message used to carry
+// no Turn stamp, so deriveNextSteps saw lastTurn == 0 and offered the
+// pre-turn starter list (/status, /diff, /help) under "Derived from the
+// turn you just ran. "
+func TestNextStepsAfterPlainTextReplyAreDerived(t *testing.T) {
+	m := newEmptyChatTestModel()
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	m.AddMessage("user", "hello")
+	m.finalizeStreamingMessage("Hello there")
+
+	steps := m.deriveNextSteps()
+	if len(steps) == 0 {
+		t.Fatal("no suggestions after a plain text reply")
+	}
+	if steps[0].Prompt == "/status" {
+		t.Fatalf("plain reply still returned the starter list: %v", promptsOf(steps))
+	}
+	if steps[0].Prompt != "what should I do next?" {
+		t.Fatalf("first suggestion = %q, want the conversation follow-up", steps[0].Prompt)
 	}
 }
 

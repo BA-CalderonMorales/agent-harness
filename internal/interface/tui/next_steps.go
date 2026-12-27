@@ -112,8 +112,10 @@ func (m ChatModel) deriveNextSteps() []NextStep {
 		})
 	}
 
+	// A reply with no tool signals (a plain answer): propose moving the
+	// conversation forward rather than repeating the pre-turn starters.
 	return dedupeNextSteps([]NextStep{
-		{Prompt: "/diff", Why: "see what is uncommitted"},
+		{Prompt: "what should I do next?", Why: "ask the agent to propose the next concrete step"},
 		{Prompt: "summarize where this stands", Why: "re-orient on the current state"},
 		{Prompt: "/help", Why: "the full command list"},
 	})
@@ -280,7 +282,7 @@ func (m NextStepsModel) View() string {
 
 	return renderModal(m.width, m.height, modalSpec{
 		title:          "Suggested next steps",
-		hint:           "Derived from the turn you just ran. Enter runs the selected one.",
+		hint:           "Derived from this conversation. Enter runs the selected one.",
 		items:          items,
 		footer:         "j/k: navigate  Enter: run  Esc: cancel",
 		preferredWidth: modalMaxWidth,
