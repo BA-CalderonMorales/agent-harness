@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
@@ -44,8 +43,6 @@ func singleReply(ctx context.Context, c *config.LayeredConfig, prompt string, ou
 	client := llm.NewHTTPClientWithBaseURLTimeout(c.Provider, c.APIKey, c.EndpointURL, c.HTTPTimeout)
 	req := llm.Request{Model: c.Model, MaxTokens: c.MaxTokens, Temperature: c.Temperature, TemperatureSet: c.TemperatureSet,
 		Messages: []types.Message{{Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: prompt}}}}}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
 	events, err := client.Stream(ctx, req)
 	if err != nil {
 		return replyError(err)
