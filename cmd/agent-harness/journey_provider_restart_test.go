@@ -80,7 +80,9 @@ func TestJourneyCancelProviderPreview(t *testing.T) {
 	ta.SetLoginModelsProvider(func(string, string) ([]tui.ModelItem, error) { return nil, errors.New("Lemonade offline") })
 	first.pickProvider("lemonade", ta)
 	screen.Press("enter")
+	screen.AssertContains("Lemonade offline")
 	screen.Press("esc")
+	screen.AssertNotContains("Lemonade offline", "Choose model")
 	if first.config.Provider != provider || first.config.EndpointURL != endpoint || first.config.Model != model || first.session.ID != session {
 		t.Fatal("preview changed the active connection")
 	}
