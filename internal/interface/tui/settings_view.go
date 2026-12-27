@@ -125,6 +125,7 @@ func (m SettingsModel) View() string {
 		Title:    "Settings",
 		Subtitle: "Select a setting to see its effect",
 		Count:    -1, // no count: 17 settings is noise, not signal
+		Width:    m.width,
 	}), "\n"))
 	if m.pinnedCat != "" {
 		b.WriteString(SectionHeaderStyle.Render("  " + m.pinnedCat))
@@ -268,31 +269,26 @@ func clipLine(s string, width int) string {
 // label in a fixed column, then the value (checkbox, current value, or
 // the editor) with a compact position cue for choices.
 func (m SettingsModel) renderSetting(setting Setting, selected bool) string {
-	var b strings.Builder
-
 	prefix := IndicatorUnselected
-	style := ListItemStyle
-	valueStyle := DataValue
-
 	if selected {
 		prefix = IndicatorSelected
-		style = ListSelectedStyle
-		valueStyle = ListSelectedStyle
 	}
 
-	// Fixed label column wide enough for the longest label ("Session Directory"
-	// = 17 chars) plus the 2-cell cursor prefix and a 2-cell gap before values.
+	// Fixed label column wide enough for the 2-cell cursor prefix, the
+	// longest label ("Session Directory" = 17 chars), and a 2-cell gap
+	// before values. The field is rendered once for both states, and the
+	// selected style is applied once to the whole line (the old code
+	// styled the label and the value separately, so the selected style's
+	// first padding shifted the selected value two columns right).
 	const labelCol = 21
-	label := style.Render(lipgloss.NewStyle().Width(labelCol).Render(prefix + setting.Label))
-	b.WriteString(label)
+	labelField := lipgloss.NewStyle().Width(labelCol).Render(prefix + setting.Label)
 
 	// Editing: the value is replaced by the input line.
 	if selected && m.editing {
-		b.WriteString("\n")
-		fmt.Fprintf(&b, "    %s %s",
-			HelpDimStyle.Render("→"),
-			PromptStyle.Render(m.editBuf+"█"))
-		return b.String()
+		return ListSelectedStyle.Render(labelField) + "\n" +
+			fmt.Sprintf("    %s %s",
+				HelpDimStyle.Render("→"),
+				PromptStyle.Render(m.editBuf+"█"))
 	}
 
 	// For boolean settings, show checkbox
@@ -301,24 +297,46 @@ func (m SettingsModel) renderSetting(setting Setting, selected bool) string {
 		if setting.BoolValue {
 			checkbox = "[x]"
 		}
-		b.WriteString(valueStyle.Render(checkbox))
-		return b.String()
+		if selected {
+			return ListSelectedStyle.Render(labelField + "  " + checkbox)
+		}
+		return ListItemStyle.Render(labelField) + DataValue.Render(checkbox)
 	}
 
 	value := setting.Value
 	if value == "" {
 		value = "(empty)"
 	}
-	b.WriteString(valueStyle.Render(value))
 
 	// Choice rows carry a compact position cue (‹2/9›) instead of
 	// dumping every option inline — the options are discoverable by
 	// cycling, and the cue keeps the value column aligned.
-	if cue := choicePosition(setting); cue != "" {
-		b.WriteString(HelpDimStyle.Render("  " + cue))
+	pos := choicePosition(setting)
+	cue := ""
+	if pos != "" {
+		cue = HelpDimStyle.Render("  " + pos)
 	}
 
-	return b.String()
+	// A value wider than the pane's value column is cut with an ellipsis
+	// here instead of being hard-clipped mid-character by the frame.
+	// Fixed row overhead: 2-cell style pad + 21-cell label field + 2 gap.
+	if m.width > 0 {
+		budget := m.width - 25
+		if pos != "" {
+			budget -= lipgloss.Width(pos) + 2
+		}
+		if budget < 1 {
+			budget = 1
+		}
+		if lipgloss.Width(value) > budget {
+			value = ansi.Truncate(value, budget, "…")
+		}
+	}
+
+	if selected {
+		return ListSelectedStyle.Render(labelField+"  "+value) + cue
+	}
+	return ListItemStyle.Render(labelField) + DataValue.Render(value) + cue
 }
 
 // choicePosition reports where the current value sits among a choice
