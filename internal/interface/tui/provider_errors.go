@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -23,11 +25,14 @@ const (
 	ProviderErrModelNotFound
 	ProviderErrToolLoop
 	ProviderErrAgentLimit
+	ProviderErrContext
 )
 
 // String names the category for diagnostics entries.
 func (c ProviderErrorCategory) String() string {
 	switch c {
+	case ProviderErrContext:
+		return "context"
 	case ProviderErrLoad:
 		return "model-load"
 	case ProviderErrToolLoop:
@@ -56,7 +61,20 @@ func (c ProviderErrorCategory) String() string {
 // "dial tcp"), so the patterns stay loose.
 func ClassifyProviderError(errStr string) ProviderErrorCategory {
 	s := strings.ToLower(errStr)
+	// Only interpret a status in HTTP context. Token counts can contain
+	// the same digits (for example, "4014 new prompt tokens").
+	status := func(n int) bool {
+		code := strconv.Itoa(n)
+		for _, prefix := range []string{"http ", "http status ", "llm api error ", "status code "} {
+			if tail, ok := strings.CutPrefix(s, prefix+code); ok && (tail == "" || tail[0] == ':' || tail[0] == ' ') {
+				return true
+			}
+		}
+		return s == code || strings.HasPrefix(s, code+":") || strings.HasPrefix(s, code+" "+strings.ToLower(http.StatusText(n)))
+	}
 	switch {
+	case strings.Contains(s, "no user query found"), strings.Contains(s, "context window"), strings.Contains(s, "exceed the context length"), strings.Contains(s, "context_length_exceeded"), strings.Contains(s, "prompt too long"):
+		return ProviderErrContext
 	case strings.Contains(s, "failed to load model"), strings.Contains(s, "fastflowlm failed to start"):
 		return ProviderErrLoad
 	case strings.HasPrefix(s, "tool repetition limit:"):
@@ -69,11 +87,11 @@ func ClassifyProviderError(errStr string) ProviderErrorCategory {
 		return ProviderErrConnection
 	case isCreditsError(s):
 		return ProviderErrCredits
-	case strings.Contains(s, "rate limit"), strings.Contains(s, "quota"), strings.Contains(s, "too many requests"), strings.Contains(s, "429"):
+	case strings.Contains(s, "rate limit"), strings.Contains(s, "quota"), strings.Contains(s, "too many requests"), status(429):
 		return ProviderErrRateLimit
-	case strings.Contains(s, "authentication"), strings.Contains(s, "api key"), strings.Contains(s, "unauthorized"), strings.Contains(s, "401"):
+	case strings.Contains(s, "authentication"), strings.Contains(s, "api key"), strings.Contains(s, "unauthorized"), status(401):
 		return ProviderErrAuth
-	case strings.Contains(s, "model") && strings.Contains(s, "not found"), strings.Contains(s, "does not exist"), strings.Contains(s, "404"):
+	case strings.Contains(s, "model") && strings.Contains(s, "not found"), strings.Contains(s, "does not exist"), status(404):
 		return ProviderErrModelNotFound
 	}
 	return ProviderErrUnknown
@@ -106,6 +124,11 @@ func isCreditsError(s string) bool {
 // never involve API keys — their hints point at the model server.
 func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLocal bool) string {
 	switch category {
+	case ProviderErrContext:
+		if strings.Contains(strings.ToLower(errStr), "no user query found") {
+			return "[!] The model could not find your question after context recovery.\n[>] Resend the question in this chat. See Logs for details."
+		}
+		return "[!] The conversation exceeded the model’s context window.\n[>] Try a smaller request or start a new chat with the essential details."
 	case ProviderErrLoad:
 		return "[!] " + errStr + "\n" + LoadRecovery(errStr) + "\nUse /login to change provider or model."
 	case ProviderErrToolLoop:

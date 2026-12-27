@@ -67,6 +67,8 @@ func (a App) renderStatusBar() string {
 	switch state {
 	case "listed":
 		health = StatusConnecting.Render("[listed]")
+	case "context limit", "timed out", "model missing":
+		health = StatusOffline.Render("[" + state + "]")
 	case "load failed":
 		health = StatusOffline.Render("[load failed] /login")
 	case "checking":

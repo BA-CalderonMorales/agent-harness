@@ -129,3 +129,40 @@ func waitForCatalog(t *testing.T, a *App) {
 		}
 	}
 }
+
+func TestLocalReplyRecoveryAfterSuccess(t *testing.T) {
+	a := NewApp()
+	a.width = 112
+	a.SetRuntimeContext("lemonade", "", "")
+	a.SetChatModel("selected")
+	target := ReplyTarget{Provider: "lemonade", Model: "selected"}
+	a.Update(ProviderReadinessMsg{Readiness: 1})
+	for _, tc := range []struct {
+		msg, state string
+		setup      bool
+	}{
+		{"dial tcp: connection refused", "unavailable", true},
+		{"FastFlowLM failed to start", "load failed", true},
+		{"model not found", "model missing", true},
+		{"request timed out", "timed out", true},
+		{"LLM API error 400: No user query found in messages (original: 4014 new prompt tokens exceed the context length)", "context limit", false},
+		{"tool repetition limit: read", "ready", false},
+	} {
+		a.Update(AgentStartMsg{})
+		a.Update(AgentDoneMsg{Target: target, FullResponse: "ok"})
+		a.Update(AgentStartMsg{})
+		a.Update(AgentErrorMsg{Target: target, Error: errors.New(tc.msg)})
+		a.Update(ProviderReadinessMsg{Readiness: 1})
+		if got, _ := a.ProviderState(); got != tc.state || a.homeModel.setupRequired != tc.setup {
+			t.Errorf("%s: got %s setup=%v", tc.msg, got, a.homeModel.setupRequired)
+		}
+		if tc.state != "ready" && strings.Contains(a.renderStatusBar(), "[ready]") {
+			t.Error("stale ready badge")
+		}
+	}
+	a.Update(AgentStartMsg{})
+	a.Update(AgentDoneMsg{Target: target, FullResponse: "retried"})
+	if got, _ := a.ProviderState(); got != "ready" || a.homeModel.setupRequired {
+		t.Error("retry did not clear error")
+	}
+}

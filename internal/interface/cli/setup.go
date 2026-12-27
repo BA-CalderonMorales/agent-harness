@@ -106,10 +106,13 @@ func checkSetup(ctx context.Context, cfg *config.LayeredConfig, test bool) setup
 	if err := singleReply(ctx, cfg, "Reply with OK.", io.Discard); err != nil {
 		r.State = "failed"
 		r.Detail = tui.SanitizeTerminalText(err.Error())
-		r.Next = "Press p on Home to change provider or model."
+		r.Next = "Run " + cli + " setup --models to check local choices, then " + cli + " setup --test."
+		if tui.ClassifyProviderError(r.Detail) == tui.ProviderErrConnection {
+			r.Next = config.LocalStep(cfg.Provider) + " Retry with " + cli + " setup --test."
+		}
 		if cfg.Provider == "lemonade" {
 			if hint := localBackendHint(ctx, cfg.EndpointURL, r.Detail); hint != "" {
-				r.Next = hint
+				r.Next = hint + " Retry with " + cli + " setup --test."
 			}
 		}
 		return r

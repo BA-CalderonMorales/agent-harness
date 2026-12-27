@@ -143,3 +143,16 @@ func TestProviderErrorFeedbackNamesTheFix(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenCountsAreNotHTTPStatuses(t *testing.T) {
+	for _, msg := range []string{"4014 new prompt tokens", "1429 tokens", "4040 characters", "401 new tokens"} {
+		if got := ClassifyProviderError(msg); got != ProviderErrUnknown {
+			t.Errorf("%q: %v", msg, got)
+		}
+	}
+	msg := "recovery failed: No user query found in messages (original: 4014 new prompt tokens)"
+	feedback := ProviderErrorFeedback(ClassifyProviderError(msg), msg, true)
+	if !strings.Contains(feedback, "Resend") || strings.Contains(feedback, "API key") {
+		t.Fatal(feedback)
+	}
+}

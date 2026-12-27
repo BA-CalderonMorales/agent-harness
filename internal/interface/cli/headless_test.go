@@ -62,6 +62,9 @@ func TestLemonadeSetupRequiresAnActualReply(t *testing.T) {
 			if tc.status == 500 && !strings.Contains(report.Detail, "FastFlowLM") {
 				t.Fatal(report)
 			}
+			if tc.status == 500 && (!strings.Contains(report.Next, "setup --test") || strings.Contains(report.Next, "Home")) {
+				t.Fatalf("missing shell recovery: %q", report.Next)
+			}
 		})
 	}
 }
