@@ -202,17 +202,17 @@ func (sr *SlashRegistry) GetCommandInfos() []CommandInfo {
 
 func guessCategory(name string) string {
 	switch name {
-	case "help", "status", "clear", "compact", "session", "reset", "quit":
+	case "help", "status", "clear", "compact", "session", "reset", "quit", "cleanup", "keys", "steer":
 		return "Session"
-	case "model", "current-model":
+	case "model", "models", "current-model", "provider", "effort":
 		return "Model"
 	case "cost", "export", "diff":
 		return "Output"
-	case "branch", "pr", "worktree":
+	case "branch", "pr", "worktree", "commit":
 		return "Git"
-	case "agents", "skills", "plan", "memory", "init":
+	case "agents", "skills", "plan", "memory", "init", "audit":
 		return "Tools"
-	case "permissions", "config", "login", "logout", "settings":
+	case "permissions", "config", "login", "logout", "settings", "theme":
 		return "Settings"
 	default:
 		return "System"

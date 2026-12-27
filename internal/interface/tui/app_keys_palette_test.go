@@ -6,6 +6,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // TestColonOpensPaletteFromNormalMode guards the k9s-style ':' binding:
@@ -110,5 +111,98 @@ func TestPaletteFooterFitsPanel(t *testing.T) {
 }
 
 func lipglossWidth(s string) int {
-	return len(strings.TrimSuffix(s, "\n"))
+	// Measure display cells, not bytes: the scroll marker carries "↓".
+	return lipgloss.Width(strings.TrimSuffix(s, "\n"))
+}
+
+// paletteTestRegistry mirrors the real registry's alphabetical order so
+// the palette must group categories itself rather than rely on input order.
+func paletteTestRegistry() *commands.SlashRegistry {
+	reg := commands.NewSlashRegistry()
+	for _, name := range []string{
+		"help", "status", "clear", "compact", "session", "reset", "quit",
+		"model", "current-model", "cost", "export", "diff",
+		"branch", "pr", "agents", "skills", "plan", "memory", "init",
+		"permissions", "config", "login", "logout", "settings",
+		"persona", "audit", "steer", "provider", "models", "workspace",
+		"version", "effort", "commit",
+	} {
+		reg.Register(name, "desc", func(string) (string, error) { return "", nil })
+	}
+	return reg
+}
+
+// TestPaletteGroupsCategoriesIntoOneContiguousRunEach: alphabetical
+// registry order used to interleave categories, so the palette printed
+// the same header (System, Session, ...) over and over. Every category
+// now renders as one section, once.
+func TestPaletteGroupsCategoriesIntoOneContiguousRunEach(t *testing.T) {
+	p := NewCommandPalette()
+	p.SetCommands(paletteTestRegistry().GetCommandInfos())
+	p.Open(120, 40)
+	content := p.buildContent()
+	if strings.Contains(content, "\n\n\n") {
+		t.Fatalf("palette renders double blank rows:\n%s", content)
+	}
+
+	cats := map[string]bool{"Session": true, "Model": true, "Tools": true, "Git": true, "Output": true, "Settings": true, "System": true}
+	seen := map[string]bool{}
+	prev := ""
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !cats[trimmed] {
+			continue
+		}
+		if seen[trimmed] && trimmed != prev {
+			t.Fatalf("category %q reappeared after %q:\n%s", trimmed, prev, content)
+		}
+		seen[trimmed] = true
+		prev = trimmed
+	}
+	for cat := range cats {
+		if !seen[cat] {
+			t.Fatalf("category %q missing from palette:\n%s", cat, content)
+		}
+	}
+}
+
+// TestPaletteSelectedRowKeepsCommandColumn: the highlight style used to
+// carry its own horizontal padding, indenting the selected row two
+// columns right of every other row.
+func TestPaletteSelectedRowKeepsCommandColumn(t *testing.T) {
+	p := NewCommandPalette()
+	p.SetCommands(paletteTestRegistry().GetCommandInfos())
+	p.Open(120, 40)
+
+	selected := strings.Split(stripANSI(p.renderCommandLine(p.filtered[0], true)), "\n")[0]
+	want := strings.Index(selected, "/")
+	for i := 1; i < len(p.filtered); i++ {
+		row := strings.Split(stripANSI(p.renderCommandLine(p.filtered[i], false)), "\n")[0]
+		if got := strings.Index(row, "/"); got != want {
+			t.Fatalf("command column drifts: selected col %d, row %q col %d", want, row, got)
+		}
+	}
+}
+
+// TestPaletteNarrowPaneWrapsInsteadOfClipping: on a 40-column pane the
+// padded single-line row no longer fits, so the description wraps under
+// the command instead of losing its tail to the frame.
+func TestPaletteNarrowPaneWrapsInsteadOfClipping(t *testing.T) {
+	reg := commands.NewSlashRegistry()
+	reg.Register("branch", "Manage git branches from the current workspace", func(string) (string, error) { return "", nil })
+	p := NewCommandPalette()
+	p.SetCommands(reg.GetCommandInfos())
+	p.Open(40, 24)
+	content := SanitizeANSI(p.buildContent())
+	if !strings.Contains(content, "workspace") {
+		t.Fatalf("description lost its tail on a narrow pane:\n%s", content)
+	}
+	for _, line := range strings.Split(content, "\n") {
+		if w := lipgloss.Width(line); w > p.viewport.Width {
+			t.Fatalf("palette row overflows viewport %d (%d): %q", p.viewport.Width, w, line)
+		}
+	}
+	if strings.Contains(paletteFooterHint(p.viewport.Width, false), "auto-complete") {
+		t.Fatal("palette footer still claims Tab auto-completes")
+	}
 }
