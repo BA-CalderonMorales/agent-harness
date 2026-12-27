@@ -89,7 +89,7 @@ func RunSingleTool(ctx tools.Context, block types.ToolUseBlock, assistantMsg typ
 	}
 
 	if !toolFound {
-		decisionErr := fmt.Errorf("Error: No such tool available: %s", block.Name)
+		decisionErr := fmt.Errorf("error: No such tool available: %s", block.Name)
 		if err := auditEvent("decision", tools.Deny, decisionErr.Error(), 0, decisionErr); err != nil {
 			return types.Message{}, fmt.Errorf("%v (decision audit failed: %w)", decisionErr, err)
 		}
