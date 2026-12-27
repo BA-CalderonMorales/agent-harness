@@ -63,8 +63,9 @@ Lost in the woods? Start with `docs/architecture.md` for *why*, then
 
 ## Android and Termux
 
-- The Android goal is a dedicated app; see `docs/os/android.md`. No app or APK
-  ships yet. Do not describe narrow-terminal tests as Android validation.
+- The Android app source lives in `android/`; see `docs/os/android.md`. No
+  Google Play release ships yet. Do not describe narrow-terminal tests as
+  Android validation.
 - From 0.4.0, native Termux builds are best-effort, not a release gate.
   Installations below the selected release's `go.mod` requirement are
   unsupported. Do not lower the Go baseline for Termux package availability.

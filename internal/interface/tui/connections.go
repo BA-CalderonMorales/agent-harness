@@ -60,6 +60,19 @@ func connectionItems(cursor int, descriptions bool) []modalItem {
 // loginProviders are the selectable providers in the modal.
 var loginProviders = []string{"lemonade", "ollama", "flm", "local", "openai", "anthropic", "openrouter", "fireworks", "nvidia", "omniroute"}
 
+// LoginProviders returns the selectable provider IDs in display order.
+// Hosts outside the terminal (the mobile server) reuse the same list so
+// every surface offers the same connections.
+func LoginProviders() []string {
+	return append([]string(nil), loginProviders...)
+}
+
+// ConnectionLabel returns the display label for a provider ID.
+func ConnectionLabel(provider string) string { return connectionLabel(provider) }
+
+// ProviderBlurb returns the short explanation shown beside a provider.
+func ProviderBlurb(provider string) string { return providerBlurbs[provider] }
+
 // providerBlurbs give each provider a one-line "what is this / pick when"
 // so the first-run user never faces a bare list (requirement #3).
 var providerBlurbs = map[string]string{
