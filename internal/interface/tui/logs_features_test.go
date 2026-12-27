@@ -176,6 +176,64 @@ func TestLogsDayLabelDatesOlderDays(t *testing.T) {
 	}
 }
 
+// TestLogsHeaderSpacingAndFooter: the page header is the title row, one
+// blank row, then the table header (the old extra newline painted two
+// blank rows and shifted the table one row below the click math). The
+// footer also no longer dresses a position readout as a key binding.
+func TestLogsHeaderSpacingAndFooter(t *testing.T) {
+	app := logsKeyApp(t, 5)
+	view := SanitizeANSI(app.logsModel.View())
+	lines := strings.Split(view, "\n")
+	titleRow, headerRow := -1, -1
+	for i, line := range lines {
+		if titleRow < 0 && strings.Contains(line, "Logs") && !strings.Contains(line, "TIME") {
+			titleRow = i
+		}
+		if headerRow < 0 && strings.Contains(line, "TIME") {
+			headerRow = i
+		}
+	}
+	if titleRow < 0 || headerRow != titleRow+2 {
+		t.Fatalf("table header at row %d, want title row %d + 2:\n%s", headerRow, titleRow, view)
+	}
+	if strings.Contains(view, "Selected") {
+		t.Fatalf("logs footer still shows a position pseudo-hint:\n%s", view)
+	}
+}
+
+// TestLogsDetailHugsShortEntry: the detail modal sizes to the entry
+// (up to the pane limit) instead of stretching to a mostly empty panel.
+func TestLogsDetailHugsShortEntry(t *testing.T) {
+	m := NewLogsModel()
+	m.width = 100
+	m.height = 36
+	m.AppendEntry(diag.Entry{
+		Level: diag.LevelInfo, Site: "site", Message: "short message", Timestamp: time.Now(),
+	})
+	m.detail = &m.visible[0]
+	view := SanitizeANSI(m.View())
+	top, bottom := -1, -1
+	for i, line := range strings.Split(view, "\n") {
+		if top < 0 && strings.Contains(line, "╭") {
+			top = i
+		}
+		if strings.Contains(line, "╰") {
+			bottom = i
+		}
+	}
+	if top < 0 || bottom < 0 {
+		t.Fatalf("detail modal border missing:\n%s", view)
+	}
+	if rows := bottom - top + 1; rows > 16 {
+		t.Fatalf("detail modal stretched to %d rows for a one-line entry:\n%s", rows, view)
+	}
+	for _, want := range []string{"Log detail", "short message", "Esc"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("detail modal dropped %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestLogsSelectionAlignsColumnsWithHeader(t *testing.T) {
 	app := logsKeyApp(t, 2)
 	app.logsModel.width = 110
