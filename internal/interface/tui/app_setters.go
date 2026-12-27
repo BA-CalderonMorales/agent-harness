@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	tea "github.com/charmbracelet/bubbletea"
 )
 

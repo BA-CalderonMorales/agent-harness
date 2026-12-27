@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // SearchTranscriptTool searches the conversation history.

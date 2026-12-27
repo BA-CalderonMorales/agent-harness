@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // ClassifierResult is the outcome of the auto-mode safety classifier.

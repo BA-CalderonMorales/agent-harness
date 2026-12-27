@@ -18,7 +18,7 @@ clone or Codespace.
 `../mutation-equivalents.txt` contains one reviewed checksum:
 
 - `b342b564933b7740efc9cfc667c0db35` removes the first JSON decoding error
-  return in `pkg/types.unmarshalContentBlock`. Invalid JSON is rejected again
+  return in `internal/pkg/types.unmarshalContentBlock`. Invalid JSON is rejected again
   by the selected block decoder. A valid scalar or array fails both the map
   decoder and the fallback struct decoder. Both versions return a decoding
   error with no content block; the internal decoder's error wording can differ.

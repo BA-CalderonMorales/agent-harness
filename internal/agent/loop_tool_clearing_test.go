@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func toolCallPair(id, name string, input map[string]any, result string, isError bool) []types.Message {

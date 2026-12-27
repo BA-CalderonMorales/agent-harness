@@ -30,7 +30,7 @@ checkout. To check a specific function:
 
 ```powershell
 $env:GO_MUTESTING_MATCH = 'unmarshalContentBlock'
-make mutation-test MUTATION_TARGETS=./pkg/types
+make mutation-test MUTATION_TARGETS=./internal/pkg/types
 ```
 
 Run Linux checks in a disposable GitHub Codespace. Delete the Codespace after

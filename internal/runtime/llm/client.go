@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"io"
 	"net/http"
 	"strconv"

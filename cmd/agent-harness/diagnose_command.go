@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/format"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/format"
 )
 
 // /diagnose answers "why does my harness behave the way it does" in one

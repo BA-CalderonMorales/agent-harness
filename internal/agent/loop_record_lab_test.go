@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // recordLabParams is a 4096-window query over recordSession with the record

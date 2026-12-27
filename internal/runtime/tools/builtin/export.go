@@ -10,7 +10,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/redact"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // ExportTool saves the conversation transcript to a file.

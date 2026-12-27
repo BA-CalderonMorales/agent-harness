@@ -2,7 +2,7 @@ package agent
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // seedRecord picks the record a query starts from: the caller's, else one

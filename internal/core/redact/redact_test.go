@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func TestMessagesPreservesContentAndRedactsSecrets(t *testing.T) {

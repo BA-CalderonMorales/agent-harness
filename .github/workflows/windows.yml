@@ -53,6 +53,6 @@ jobs:
         env:
           GO_MUTESTING_MATCH: unmarshalContentBlock
           GO_MUTESTING_TIMEOUT_SECONDS: '60'
-        run: make mutation-test MUTATION_TARGETS=./pkg/types
+        run: make mutation-test MUTATION_TARGETS=./internal/pkg/types
       - name: Clean
         run: make clean

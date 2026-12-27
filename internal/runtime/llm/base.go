@@ -11,7 +11,7 @@ package llm
 import (
 	"context"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // LLMBase is the fundamental interface all LLM provider buckets must implement.

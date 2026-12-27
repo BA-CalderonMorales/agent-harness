@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // A rejected tool call still gets a result. The record must see it: it closes

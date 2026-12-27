@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/git"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
 	"strings"
 )
 

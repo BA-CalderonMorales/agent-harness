@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/redact"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // SaveExportToFile saves a redacted session export without changing the raw

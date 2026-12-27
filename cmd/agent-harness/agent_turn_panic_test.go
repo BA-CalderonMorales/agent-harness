@@ -12,7 +12,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // panickingClient explodes synchronously on Stream, like the corrupted

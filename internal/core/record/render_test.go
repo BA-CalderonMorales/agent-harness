@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/messages"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/messages"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func bigRecord() Record {

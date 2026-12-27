@@ -8,7 +8,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/format"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/format"
 )
 
 // reportStorageFootprint logs the on-disk footprint of the data home

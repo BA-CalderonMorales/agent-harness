@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // TestSessionRoundTripPreservesInterleaving is the reproducible-sessions

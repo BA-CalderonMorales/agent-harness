@@ -16,7 +16,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // Fixture builds a headless agent-harness app for behavior testing.

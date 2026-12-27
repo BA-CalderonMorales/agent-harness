@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/format"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/format"
 )
 
 // PasteCollapseThreshold is how many runes a bracketed paste must carry

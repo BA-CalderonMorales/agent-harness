@@ -18,7 +18,7 @@ import (
 	mcptool "github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/mcppeer"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func TestMCPPeerProcess(t *testing.T) { mcppeer.RunIfRequested() }

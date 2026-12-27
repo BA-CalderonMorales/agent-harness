@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // Upgrade compatibility: the fixtures in testdata/compat are session files

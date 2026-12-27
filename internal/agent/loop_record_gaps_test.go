@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // A target so small that half of it cannot even hold the lead leaves a start

@@ -19,7 +19,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/git"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
 )
 
 // App holds the application state and coordinates all components.

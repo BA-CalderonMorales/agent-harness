@@ -11,7 +11,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	mcptool "github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/mcppeer"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func TestMCPDenialAndUnavailableCheckpointNeverReachServer(t *testing.T) {

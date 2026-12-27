@@ -1,6 +1,6 @@
 package record
 
-import "github.com/BA-CalderonMorales/agent-harness/pkg/types"
+import "github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 
 // maxTodoUndos bounds the proposals waiting for a result. A batch holds a
 // handful of calls at most; a flood keeps only the newest.
