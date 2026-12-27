@@ -37,7 +37,7 @@ func setupModels(cfg *config.LayeredConfig, jsonOut bool, out io.Writer) error {
 		return fmt.Errorf("no models listed · install a model in your local runtime")
 	}
 	fmt.Fprintln(out, config.MachineHint())
-	fmt.Fprintln(out, "Start small for speed. Allow extra memory for context and other apps.")
+	fmt.Fprintln(out, "* selected · Leave memory for context and other apps.")
 	for _, row := range rows {
 		mark := " "
 		if row.Selected {
@@ -46,7 +46,7 @@ func setupModels(cfg *config.LayeredConfig, jsonOut bool, out io.Writer) error {
 		fmt.Fprintf(out, "%s %-32s %s\n", mark, tui.SanitizeTerminalText(row.ID), row.Hint)
 	}
 	if cfg.Provider == "lemonade" {
-		fmt.Fprintln(out, "Sizes are approximate downloads. Actual memory use varies.")
+		fmt.Fprintln(out, "Task hints reflect one NPU evaluation. Download sizes differ from memory use.")
 	}
 	_, err = fmt.Fprintln(out, "Choose with agent-harness settings set model MODEL_ID, then run agent-harness setup --test.")
 	return err

@@ -112,8 +112,8 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 	// Keep actions above the fold. Wide panes can show the project
 	// alongside them without taking rows from recent sessions.
 	project := m.renderProjectCard()
-	if hint := config.ModelHint(m.provider, m.model); hint != "" && !m.setupRequired && m.width >= 96 && len(m.sessions) == 0 {
-		project += HeaderSecondary.Render("  Local model") + "\n" + HelpDimStyle.Render("  "+hint+" download") + "\n"
+	if hint := config.ModelHint(m.provider, m.model); hint != "" && !m.setupRequired && len(m.sessions) == 0 && m.height >= 20 {
+		project += HeaderSecondary.Render("  Local model") + "\n" + HelpDimStyle.Render(clipLine("  "+hint+" download", m.width-2)) + "\n"
 	}
 	wide := m.width >= 96
 	if !wide {

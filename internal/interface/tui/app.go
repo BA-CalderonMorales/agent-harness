@@ -405,7 +405,7 @@ func (a App) listenForMessages() tea.Cmd {
 	}
 }
 
-// Update handles messages and user input.
+// ShortenModelName keeps the model identity readable in the composer.
 func ShortenModelName(model string) string {
 	if model == "" {
 		return "(use /model)"
@@ -442,6 +442,9 @@ func ShortenModelName(model string) string {
 		return result
 	}
 
+	if short, ok := strings.CutSuffix(model, "-FLM"); ok && len(short) <= 20 {
+		return short
+	}
 	if len(model) > 20 {
 		return model[:17] + "..."
 	}

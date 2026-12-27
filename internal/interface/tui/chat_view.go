@@ -95,9 +95,13 @@ func (m ChatModel) View() string {
 	// Header (like Settings has) — yielded on a pane too short to carry
 	// both it and a row of transcript.
 	if showHeader {
+		subtitle := "Ask a question or describe a task"
+		if m.hasConversation() && m.model != "" {
+			subtitle = clipLine(SanitizeTerminalText(m.model), max(1, m.width-12))
+		}
 		header := RenderHeader(HeaderConfig{
 			Title:    "Chat",
-			Subtitle: "Agent conversation",
+			Subtitle: subtitle,
 			Count:    -1, // no count: internal message tallies are not user signal
 		})
 		sections = append(sections, header)

@@ -450,7 +450,7 @@ func (m LogsModel) View() string {
 			}, "\n"))
 		return RenderHeader(HeaderConfig{
 			Title:    "Logs",
-			Subtitle: "Diagnostics stream",
+			Subtitle: "Tool activity and errors",
 			Count:    0,
 		}) + "\n" + panel
 	}
@@ -459,7 +459,7 @@ func (m LogsModel) View() string {
 	var body strings.Builder
 	body.WriteString(RenderHeader(HeaderConfig{
 		Title:    "Logs",
-		Subtitle: "Diagnostics stream",
+		Subtitle: "Tool activity and errors",
 		Count:    len(m.entries),
 	}))
 	body.WriteString("\n")

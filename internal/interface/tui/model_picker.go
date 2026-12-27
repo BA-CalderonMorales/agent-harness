@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ---------------------------------------------------------------------------
@@ -327,19 +329,19 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) stri
 		providerLabel = "[" + model.Provider + "] "
 	}
 
-	name := model.Name
+	if model.Provider == "lemonade" {
+		providerLabel = ""
+	}
+	name := SanitizeTerminalText(model.Name)
 	if name == "" {
-		name = model.ID
+		name = SanitizeTerminalText(model.ID)
 	}
 
-	maxLen := m.viewport.Width - 20
+	maxLen := m.viewport.Width - lipgloss.Width(providerLabel) - 14
 	if maxLen < 20 {
 		maxLen = 20
 	}
-	displayName := name
-	if len(displayName) > maxLen {
-		displayName = displayName[:maxLen-3] + "..."
-	}
+	displayName := ansi.Truncate(name, maxLen, "…")
 
 	defaultTag := ""
 	if model.IsDefault {
@@ -347,6 +349,13 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) stri
 	}
 
 	line := indicator + providerLabel + displayName + defaultTag
+	if hint := config.ModelHint(model.Provider, model.ID); hint != "" {
+		task, _, _ := strings.Cut(hint, " · ")
+		left := max(lipgloss.Width(line)+2, 35)
+		if left+lipgloss.Width(task) <= m.viewport.Width-2 {
+			line += strings.Repeat(" ", left-lipgloss.Width(line)) + task
+		}
+	}
 
 	if isSelected {
 		return style.Render(line)

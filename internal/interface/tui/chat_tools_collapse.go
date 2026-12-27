@@ -58,9 +58,11 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 		start time.Time
 		rows  []string
 	}
+	compactWeb := m.toolsCollapsed && len(run) > 1
 	var groups []*group
 	var current *group
 	for _, msg := range run {
+		compactWeb = compactWeb && msg.ToolName == "web_fetch" && toolRunIsCollapsible(msg)
 		// Normalize through the display-name mapping so every entry
 		// path (registry UserFacingName like "ls", ToolExecutingMsg,
 		// session reload) classifies under the same group header —
@@ -109,6 +111,9 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 		dur := ""
 		if gi == len(groups)-1 {
 			dur = ToolTimeStyle.Render(formatElapsed(span))
+		}
+		if compactWeb && len(groups) == 1 {
+			return ansi.Truncate(fmt.Sprintf("%s %d pages fetched · %s · Esc then t for details", ToolDoneStyle.Render("✓"), len(run), dur), width, "…")
 		}
 		left := fmt.Sprintf("%s %s %s",
 			ToolTimeStyle.Render(g.start.Format("15:04:05")),

@@ -154,3 +154,34 @@ func TestLoginDialogModelStepEscCancelsAndFilters(t *testing.T) {
 		t.Fatalf("Esc: closed=%v cancelled=%v, want cancelled wizard", closed, cancelled)
 	}
 }
+
+func TestLemonadeTaskHintsFitThePicker(t *testing.T) {
+	for _, size := range [][2]int{{112, 29}, {65, 20}} {
+		d := NewLoginDialog()
+		d.SetModelsProvider(func(string, string) ([]ModelItem, error) {
+			return []ModelItem{
+				{ID: "qwen3.5-dflash2-4b-FLM", Provider: "lemonade", IsDefault: true},
+				{ID: "ornith1.5-9b-FLM", Provider: "lemonade"},
+				{ID: "custom", Provider: "lemonade"},
+			}, nil
+		})
+		d.Open(size[0], size[1], StoredCredentials{})
+		advanceToModelStep(&d)
+		view := ansi.Strip(d.View())
+		if !strings.Contains(view, "Quick chat") || !strings.Contains(view, "qwen3.5-dflash2-4b-FLM") {
+			t.Fatal(view)
+		}
+		if size[0] > 100 && !strings.Contains(view, "Coding with tools") {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > size[0] {
+				t.Fatal("model picker overflow", line)
+			}
+		}
+		d.Update(tea.KeyMsg{Type: tea.KeyDown})
+		if !strings.Contains(ansi.Strip(d.View()), "Coding with tools") {
+			t.Fatal("selected hint unavailable")
+		}
+	}
+}

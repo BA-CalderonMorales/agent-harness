@@ -420,3 +420,25 @@ func TestSystemNoteDoesNotSplitBurst(t *testing.T) {
 		t.Fatalf("bash+note+bash rendered %d Shell headers, want 1:\n%s", headers, content)
 	}
 }
+
+func TestFetchedPagesCollapseOnlyAfterSuccess(t *testing.T) {
+	m := NewChatModel()
+	calls := []ChatMessage{
+		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/a"},
+		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/b"},
+	}
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") {
+		t.Fatal(got)
+	}
+	m.toolsCollapsed = false
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "example.org/b") {
+		t.Fatal(got)
+	}
+	m.toolsCollapsed = true
+	for _, status := range []ToolStatus{ToolStatusError, ToolStatusRunning} {
+		calls[1].ToolStatus = status
+		if got := m.renderToolRunAt(calls, 75); strings.Contains(got, "2 pages fetched") {
+			t.Fatal(got)
+		}
+	}
+}
