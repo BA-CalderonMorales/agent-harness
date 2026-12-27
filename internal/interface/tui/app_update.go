@@ -358,7 +358,11 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		notice := readinessNotice(a.provider, msg.Readiness, msg.Message)
 		switch msg.Readiness {
 		case 1: // ProviderReady
-			diag.Info("provider.ready", msg.Message)
+			if a.localCatalogOnly(msg.Readiness) {
+				diag.Info("provider.listed", msg.Message)
+			} else {
+				diag.Info("provider.ready", msg.Message)
+			}
 		case 2: // ProviderWarning
 			diag.Warnf("provider.warning", "%s", msg.Message)
 		case 3: // ProviderUnavailable

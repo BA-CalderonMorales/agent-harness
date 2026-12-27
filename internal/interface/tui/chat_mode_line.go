@@ -130,7 +130,10 @@ func (m ChatModel) composerActionHint() string {
 		return `"Esc" to navigate`
 	}
 	if isMobilePane(m.width) {
-		return "tap to type"
+		if m.width < 48 {
+			return "tap to type"
+		}
+		return "i or tap to type"
 	}
 	return `"i" to type`
 }

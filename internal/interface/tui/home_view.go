@@ -269,13 +269,15 @@ func (m *HomeModel) footerHints() []ActionHint {
 	}
 	// Ordered by what a reader needs first; the tail is what a narrow pane
 	// drops.
-	return fitFooterHints([]ActionHint{
+	hints := []ActionHint{
 		{Key: "↑/↓", Desc: "Move (wraps)"},
 		{Key: "Enter", Desc: enter},
 		{Key: "p", Desc: "Provider"},
-		{Key: "d", Desc: "Delete session"},
-		{Key: "g/G", Desc: "Ends"},
-	}, m.width)
+	}
+	if !m.cursorInActions() && m.cursorSessionIndex() < len(m.sessions) {
+		hints = append(hints, ActionHint{Key: "d", Desc: "Delete session"})
+	}
+	return fitFooterHints(append(hints, ActionHint{Key: "g/G", Desc: "Ends"}), m.width)
 }
 
 // fitFooterHints drops hints from the end until the footer fits the pane.

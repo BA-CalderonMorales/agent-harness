@@ -156,9 +156,11 @@ func (m SettingsModel) View() string {
 	footerActions := []ActionHint{
 		{Key: "↑/↓", Desc: "Move (wraps)"},
 		{Key: "Enter/Space", Desc: action},
-		{Key: "←/→", Desc: "Cycle choice"},
-		{Key: "r", Desc: "Reload"},
 	}
+	if m.cursor >= 0 && m.cursor < len(m.settings) && m.settings[m.cursor].Type == "choice" {
+		footerActions = append(footerActions, ActionHint{Key: "←/→", Desc: "Cycle choice"})
+	}
+	footerActions = append(footerActions, ActionHint{Key: "r", Desc: "Reload"})
 	if m.editing {
 		footerActions = []ActionHint{
 			{Key: "Enter", Desc: "Save"},

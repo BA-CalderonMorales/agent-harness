@@ -16,12 +16,12 @@ func (app *App) getSettings() []tui.Setting {
 		// Provider & Connection
 		{Key: "provider", Label: "Provider", Value: app.config.Provider, Category: "Provider & Connection", Description: "Hosted inference service or local runtime, including Lemonade.", Type: "choice", Options: []string{"local", "openai", "anthropic", "openrouter", "ollama", "flm", "lemonade", "fireworks", "nvidia", "omniroute"}},
 		{Key: "endpoint_url", Label: "Endpoint URL", Value: app.config.EndpointURL, Category: "Provider & Connection", Description: "OpenAI-compatible API base URL (e.g. http://localhost:8080/v1 or https://openrouter.ai/api/v1).", Type: "string"},
-		{Key: "runtime", Label: "Runtime", Value: app.config.Runtime, Category: "Provider & Connection", Description: "Local runtime such as Lemonade, llama.cpp or Ollama.", Type: "string"},
+		{Key: "runtime", Label: "Runtime setting", Value: app.config.Runtime, Category: "Provider & Connection", Description: "Configured runtime label. The provider and endpoint determine where prompts go.", Type: "string"},
 
 		// Model & Agent Behavior
 		{Key: "model", Label: "Model", Value: app.session.Model, Category: "Model & Agent Behavior", Description: "The AI model to use for this session. Saved as default.", Type: "string"},
 		{Key: "persona", Label: "Persona", Value: app.session.Persona, Category: "Model & Agent Behavior", Description: "Agent behavior mode (developer, designer, pm, scientist, explorer).", Type: "choice", Options: []string{"developer", "designer", "pm", "scientist", "explorer"}},
-		{Key: "context_length", Label: "Context Length", Value: fmt.Sprintf("%d", app.config.ContextLength), Category: "Model & Agent Behavior", Description: "Model context window in tokens.", Type: "number"},
+		{Key: "context_length", Label: "Configured context", Value: fmt.Sprintf("%d", app.config.ContextLength), Category: "Model & Agent Behavior", Description: "Token budget in settings. The footer shows the active window reported by the provider.", Type: "number"},
 		{Key: "max_tokens", Label: "Max Tokens", Value: fmt.Sprintf("%d", app.config.MaxTokens), Category: "Model & Agent Behavior", Description: "Maximum response tokens per turn.", Type: "number"},
 		{Key: "temperature", Label: "Temperature", Value: fmt.Sprintf("%.2f", app.config.Temperature), Category: "Model & Agent Behavior", Description: "Sampling temperature (0.0-2.0). Lower = more deterministic.", Type: "number"},
 		{Key: "reasoning_effort", Label: "Reasoning Effort", Value: app.config.Effort, Category: "Model & Agent Behavior", Description: "Reasoning effort sent per request (low, medium, high).", Type: "choice", Options: config.EffortLevels},

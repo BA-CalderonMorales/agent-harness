@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -186,6 +187,9 @@ func (m *LogsModel) scrollToCursor() {
 }
 
 func (m *LogsModel) tableHeader() string {
+	if m.width < 80 {
+		return HelpDimStyle.Render("  TIME     LEVEL   DETAIL")
+	}
 	return HelpDimStyle.Render(fmt.Sprintf("  %-8s %-7s %-22s %s", "TIME", "LEVEL", "SITE", "DETAIL"))
 }
 
@@ -198,11 +202,13 @@ func (m LogsModel) tableRow(e diag.Entry) string {
 		e.Site,
 		e.Message,
 	)
-	if e.Caller != "" {
+	if m.width < 80 {
+		line = fmt.Sprintf("%s %-7s %s", e.Timestamp.Local().Format("15:04:05"), strings.ToUpper(e.Level), e.Message)
+	} else if e.Caller != "" {
 		line += "  (" + filepath.Base(e.Caller) + ")"
 	}
-	if m.width > 0 && len(line) > m.width-1 {
-		line = line[:m.width-2] + "…"
+	if m.width > 0 {
+		line = ansi.Truncate(line, max(0, m.width-2), "…")
 	}
 	return line
 }

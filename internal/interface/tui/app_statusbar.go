@@ -102,7 +102,9 @@ func (a App) renderStatusBar() string {
 		} else {
 			telemetry = append(telemetry, `"m" gestures`)
 		}
-		telemetry = append(telemetry, `"i" type`)
+		if a.activeView == viewChat && a.mode != ModeInsert {
+			telemetry = append(telemetry, `"i" type`)
+		}
 	}
 	if a.contextLen > 0 {
 		used := a.estTokens

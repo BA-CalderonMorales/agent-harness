@@ -30,7 +30,7 @@ func (m SessionsModel) View() string {
 			Title:       "No Sessions",
 			Description: "Start chatting to create your first session.",
 			Actions: []ActionHint{
-				{Key: "Tab", Desc: "Switch to chat"},
+				{Key: "2", Desc: "Open Chat"},
 				{Key: "r", Desc: "Refresh"},
 			},
 		})

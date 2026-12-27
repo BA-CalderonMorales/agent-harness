@@ -169,8 +169,9 @@ func (app *App) run() error {
 
 	// Initial data
 	tuiApp.SetChatMessages(app.session.Messages)
-	welcome := app.buildWelcomeMessage()
-	tuiApp.AddMessage("system", welcome)
+	if len(app.session.Messages) > 0 {
+		tuiApp.AddMessage("system", app.buildWelcomeMessage())
+	}
 	tuiApp.RefreshSessions(app.getSessionInfos())
 	tuiApp.SetSettings(app.getSettings())
 	tuiApp.SetMachineHint(config.MachineHint())
