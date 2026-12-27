@@ -283,6 +283,20 @@ func TestExtractReadableHTMLKeepsArticleHeaderAndFooter(t *testing.T) {
 	}
 }
 
+func TestExtractReadableHTMLPreservesPreformattedWhitespace(t *testing.T) {
+	raw := []byte("<article><p>Run this:</p><pre>def f():\n    return 42\nprint(f())</pre><p>Done.</p></article>")
+	got := extractReadableHTML(raw)
+	want := "def f():\n    return 42\nprint(f())"
+	if !strings.Contains(got, want) {
+		t.Fatalf("preformatted whitespace was collapsed: %q", got)
+	}
+	for _, fragment := range []string{"Run this:", "Done."} {
+		if !strings.Contains(got, fragment) {
+			t.Fatalf("surrounding prose %q missing: %q", fragment, got)
+		}
+	}
+}
+
 func TestWebFetchEmptyAppShellIsNotSuccess(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("<html><script>loadApp()</script><nav>Navigation</nav></html>"))

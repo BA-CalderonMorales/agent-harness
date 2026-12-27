@@ -152,6 +152,7 @@ func extractReadableHTML(raw []byte) string {
 	var b strings.Builder
 	var skip []string
 	contentDepth := 0 // inside article or main
+	preDepth := 0     // inside pre: keep text whitespace verbatim
 	isChrome := func(tag string) bool {
 		switch tag {
 		case "script", "style", "noscript", "svg", "nav":
@@ -185,6 +186,9 @@ func extractReadableHTML(raw []byte) string {
 				switch tag {
 				case "article", "main":
 					contentDepth++
+				case "pre":
+					preDepth++
+					b.WriteByte('\n')
 				}
 			}
 		case html.EndTagToken:
@@ -202,14 +206,21 @@ func extractReadableHTML(raw []byte) string {
 					contentDepth--
 				}
 				b.WriteByte('\n')
+			case "pre":
+				if preDepth > 0 {
+					preDepth--
+				}
+				b.WriteByte('\n')
 			case "p", "div", "section", "li", "h1", "h2", "h3", "br", "header", "footer":
 				b.WriteByte('\n')
 			}
 		case html.TextToken:
 			if len(skip) == 0 {
-				text := strings.Join(strings.Fields(string(z.Text())), " ")
-				if text != "" {
+				text := string(z.Text())
+				if preDepth > 0 {
 					b.WriteString(text)
+				} else if normalized := strings.Join(strings.Fields(text), " "); normalized != "" {
+					b.WriteString(normalized)
 					b.WriteByte(' ')
 				}
 			}
