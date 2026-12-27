@@ -41,12 +41,12 @@ git config core.hooksPath .githooks
 
 ## Pruning merged branches
 
-`scripts/prune-branches.sh` deletes local and remote branches already merged
+`scripts/repo/prune-branches.sh` deletes local and remote branches already merged
 into `main`. It never deletes `main` or an unmerged branch. Preview first:
 
 ```bash
-./scripts/prune-branches.sh --dry-run
-./scripts/prune-branches.sh
+./scripts/repo/prune-branches.sh --dry-run
+./scripts/repo/prune-branches.sh
 ```
 
 To prune remote-tracking refs on every fetch:

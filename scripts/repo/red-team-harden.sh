@@ -1,6 +1,6 @@
 #!/bin/bash
 # red-team-harden.sh - Aggressive branch protection for deployment-sensitive repos
-# Usage: ./scripts/red-team-harden.sh [--dry-run]
+# Usage: ./scripts/repo/red-team-harden.sh [--dry-run]
 #
 # Applies red-team containment rules:
 #   - Require PR + 1 approving review (dismiss stale)

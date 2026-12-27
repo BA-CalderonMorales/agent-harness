@@ -23,4 +23,4 @@ jobs:
       - name: The PR title is a conventional commit
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: sh scripts/check-commit-msg.sh --title "$PR_TITLE"
+        run: sh scripts/verify/check-commit-msg.sh --title "$PR_TITLE"

@@ -4,7 +4,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'HELP'
-Usage: bash /path/to/agent-harness/scripts/ah-lemonade.sh [app flags]
+Usage: bash /path/to/agent-harness/scripts/dev/ah-lemonade.sh [app flags]
 Run from the workspace you want the agent to use.
 
 Overrides: AH_LEMONADE_ENDPOINT, AH_LEMONADE_MODEL, AH_LEMONADE_API_KEY,
@@ -14,7 +14,7 @@ HELP
   exit 0
 fi
 
-project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 binary="$project_root/build/agent-harness"
 
 export AH_PROVIDER=lemonade

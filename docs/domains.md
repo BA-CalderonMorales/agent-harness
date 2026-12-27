@@ -29,7 +29,7 @@ straight to the provider without tool execution or session history.
 
 ```sh
 go test ./internal/agent/... ./internal/interface/tui ./cmd/agent-harness ./e2e/...
-sh scripts/test-shards.sh coverage
+sh scripts/verify/test-shards.sh coverage
 go test -race ./...
 ```
 

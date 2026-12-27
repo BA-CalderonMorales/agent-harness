@@ -1,7 +1,7 @@
 #!/bin/sh
 # Exercise substring collisions using a fake package inventory.
 set -eu
-repo_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
 cat > "$fixture/go" <<'MOCK'
@@ -15,7 +15,7 @@ case "$2" in
 esac
 MOCK
 chmod +x "$fixture/go"
-actual=$(PATH="$fixture:$PATH" sh "$repo_root/scripts/test-shards.sh" list rest)
+actual=$(PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" list rest)
 expected=$(printf '%s\n' example/internal/interface example/internal/core example/internal/agentextra)
 [ "$actual" = "$expected" ] || { printf 'Incorrect rest shard:\n%s\n' "$actual"; exit 1; }
-PATH="$fixture:$PATH" sh "$repo_root/scripts/test-shards.sh" coverage
+PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" coverage

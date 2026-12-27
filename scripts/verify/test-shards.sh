@@ -30,7 +30,7 @@ set -u
 
 # Resolve the repo root from the script location so calls work from any
 # cwd. All commands re-root before doing anything.
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # Expand a shard's package patterns to full import paths.
 # Empty patterns are skipped; failed expansions are skipped with a
