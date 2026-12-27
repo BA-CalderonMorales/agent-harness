@@ -248,6 +248,7 @@ func (m *LoginDialogModel) Update(msg tea.KeyMsg) (completed, cancelled bool, pr
 			m.step = LoginStepProvider
 			m.apiKeyBuf = ""
 			m.errorMsg = ""
+			m.linkNotice = ""
 			return false, false, "", "", ""
 		case "enter":
 			if normalizeLoginKey(m.apiKeyBuf) == "" {
