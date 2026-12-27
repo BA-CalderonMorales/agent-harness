@@ -415,7 +415,9 @@ func paletteFooterHint(panelWidth int, canScroll bool) string {
 	// suffix ("Esc: cancel scroll" read like a broken key name).
 	suffixes := []string{""}
 	if canScroll {
-		suffixes = []string{"  (more ↓)", " (more↓)"}
+		// The bare arrow is the tightest scroll-aware marker: it still
+		// fits beside "Esc/Enter" in a 26-column pane's 16-cell budget.
+		suffixes = []string{"  (more ↓)", " (more↓)", " ↓"}
 	}
 	// Richest first: the loop returns the first variant that fits, so a
 	// shortest-first list always returned the tersest hint no matter how

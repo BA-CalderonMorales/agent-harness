@@ -110,6 +110,25 @@ func TestPaletteFooterFitsPanel(t *testing.T) {
 	}
 }
 
+// TestPaletteNarrowFooterKeepsScrollMarker: at a 26-column pane the
+// footer budget is 16 cells, so the fallback must keep a compact scroll
+// marker while still fitting; when nothing remains below, it must not.
+func TestPaletteNarrowFooterKeepsScrollMarker(t *testing.T) {
+	for _, termWidth := range []int{26, 30, 40, 60} {
+		p := NewCommandPalette()
+		p.Open(termWidth, 24)
+		inner := p.viewport.Width - 4
+		scrolling := paletteFooterHint(p.viewport.Width, true)
+		if w := lipglossWidth(scrolling); w > inner || !strings.Contains(scrolling, "↓") {
+			t.Fatalf("term width %d: scrolling hint width %d, inner %d, hint %q", termWidth, w, inner, scrolling)
+		}
+		idle := paletteFooterHint(p.viewport.Width, false)
+		if w := lipglossWidth(idle); w > inner || strings.Contains(idle, "↓") {
+			t.Fatalf("term width %d: idle hint width %d, inner %d, hint %q", termWidth, w, inner, idle)
+		}
+	}
+}
+
 func lipglossWidth(s string) int {
 	// Measure display cells, not bytes: the scroll marker carries "↓".
 	return lipgloss.Width(strings.TrimSuffix(s, "\n"))
