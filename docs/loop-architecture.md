@@ -19,9 +19,9 @@ contracts next to the code rather than assuming a fixed number of turns.
 | Failed-read recovery | `internal/agent/loop/recovery.go` |
 | Repetition guard | `internal/agent/loop/repetition.go` |
 | Context/token budget and compaction | `internal/agent/loop/compaction.go`, `internal/agent/prompt/tokens.go` |
-| Streaming executor lifecycle | `internal/agent/loop/executor.go`, `executor_tools.go` |
-| Tool validation, permissions and execution | `internal/agent/loop/executor_run.go` |
-| Durable tool outcomes | `internal/agent/loop/tool_result_receipt.go` |
+| Streaming executor lifecycle | `internal/agent/loop/executor/executor.go`, `executor_tools.go` |
+| Tool validation, permissions and execution | `internal/agent/loop/executor/executor_run.go` |
+| Durable tool outcomes | `internal/agent/loop/executor/tool_result_receipt.go` |
 | Tool descriptor/registry | `internal/runtime/tools/tool.go` |
 | Built-in assembly and MCP tools | `cmd/agent-harness/tools_init.go` |
 | Live approval policy | `cmd/agent-harness/tool_permissions.go`, `request_approval.go` |

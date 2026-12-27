@@ -1,4 +1,4 @@
-package loop
+package executor
 
 import (
 	"context"
@@ -14,7 +14,7 @@ func (e *StreamingToolExecutor) AddTool(block types.ToolUseBlock, assistantMessa
 		return
 	}
 
-	toolDef, ok := findTool(e.toolDefinitions, block.Name)
+	toolDef, ok := FindTool(e.toolDefinitions, block.Name)
 	safe := false
 	if ok && toolDef.Capabilities.IsConcurrencySafe != nil {
 		safe = toolDef.Capabilities.IsConcurrencySafe(block.Input)
@@ -151,7 +151,7 @@ func (e *StreamingToolExecutor) executeTool(index int) {
 		})
 	}
 
-	result, err := runSingleTool(ctx, t.block, t.assistantMessage, e.toolDefinitions, e.canUseTool, onProgress)
+	result, err := RunSingleTool(ctx, t.block, t.assistantMessage, e.toolDefinitions, e.canUseTool, onProgress)
 
 	e.mu.Lock()
 	tracked := &e.tools[index]

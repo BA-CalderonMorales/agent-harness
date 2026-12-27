@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 )
@@ -25,7 +26,7 @@ func (l *Loop) prepareRepeatedTools(ctx context.Context, state *loopState, uses 
 		if count <= maxIdentical {
 			continue
 		}
-		def, found := findTool(defs, use.Name)
+		def, found := executor.FindTool(defs, use.Name)
 		if !state.repeatedReadRecoveryUsed && found &&
 			def.Capabilities.IsReadOnly != nil && def.Capabilities.IsReadOnly(use.Input) &&
 			previousToolFailed(state.messages, key) {

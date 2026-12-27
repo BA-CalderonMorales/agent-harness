@@ -1,4 +1,4 @@
-package loop
+package executor
 
 import (
 	"context"

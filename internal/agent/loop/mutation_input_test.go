@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin"
@@ -26,7 +27,7 @@ func TestWriteCannotTruncateFromMissingContentAtEitherPolicyBoundary(t *testing.
 			policy := func(string, map[string]any, tools.Context) (tools.PermissionDecision, error) {
 				return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: map[string]any{"file_path": path}}, nil
 			}
-			_, err := runSingleTool(edgeToolContext([]tools.Tool{builtin.FileWriteTool}), types.ToolUseBlock{
+			_, err := executor.RunSingleTool(edgeToolContext([]tools.Tool{builtin.FileWriteTool}), types.ToolUseBlock{
 				ID: "bad-write", Name: "write", Input: input,
 			}, types.Message{}, []tools.Tool{builtin.FileWriteTool}, policy, nil)
 			if err == nil || !strings.Contains(err.Error(), "content") {

@@ -1,4 +1,4 @@
-package loop
+package executor
 
 import (
 	"context"
@@ -152,7 +152,7 @@ func (e *StreamingToolExecutor) DiscardRespectingInterrupt(toolDefs []tools.Tool
 			continue
 		}
 
-		toolDef, ok := findTool(toolDefs, e.tools[i].block.Name)
+		toolDef, ok := FindTool(toolDefs, e.tools[i].block.Name)
 		if !ok {
 			continue
 		}

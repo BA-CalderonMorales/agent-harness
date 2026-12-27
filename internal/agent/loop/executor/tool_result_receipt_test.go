@@ -1,4 +1,4 @@
-package loop
+package executor
 
 import (
 	"context"
@@ -86,7 +86,7 @@ func TestRunSingleToolHonorsToolSpecificReceiptLimitBeforeTurnLimit(t *testing.T
 		},
 	})
 
-	message, err := runSingleTool(
+	message, err := RunSingleTool(
 		tools.Context{AbortController: context.Background()},
 		types.ToolUseBlock{ID: "tool-limited-1", Name: boundedTool.Name, Input: map[string]any{}},
 		types.Message{UUID: "assistant-tool-limited"},
@@ -97,7 +97,7 @@ func TestRunSingleToolHonorsToolSpecificReceiptLimitBeforeTurnLimit(t *testing.T
 		nil,
 	)
 	if err != nil {
-		t.Fatalf("runSingleTool() error = %v", err)
+		t.Fatalf("RunSingleTool() error = %v", err)
 	}
 
 	result := message.Content[0].(types.ToolResultBlock)
