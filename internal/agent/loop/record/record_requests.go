@@ -30,10 +30,16 @@ const (
 // user-role messages as well; only text blocks count.
 func EarlierUserRequests(removed []types.Message, goal string) []string {
 	var out []string
+	// Only the first user text can be the original goal. After a record
+	// summary, even the first user text is a later instruction.
+	seenGoal := false
 	for _, m := range removed {
 		switch m.Role {
 		case types.RoleSystem:
-			out = append(out, carriedIn(m)...)
+			if reqs, summary := carriedIn(m); summary {
+				seenGoal = true
+				out = append(out, reqs...)
+			}
 			continue
 		case types.RoleUser:
 		default:
@@ -47,10 +53,20 @@ func EarlierUserRequests(removed []types.Message, goal string) []string {
 			}
 		}
 		line := strings.Join(strings.Fields(text.String()), " ")
-		if line == "" || isGoal(line, goal) {
+		if line == "" {
 			continue
 		}
-		out = append(out, clipRequest(line))
+		// A literal ellipsis isn't evidence of truncation. Compare using the
+		// writer's normalization and clipping, including whitespace at the cut.
+		matches := line == goal || (strings.HasSuffix(goal, "…") && record.GoalText(line) == goal)
+		original := !seenGoal && matches
+		seenGoal = true
+		if original {
+			continue
+		}
+		// If a later message projects to the same clipped goal, its beginning
+		// is already in the record. Carry the ending where the edit can be.
+		out = append(out, clipRequest(line, matches && line != goal))
 	}
 	if len(out) > MaxCarriedRequests {
 		out = out[len(out)-MaxCarriedRequests:]
@@ -58,42 +74,32 @@ func EarlierUserRequests(removed []types.Message, goal string) []string {
 	return out
 }
 
-// isGoal reports whether a whitespace-collapsed message is the one the record
-// took its goal from. The record clips a long goal and ends it with "…".
-func isGoal(line, goal string) bool {
-	if goal == "" {
-		return false
-	}
-	if line == goal {
-		return true
-	}
-	head, cut := strings.CutSuffix(goal, "…")
-	return cut && strings.HasPrefix(line, strings.TrimRight(head, " "))
-}
-
 // carriedIn returns the requests an earlier record message carried.
-func carriedIn(m types.Message) []string {
-	var out []string
+func carriedIn(m types.Message) (requests []string, summary bool) {
 	for _, b := range m.Content {
 		tb, ok := b.(types.TextBlock)
 		if !ok || !strings.HasPrefix(tb.Text, SummaryLead) {
 			continue
 		}
+		summary = true
 		_, section, found := strings.Cut(tb.Text, CarriedRequestsTitle)
 		if !found {
 			continue
 		}
 		for _, line := range strings.Split(section, "\n") {
 			if req, ok := strings.CutPrefix(line, "- "); ok && req != "" {
-				out = append(out, req)
+				requests = append(requests, req)
 			}
 		}
 	}
-	return out
+	return requests, summary
 }
 
-func clipRequest(line string) string {
+func clipRequest(line string, keepEnd bool) string {
 	if r := []rune(line); len(r) > MaxCarriedRequestRunes {
+		if keepEnd {
+			return "…" + string(r[len(r)-MaxCarriedRequestRunes+1:])
+		}
 		return string(r[:MaxCarriedRequestRunes-1]) + "…"
 	}
 	return line
