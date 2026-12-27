@@ -155,6 +155,17 @@ func (a App) handleKeys(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		return a, func() tea.Msg { return UserCommandMsg{Command: "/login"} }, true
 	}
 
+	// While the inline suggestion dropdown is open in the chat composer,
+	// Ctrl+P/Ctrl+N move its highlight. Claim them before the global
+	// Ctrl+P palette binding so the keyboard alternative works whenever
+	// the dropdown is visible.
+	if a.activeView == viewChat && a.chatModel.showSuggestions && a.chatModel.focused &&
+		(msg.String() == "ctrl+p" || msg.String() == "ctrl+n") {
+		chat, cmd, _ := a.chatModel.handleKeys(msg)
+		a.chatModel = chat
+		return a, cmd, true
+	}
+
 	// Global chords: palette and reasoning-effort cycle. The table
 	// lives in keymap.go, so the bindings are data and /keys can list
 	// them.
