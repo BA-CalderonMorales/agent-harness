@@ -84,7 +84,7 @@ else
     # free-form PR title, or an unsquashed fixup, would otherwise pick the
     # wrong version silently. The first release (no earlier tag) is exempt.
     if [ "$bump" = auto ] && [ -n "$last" ]; then
-        sh "$script_dir/../check-commit-msg.sh" --range "$range" >/dev/null \
+        sh "$script_dir/../verify/check-commit-msg.sh" --range "$range" >/dev/null \
             || die "commits since $last are not all conventional; pass --bump or --version to choose the version yourself"
     fi
     next=$(git log --format='%x1e%s%n%b' "$range" | sh "$script_dir/next-version.sh" "$base" "$bump") \

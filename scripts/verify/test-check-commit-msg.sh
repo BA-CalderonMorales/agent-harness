@@ -1,5 +1,5 @@
 #!/bin/sh
-# test-check-commit-msg.sh - unit tests for scripts/check-commit-msg.sh.
+# test-check-commit-msg.sh - unit tests for scripts/verify/check-commit-msg.sh.
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/check-commit-msg.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ah-commit-msg-test.XXXXXX")

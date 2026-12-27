@@ -1,6 +1,6 @@
 #!/bin/bash
 # prune-branches.sh - Safely remove branches merged into main
-# Usage: ./scripts/prune-branches.sh [--dry-run]
+# Usage: ./scripts/repo/prune-branches.sh [--dry-run]
 
 set -e
 

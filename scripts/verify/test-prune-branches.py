@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SCRIPT = Path(__file__).resolve().parents[1] / "prune-branches.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "repo" / "prune-branches.sh"
 
 
 def main():

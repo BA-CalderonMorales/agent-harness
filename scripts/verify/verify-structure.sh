@@ -14,7 +14,7 @@ if [[ "${1:-}" == "--strict" ]]; then
 	STRICT=1
 fi
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 over=0
 total=0
 

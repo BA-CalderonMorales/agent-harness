@@ -1,7 +1,7 @@
 #!/bin/sh
 # test-next-version.sh - unit tests for scripts/release/next-version.sh.
 
-SCRIPT="$(dirname "$0")/release/next-version.sh"
+SCRIPT="$(dirname "$0")/../release/next-version.sh"
 FAIL=0
 
 # records <message>... - one stdin record per commit, the shape that

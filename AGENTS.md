@@ -44,8 +44,8 @@ Lost in the woods? Start with `docs/architecture.md` for *why*, then
 - Build + run: `make build && make run`
 - Verify everything: `go test ./...` (unit), `go test -race ./...`
 - Local LLM: `agent-harness.yml` targets Ornith-1.0 GGUF via a llama.cpp
-  OpenAI-compatible endpoint; `./scripts/ah-fast.sh` for small Ollama smoke
-  tests; `./scripts/ah-local.sh` for the local server flow.
+  OpenAI-compatible endpoint; `./scripts/dev/ah-fast.sh` for small Ollama smoke
+  tests; `./scripts/dev/ah-local.sh` for the local server flow.
 - Release: `gh workflow run cut-release.yml -f dry_run=true`, then
   `gh workflow run cut-release.yml` (see Branch Strategy).
 - Upgrade compatibility: `internal/core/{state,config}/testdata/compat` hold

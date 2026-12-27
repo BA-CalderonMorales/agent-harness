@@ -143,7 +143,7 @@ Do not change global login limits just to validate the system service.
 From the workspace you want the agent to use:
 
 ```bash
-bash /home/bmoe/Projects/agent-harness/scripts/ah-lemonade.sh
+bash /home/bmoe/Projects/agent-harness/scripts/dev/ah-lemonade.sh
 ```
 
 The launcher checks that the endpoint lists the selected model, builds the

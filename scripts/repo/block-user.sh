@@ -1,6 +1,6 @@
 #!/bin/bash
 # block-user.sh - Block a GitHub user from interacting with your repositories
-# Usage: ./scripts/block-user.sh <username>
+# Usage: ./scripts/repo/block-user.sh <username>
 #
 # Requires: gh auth refresh -s user (one-time setup for user blocking scope)
 

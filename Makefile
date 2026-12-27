@@ -132,7 +132,7 @@ ifneq ($(OS),Windows_NT)
 	else \
 		printf '[skip] %s already exists and is not ours; ah was not linked\n' "$$link"; \
 	fi && \
-	sh scripts/check-install-path.sh "$$bindir" "$(BINARY_NAME)"
+	sh scripts/verify/check-install-path.sh "$$bindir" "$(BINARY_NAME)"
 endif
 
 fmt:
@@ -155,7 +155,7 @@ lint:
 
 verify-structure:
 	@printf '==> Checking file structure (<= 400 lines per source file)\n'
-	@bash scripts/verify-structure.sh
+	@bash scripts/verify/verify-structure.sh
 
 # Opt-in live check of the real client against a local Lemonade server.
 # Needs the server running; never wired into CI.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# test-check-install-path.sh - unit tests for scripts/check-install-path.sh.
+# test-check-install-path.sh - unit tests for scripts/verify/check-install-path.sh.
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/check-install-path.sh"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ah-install-path-test.XXXXXX")

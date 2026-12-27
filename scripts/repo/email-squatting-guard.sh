@@ -1,6 +1,6 @@
 #!/bin/bash
 # email-squatting-guard.sh - Detect and prevent email squatting attacks
-# Usage: ./scripts/email-squatting-guard.sh [--check-all | --fix-config | --audit]
+# Usage: ./scripts/repo/email-squatting-guard.sh [--check-all | --fix-config | --audit]
 #
 # Checks for:
 #   - Placeholder emails in local/global git config

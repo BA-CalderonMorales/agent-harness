@@ -142,7 +142,7 @@ $ which sh
 ## Recommended Runtime Command
 
 ```bash
-cd ~/projects/agent-harness && ./scripts/run-termux.sh
+cd ~/projects/agent-harness && ./scripts/dev/run-termux.sh
 ```
 
 Or for manual control:

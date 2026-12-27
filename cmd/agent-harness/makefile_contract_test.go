@@ -93,7 +93,7 @@ func TestMakeInstallFailsWhenTheAhLinkFails(t *testing.T) {
 	if targetLine(mk, "install") == "" {
 		t.Fatal("Makefile has no install target")
 	}
-	want := "\tfi && \\\n\tsh scripts/check-install-path.sh"
+	want := "\tfi && \\\n\tsh scripts/verify/check-install-path.sh"
 	if !strings.Contains(mk, want) {
 		t.Fatal("install must join the ah link step and the PATH check with &&, so a failed link fails make install")
 	}

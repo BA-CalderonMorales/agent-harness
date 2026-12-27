@@ -57,7 +57,7 @@ make build
 ./build/agent-harness
 
 # local-first: the repository defaults to a llama.cpp server and a local GGUF:
-#   ./scripts/ah-local.sh            # local server + TUI
+#   ./scripts/dev/ah-local.sh            # local server + TUI
 #   ./build/agent-harness --diagnose # resolve config, check the endpoint
 ```
 
