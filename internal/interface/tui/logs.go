@@ -360,6 +360,9 @@ func (m LogsModel) Update(msg tea.Msg) (LogsModel, tea.Cmd) {
 			// column header (1) sit above the viewport, which scrolls.
 			contentRow := msg.Y - logsHeaderRows + m.viewport.YOffset
 			if contentRow >= 0 && contentRow < len(m.visible) {
+				// Reading an older row is the same as moving up: stop
+				// following so the next refresh does not jump the cursor back.
+				m.follow = false
 				m.cursor = contentRow
 				m.detail = &m.visible[m.cursor]
 			}

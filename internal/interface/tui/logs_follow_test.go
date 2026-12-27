@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func appendFollowEntry(m *LogsModel, msg string) {
@@ -67,5 +68,40 @@ func TestLogsFollowTail(t *testing.T) {
 	}
 	if m.follow {
 		t.Fatal("ClearAll left follow mode armed")
+	}
+}
+
+// TestLogsMouseClickDisarmsFollow: clicking an older row is a history
+// read. Follow must stop so the next refresh does not pull the cursor
+// back to the tail and undo the click.
+func TestLogsMouseClickDisarmsFollow(t *testing.T) {
+	m := NewLogsModel()
+	m.Focus()
+	m.width = 100
+	m.height = 30
+	for _, msg := range []string{"one", "two", "three", "four"} {
+		appendFollowEntry(&m, msg)
+	}
+	m.CursorBottom()
+	if !m.follow {
+		t.Fatal("setup: G did not arm follow mode")
+	}
+
+	m, _ = m.Update(tea.MouseMsg{
+		X:      5,
+		Y:      logsHeaderRows,
+		Action: tea.MouseActionPress,
+		Button: tea.MouseButtonLeft,
+	})
+	if m.follow {
+		t.Fatal("mouse click did not disarm follow mode")
+	}
+	if m.detail == nil || m.cursor != 0 {
+		t.Fatalf("click selection: detail=%v cursor=%d, want detail open on row 0", m.detail != nil, m.cursor)
+	}
+
+	appendFollowEntry(&m, "five")
+	if m.cursor != 0 {
+		t.Fatalf("cursor moved after append following a click: %d, want 0", m.cursor)
 	}
 }
