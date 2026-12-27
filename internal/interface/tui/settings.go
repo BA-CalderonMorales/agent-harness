@@ -34,15 +34,16 @@ type Setting struct {
 // SettingsModel is the settings view model
 // ---------------------------------------------------------------------------
 type SettingsModel struct {
-	width    int
-	height   int
-	settings []Setting
-	cursor   int
-	focused  bool
-	editing  bool
-	editBuf  string
-	editErr  string
-	viewport viewport.Model
+	width      int
+	height     int
+	settings   []Setting
+	cursor     int
+	focused    bool
+	editing    bool
+	editBuf    string
+	editCursor int // rune offset of the caret in editBuf
+	editErr    string
+	viewport   viewport.Model
 
 	// Cached layout metadata updated whenever cursor, edit state, size, theme,
 	// or settings change so View() does not rebuild and reset YOffset to 0.
@@ -117,6 +118,8 @@ func (m *SettingsModel) Blur() {
 	m.focused = false
 	m.editing = false
 	m.editBuf = ""
+	m.editCursor = 0
+	m.editErr = ""
 	m.syncViewport()
 }
 
