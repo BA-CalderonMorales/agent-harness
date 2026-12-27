@@ -143,3 +143,57 @@ func TestProviderErrorFeedbackNamesTheFix(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenCountsAreNotHTTPStatuses(t *testing.T) {
+	for _, msg := range []string{"4014 new prompt tokens", "1429 tokens", "4040 characters", "401 new tokens"} {
+		if got := ClassifyProviderError(msg); got != ProviderErrUnknown {
+			t.Errorf("%q: %v", msg, got)
+		}
+	}
+	msg := "recovery failed: No user query found in messages (original: 4014 new prompt tokens)"
+	feedback := ProviderErrorFeedback(ClassifyProviderError(msg), msg, true)
+	if !strings.Contains(feedback, "Resend") || strings.Contains(feedback, "API key") {
+		t.Fatal(feedback)
+	}
+}
+
+// TestWrappedRecoveryStatusIsClassified: the loop prefixes retry failures
+// with "recovery failed after N attempts:", so HTTP-status markers must be
+// recognized inside the wrapper, not only at the start of the string.
+func TestWrappedRecoveryStatusIsClassified(t *testing.T) {
+	cases := []struct {
+		err  string
+		want ProviderErrorCategory
+	}{
+		{"recovery failed after 1 attempts: LLM API error 401: access rejected (original: max_output_tokens exceeded)", ProviderErrAuth},
+		{"recovery failed after 1 attempts: LLM API error 404: missing (original: max_output_tokens exceeded)", ProviderErrModelNotFound},
+		{"recovery failed after 1 attempts: LLM API error 429: slow down (original: max_output_tokens exceeded)", ProviderErrRateLimit},
+		{"recovery failed after 1 attempts: 4014 new prompt tokens", ProviderErrUnknown},
+	}
+	for _, tc := range cases {
+		if got := ClassifyProviderError(tc.err); got != tc.want {
+			t.Errorf("ClassifyProviderError(%q) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+// TestRecoveryClassificationUsesTerminalFailure: the retry error decides the
+// category; an "(original: ...)" context refusal must not mask a connection
+// failure, while a terminal context failure still gets context guidance.
+func TestRecoveryClassificationUsesTerminalFailure(t *testing.T) {
+	conn := "recovery failed after 2 attempts: dial tcp 127.0.0.1:8080: connect: connection refused (original: LLM API error 400: context_length_exceeded)"
+	if got := ClassifyProviderError(conn); got != ProviderErrConnection {
+		t.Fatalf("connection retry failure with context refusal = %v, want connection", got)
+	}
+	feedback := ProviderErrorFeedback(ProviderErrConnection, conn, true)
+	if !strings.Contains(feedback, "local model server") || strings.Contains(feedback, "exceeded the model") {
+		t.Fatalf("connection retry failure used context guidance: %q", feedback)
+	}
+	terminalContext := "recovery failed after 1 attempts: LLM API error 400: context_length_exceeded (original: LLM API error 400: context_length_exceeded)"
+	if got := ClassifyProviderError(terminalContext); got != ProviderErrContext {
+		t.Fatalf("terminal context retry failure = %v, want context", got)
+	}
+	if got := ClassifyProviderError("LLM API error 400: context_length_exceeded"); got != ProviderErrContext {
+		t.Fatalf("plain context error = %v, want context", got)
+	}
+}

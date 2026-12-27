@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -23,11 +25,14 @@ const (
 	ProviderErrModelNotFound
 	ProviderErrToolLoop
 	ProviderErrAgentLimit
+	ProviderErrContext
 )
 
 // String names the category for diagnostics entries.
 func (c ProviderErrorCategory) String() string {
 	switch c {
+	case ProviderErrContext:
+		return "context"
 	case ProviderErrLoad:
 		return "model-load"
 	case ProviderErrToolLoop:
@@ -55,8 +60,37 @@ func (c ProviderErrorCategory) String() string {
 // failure differently ("connection refused", "network unreachable",
 // "dial tcp"), so the patterns stay loose.
 func ClassifyProviderError(errStr string) ProviderErrorCategory {
-	s := strings.ToLower(errStr)
+	s := strings.ToLower(stripOriginalProviderError(errStr))
+	// Only interpret a status in HTTP context. Token counts can contain
+	// the same digits (for example, "4014 new prompt tokens"). A status
+	// marker may sit inside a loop recovery wrapper, so scan for a
+	// delimited marker anywhere instead of only at the start.
+	status := func(n int) bool {
+		code := strconv.Itoa(n)
+		if s == code || strings.HasPrefix(s, code+":") || strings.HasPrefix(s, code+" "+strings.ToLower(http.StatusText(n))) {
+			return true
+		}
+		for _, prefix := range []string{"http ", "http status ", "llm api error ", "status code "} {
+			marker := prefix + code
+			for start := 0; start < len(s); {
+				i := strings.Index(s[start:], marker)
+				if i < 0 {
+					break
+				}
+				i += start
+				tail := s[i+len(marker):]
+				beforeOK := i == 0 || !isASCIIAlphaNum(s[i-1])
+				if beforeOK && (tail == "" || tail[0] == ':' || tail[0] == ' ') {
+					return true
+				}
+				start = i + 1
+			}
+		}
+		return false
+	}
 	switch {
+	case strings.Contains(s, "no user query found"), strings.Contains(s, "context window"), strings.Contains(s, "exceed the context length"), strings.Contains(s, "context_length_exceeded"), strings.Contains(s, "prompt too long"):
+		return ProviderErrContext
 	case strings.Contains(s, "failed to load model"), strings.Contains(s, "fastflowlm failed to start"):
 		return ProviderErrLoad
 	case strings.HasPrefix(s, "tool repetition limit:"):
@@ -69,14 +103,31 @@ func ClassifyProviderError(errStr string) ProviderErrorCategory {
 		return ProviderErrConnection
 	case isCreditsError(s):
 		return ProviderErrCredits
-	case strings.Contains(s, "rate limit"), strings.Contains(s, "quota"), strings.Contains(s, "too many requests"), strings.Contains(s, "429"):
+	case strings.Contains(s, "rate limit"), strings.Contains(s, "quota"), strings.Contains(s, "too many requests"), status(429):
 		return ProviderErrRateLimit
-	case strings.Contains(s, "authentication"), strings.Contains(s, "api key"), strings.Contains(s, "unauthorized"), strings.Contains(s, "401"):
+	case strings.Contains(s, "authentication"), strings.Contains(s, "api key"), strings.Contains(s, "unauthorized"), status(401):
 		return ProviderErrAuth
-	case strings.Contains(s, "model") && strings.Contains(s, "not found"), strings.Contains(s, "does not exist"), strings.Contains(s, "404"):
+	case strings.Contains(s, "model") && strings.Contains(s, "not found"), strings.Contains(s, "does not exist"), status(404):
 		return ProviderErrModelNotFound
 	}
 	return ProviderErrUnknown
+}
+
+// stripOriginalProviderError drops the trailing "(original: ...)" refusals
+// the loop appends when recovery fails, so the terminal retry error decides
+// the category instead of the refusal that started recovery.
+func stripOriginalProviderError(s string) string {
+	for {
+		i := strings.LastIndex(s, " (original: ")
+		if i < 0 {
+			return s
+		}
+		s = s[:i]
+	}
+}
+
+func isASCIIAlphaNum(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
 }
 
 // isCreditsError distinguishes a credit/budget rejection (HTTP 402 or
@@ -106,6 +157,11 @@ func isCreditsError(s string) bool {
 // never involve API keys — their hints point at the model server.
 func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLocal bool) string {
 	switch category {
+	case ProviderErrContext:
+		if strings.Contains(strings.ToLower(errStr), "no user query found") {
+			return "[!] The model could not find your question after context recovery.\n[>] Resend the question in this chat. See Logs for details."
+		}
+		return "[!] The conversation exceeded the model’s context window.\n[>] Try a smaller request or start a new chat with the essential details."
 	case ProviderErrLoad:
 		return "[!] " + errStr + "\n" + LoadRecovery(errStr) + "\nUse /login to change provider or model."
 	case ProviderErrToolLoop:

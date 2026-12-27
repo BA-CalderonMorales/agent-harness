@@ -17,7 +17,14 @@ override every config file layer.
 - `AH_API_KEY`: API key (not needed for local or ollama)
 - `AH_PERMISSION_MODE`: read-only, workspace-write, danger-full-access
 - `AH_PERSONA`: default persona (developer, designer, pm, scientist, explorer)
-- `AGENT_HARNESS_ALLOW_PRIVATE_FETCH`: set to `1` to let `web_fetch` reach
+- `AGENT_HARNESS_SEARCH_ENDPOINT` enables the built-in web search tool.
+  Supply a trusted SearXNG search URL that accepts JSON, such as
+  `https://search.example.org/search`. Queries go to that service even with
+  local inference. No endpoint is selected by default. Use `/diagnose` to
+  see availability. No `AH_*` alias for this setting; use the full
+  `AGENT_HARNESS_SEARCH_ENDPOINT` name. Direct page reads use `web_fetch` and
+  contact the requested site. Headless `ask` has no tools.
+- `AGENT_HARNESS_ALLOW_PRIVATE_FETCH`: set to `1` to let both web tools reach
   loopback, private, and link-local hosts (off by default; needed for tests
   and local documentation servers). Guarded fetches connect directly and
   ignore `HTTP_PROXY`/`HTTPS_PROXY`, because a proxy can forward a redirect

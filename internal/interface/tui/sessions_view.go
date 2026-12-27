@@ -41,8 +41,9 @@ func (m SessionsModel) View() string {
 	// Header (consistent with Settings view)
 	b.WriteString(RenderHeader(HeaderConfig{
 		Title:    "Sessions",
-		Subtitle: "Manage your conversations",
+		Subtitle: "Open a session or start a new chat",
 		Count:    len(m.sessions),
+		Width:    m.width,
 	}))
 
 	// Content area height (subtract header height)

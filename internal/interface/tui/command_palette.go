@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
@@ -49,8 +50,37 @@ func NewCommandPalette() CommandPaletteModel {
 // SetCommands updates the list of available commands in the palette dynamically.
 func (m *CommandPaletteModel) SetCommands(cmds []CommandInfo) {
 	m.commands = append([]CommandInfo(nil), cmds...)
-	m.filtered = m.commands
+	m.filtered = groupCommandsByCategory(m.commands)
 	m.cursor = 0
+}
+
+// paletteCategoryOrder lists the palette's sections in reading order:
+// everyday commands first, settings and system-level commands last.
+var paletteCategoryOrder = []string{"Session", "Model", "Tools", "Git", "Output", "Settings", "System"}
+
+// groupCommandsByCategory clusters commands by category so each header
+// renders once and the list reads as sections instead of a repeated
+// run of headers. The registry stays alphabetical; the palette is where
+// grouping happens, and the order inside a group stays alphabetical.
+func groupCommandsByCategory(cmds []commandInfo) []commandInfo {
+	out := make([]commandInfo, len(cmds))
+	copy(out, cmds)
+	rank := func(cat string) int {
+		for i, c := range paletteCategoryOrder {
+			if c == cat {
+				return i
+			}
+		}
+		return len(paletteCategoryOrder)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := rank(out[i].Category), rank(out[j].Category)
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Category < out[j].Category
+	})
+	return out
 }
 
 // modalSpec is the palette's frame description: View renders it and Open
@@ -59,7 +89,7 @@ func (m CommandPaletteModel) modalSpec() modalSpec {
 	return modalSpec{
 		title:          "Commands",
 		hint:           "Type to filter, Enter to select.",
-		footer:         "Up/Dn: navigate  Enter: select  Tab: auto-complete  Esc: cancel",
+		footer:         "Up/Dn: navigate  Enter/Tab: select  Esc: cancel",
 		preferredWidth: modalMaxWidth,
 	}
 }
@@ -71,7 +101,7 @@ func (m *CommandPaletteModel) Open(width, height int) {
 	m.showing = true
 	m.searchQuery = ""
 	m.selected = nil
-	m.filtered = m.commands
+	m.filtered = groupCommandsByCategory(m.commands)
 	m.cursor = 0
 
 	spec := m.modalSpec()
@@ -200,23 +230,23 @@ func (m *CommandPaletteModel) Update(msg tea.Msg) (closed bool, cmd tea.Cmd) {
 }
 
 func (m *CommandPaletteModel) applyFilter() {
-	if m.searchQuery == "" {
-		m.filtered = make([]commandInfo, len(m.commands))
-		copy(m.filtered, m.commands)
-	} else {
-		// Fresh backing array: m.filtered must never alias m.commands,
-		// or the first keystroke's appends corrupt the source list
-		// (searching "persona" duplicated the entry into itself).
-		m.filtered = make([]commandInfo, 0, len(m.commands))
+	// Fresh backing array: m.filtered must never alias m.commands, or
+	// the first keystroke's appends corrupt the source list (searching
+	// "persona" duplicated the entry into itself). Grouping also keeps
+	// the visible order aligned with the rendered category headers.
+	source := m.commands
+	if m.searchQuery != "" {
 		query := strings.ToLower(m.searchQuery)
+		source = make([]commandInfo, 0, len(m.commands))
 		for _, cmd := range m.commands {
 			if strings.Contains(strings.ToLower(cmd.Command), query) ||
 				strings.Contains(strings.ToLower(cmd.Description), query) ||
 				strings.Contains(strings.ToLower(cmd.Category), query) {
-				m.filtered = append(m.filtered, cmd)
+				source = append(source, cmd)
 			}
 		}
 	}
+	m.filtered = groupCommandsByCategory(source)
 	if m.cursor >= len(m.filtered) {
 		m.cursor = len(m.filtered) - 1
 	}
@@ -263,7 +293,19 @@ func (m *CommandPaletteModel) syncViewportToCursor() {
 			// Blank spacer line + category header row.
 			visualLine += 2
 		}
-		visualLine++
+		// Rows wrap on narrow panes; count the lines the row actually
+		// renders so the cursor never scrolls under the window edge.
+		visualLine += strings.Count(m.renderCommandLine(m.filtered[i], false), "\n") + 1
+	}
+	// Count the selected row's own category header and spacer too: the
+	// loop above only sees lines before the row, so a cursor on the first
+	// command of a category used to scroll two lines short.
+	if m.cursor >= 0 && m.cursor < len(m.filtered) {
+		if m.cursor == 0 {
+			visualLine++
+		} else if m.filtered[m.cursor].Category != m.filtered[m.cursor-1].Category {
+			visualLine += 2
+		}
 	}
 
 	// The frame owns the title and hint, so only the live search line
@@ -307,12 +349,17 @@ func (m CommandPaletteModel) buildContent() string {
 		b.WriteString(m.renderCommandLine(cmd, i == m.cursor) + "\n")
 	}
 
-	return b.String()
+	// Drop the trailing newline: a phantom final line made ScrollPercent
+	// never reach 1, so the footer kept saying "(more ↓)" at the end.
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m CommandPaletteModel) renderCommandLine(cmd commandInfo, isSelected bool) string {
-	// Equal-width markers: a selected row must not shift the columns of
-	// the command names and descriptions below it.
+	// Equal-width markers and one shared gutter: a selected row must not
+	// shift the columns of the command names and descriptions below it.
+	// The highlight style is applied with no horizontal padding so its
+	// padding cannot indent the selected row by two columns.
+	const gutter = "  "
 	indicator := IndicatorUnselected
 	if isSelected {
 		indicator = IndicatorSelected
@@ -324,27 +371,33 @@ func (m CommandPaletteModel) renderCommandLine(cmd commandInfo, isSelected bool)
 	}
 	desc := HelpDimStyle.Render(cmd.Description)
 
-	availableWidth := m.viewport.Width - 4
+	availableWidth := m.viewport.Width
+	if availableWidth < 1 {
+		availableWidth = 1
+	}
 	cmdWidth := lipgloss.Width(cmdText)
 	descWidth := lipgloss.Width(cmd.Description)
 
-	if cmdWidth+descWidth+4 > availableWidth && availableWidth > 20 {
-		line := indicator + cmdText + "\n      " + desc
-		if isSelected {
-			return ListSelectedStyle.Render(line)
-		}
-		return line
-	}
-
+	// Single-line rows align descriptions in a column. Measure the padded
+	// row, not just its text: the old check ignored the 25-column command
+	// field, so descriptions were clipped off the right edge on narrow
+	// panes. When the padded row cannot fit, stack the description under
+	// the command and word-wrap it to the remaining width.
 	maxCmdWidth := 25
-	padding := ""
-	if cmdWidth < maxCmdWidth {
-		padding = strings.Repeat(" ", maxCmdWidth-cmdWidth)
+	padWidth := max(0, maxCmdWidth-cmdWidth)
+	paddedWidth := lipgloss.Width(gutter) + lipgloss.Width(indicator) + cmdWidth + padWidth + 2 + descWidth
+	var line string
+	if paddedWidth > availableWidth || availableWidth <= 20 {
+		descW := max(8, availableWidth-lipgloss.Width(gutter)-6)
+		descLines := strings.Split(fitBlock(descW, cmd.Description), "\n")
+		line = gutter + indicator + cmdText + "\n" +
+			gutter + "    " + HelpDimStyle.Render(strings.Join(descLines, "\n"+gutter+"    "))
+	} else {
+		padding := strings.Repeat(" ", padWidth)
+		line = gutter + indicator + cmdText + padding + "  " + desc
 	}
-
-	line := indicator + cmdText + padding + "  " + desc
 	if isSelected {
-		return ListSelectedStyle.Render(line)
+		return ListSelectedStyle.Padding(0, 0).Render(line)
 	}
 	return line
 }
@@ -358,23 +411,28 @@ func paletteFooterHint(panelWidth int, canScroll bool) string {
 	if inner < 10 {
 		inner = 10
 	}
-	scroll := ""
+	// Append a grammatical "more" marker instead of a bare " scroll"
+	// suffix ("Esc: cancel scroll" read like a broken key name).
+	suffixes := []string{""}
 	if canScroll {
-		scroll = " scroll"
+		// The bare arrow is the tightest scroll-aware marker: it still
+		// fits beside "Esc/Enter" in a 26-column pane's 16-cell budget.
+		suffixes = []string{"  (more ↓)", " (more↓)", " ↓"}
 	}
 	// Richest first: the loop returns the first variant that fits, so a
 	// shortest-first list always returned the tersest hint no matter how
 	// much room the panel had.
 	candidates := []string{
-		"Up/Dn: navigate  Enter: select  Tab: auto-complete",
-		"Up/Dn:nav Enter:select Tab:auto",
+		"Up/Dn: navigate  Enter/Tab: select  Esc: cancel",
+		"Up/Dn:nav Enter/Tab:select Esc:cancel",
 		"Up/Dn:nav Enter:select",
-		"Esc:cancel Enter:select",
 		"Esc/Enter",
 	}
 	for _, base := range candidates {
-		if lipgloss.Width(base+scroll) <= inner {
-			return HelpDimStyle.Render(base + scroll)
+		for _, suffix := range suffixes {
+			if lipgloss.Width(base+suffix) <= inner {
+				return HelpDimStyle.Render(base + suffix)
+			}
 		}
 	}
 	return HelpDimStyle.Render(candidates[len(candidates)-1])

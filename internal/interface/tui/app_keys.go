@@ -10,6 +10,10 @@ import (
 // host maps these display names onto execution machinery.
 var agentModeCycle = []string{"manual", "auto", "plan", "chat"}
 
+// touchModeNotice is the one-time phone-pane notice. It stays short
+// enough to fit a phone-width status row without clipping the toggle.
+const touchModeNotice = "touch mode: tap to type · m gestures"
+
 // nextDisplayMode returns the mode that follows cur in the ring.
 func nextDisplayMode(cur string) string {
 	for i, m := range agentModeCycle {
@@ -348,7 +352,7 @@ func (a App) resize(width, height int) (App, tea.Cmd) {
 			cmds = append(cmds, func() tea.Msg { return tea.DisableMouse() })
 			if !a.touchModeNoticed {
 				a.touchModeNoticed = true
-				a.ShowStatus("touch mode: tap raises the keyboard · m for gestures", "info")
+				a.ShowStatus(touchModeNotice, "info")
 				cmds = append(cmds, a.statusFlashCmd())
 			}
 		case !mobile && !a.mouseCapture:

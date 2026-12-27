@@ -80,6 +80,15 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 	if provider == "" {
 		return
 	}
+	// Save the outgoing session before switching the connection: a failed
+	// save must abort the switch instead of pairing the new client with
+	// the old session's model.
+	if err := app.saveOutgoingSession(); err != nil {
+		if tuiApp != nil {
+			tuiApp.ShowStatus("Could not save the current session: "+err.Error(), "error")
+		}
+		return
+	}
 	endpoint := app.wizardEndpoint(provider)
 	app.config.Provider = provider
 	app.config.EndpointURL = endpoint
@@ -93,9 +102,7 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 		model = getDefaultModel(provider)
 	}
 	app.config.Model = model
-	if app.session != nil {
-		app.session.Model = model
-	}
+	// startFreshSession saves the prior history with its original model.
 	if app.costTracker != nil {
 		app.costTracker.SetModel(model)
 	}
@@ -116,7 +123,7 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 	if config.IsLocalProvider(provider) {
 		notice = "First message loads the model if needed."
 	}
-	if err := app.startFreshSession(model); err != nil {
+	if err := app.createFreshSession(model); err != nil {
 		notice += sprintf("\n[!] Could not start a fresh session: %v", err)
 	}
 
@@ -160,11 +167,27 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 // persona carries over as a durable setting, and the manager re-anchors
 // on the fresh session.
 func (app *App) startFreshSession(model string) error {
-	if app.session != nil && len(app.session.Messages) > 0 {
+	if err := app.saveOutgoingSession(); err != nil {
+		return err
+	}
+	return app.createFreshSession(model)
+}
+
+// saveOutgoingSession persists the current session while it still carries
+// its own model. Callers that replace the connection must do this first so
+// a failed save can abort before anything changes.
+func (app *App) saveOutgoingSession() error {
+	if app.session != nil && len(app.session.Messages) > 0 && app.sessionManager != nil {
 		if _, err := app.sessionManager.SaveCurrent(); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// createFreshSession rotates to a new empty session after the outgoing one
+// has already been saved, carrying persona and model fallback forward.
+func (app *App) createFreshSession(model string) error {
 	m := model
 	personaName := ""
 	if app.session != nil {

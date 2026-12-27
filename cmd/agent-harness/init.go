@@ -81,9 +81,7 @@ func (app *App) initSession() error {
 		// it follows the configured default too: otherwise a session created
 		// before a boot-time model reset kept the stale model forever, and
 		// the user's saved default never showed up until another chat began.
-		if app.config.ModelPinned || resumed.Model == "" || len(resumed.Messages) == 0 {
-			resumed.Model = model
-		}
+		app.applyResumeModel(resumed, model)
 		// Apply configured persona if valid and session has no persona set
 		if app.config.Persona != "" && resumed.Persona == "" {
 			if p, err := persona.Parse(app.config.Persona); err == nil {
@@ -145,3 +143,9 @@ func (app *App) validateConfig() error {
 }
 
 // tuiChatDelegate connects TUI chat to the app.
+
+func (app *App) applyResumeModel(session *state.Session, fallback string) {
+	if fallback != "" && (app.config.ModelPinned || session.Model == "" || len(session.Messages) == 0) {
+		session.Model = fallback
+	}
+}

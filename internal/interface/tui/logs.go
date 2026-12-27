@@ -427,12 +427,9 @@ func (m LogsModel) View() string {
 		{Key: "X", Desc: "Clear"},
 		{Key: "g/G", Desc: "Ends"},
 	}
-	if len(m.visible) > 0 {
-		hints = append(hints, ActionHint{
-			Key:  fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible)),
-			Desc: "Selected",
-		})
-	}
+	// The old footer appended "3/12: Selected", styled like a key binding
+	// even though it is a position readout, not a key. The header count
+	// and the highlighted row already carry that information.
 
 	// An untouched stream centers the panel: a table with no rows is
 	// furniture. Filters that empty a non-empty stream keep the table
@@ -450,8 +447,9 @@ func (m LogsModel) View() string {
 			}, "\n"))
 		return RenderHeader(HeaderConfig{
 			Title:    "Logs",
-			Subtitle: "Diagnostics stream",
+			Subtitle: "Tool activity and errors",
 			Count:    0,
+			Width:    m.width,
 		}) + "\n" + panel
 	}
 
@@ -459,10 +457,13 @@ func (m LogsModel) View() string {
 	var body strings.Builder
 	body.WriteString(RenderHeader(HeaderConfig{
 		Title:    "Logs",
-		Subtitle: "Diagnostics stream",
+		Subtitle: "Tool activity and errors",
 		Count:    len(m.entries),
+		Width:    m.width,
 	}))
-	body.WriteString("\n")
+	// RenderHeader already ends with the title's blank row; a second
+	// newline here painted two blank rows and shifted the table one row
+	// away from the click math (which assumed one).
 	body.WriteString(m.tableHeader())
 	body.WriteString("\n")
 	// The viewport pads its empty content to its own height — phantom
@@ -523,7 +524,17 @@ func (m LogsModel) renderDetail() string {
 	// The exit hint owns the modal's bottom row, right-aligned — pinned
 	// to the frame, never floating after the content. The content
 	// window gets every row above it.
-	hint := HelpDimStyle.Render(`"Esc" to close · "j"/"k" to scroll`)
+	// Pick the richest exit hint that fits the modal's inner width so it
+	// stays on one row on narrow panes.
+	inner := m.detailWidth() - 4
+	hintText := `"Esc" to close · "j"/"k" to scroll`
+	for _, candidate := range []string{hintText, `"Esc" close · "j"/"k" scroll`, `"Esc" close`} {
+		if lipgloss.Width(candidate) <= inner {
+			hintText = candidate
+			break
+		}
+	}
+	hint := HelpDimStyle.Render(hintText)
 	hintPad := m.detailWidth() - 8 - lipgloss.Width(hint)
 	if hintPad < 0 {
 		hintPad = 0
@@ -541,15 +552,21 @@ func (m LogsModel) renderDetail() string {
 	if contentRows < 1 {
 		contentRows = 1
 	}
-	bodyRows := contentRows + 3
-	maxScroll := len(lines) - contentRows
+	// Hug the entry: reserve only the rows the content needs (up to the
+	// pane limit) so a short record does not sit in a mostly empty panel.
+	visibleRows := min(contentRows, len(lines))
+	if visibleRows < 1 {
+		visibleRows = 1
+	}
+	bodyRows := visibleRows + 3
+	maxScroll := len(lines) - visibleRows
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
 	if m.detailScroll > maxScroll {
 		m.detailScroll = maxScroll
 	}
-	end := m.detailScroll + contentRows
+	end := m.detailScroll + visibleRows
 	if end > len(lines) {
 		end = len(lines)
 	}
@@ -557,7 +574,7 @@ func (m LogsModel) renderDetail() string {
 
 	var body []string
 	body = append(body, window...)
-	for len(body) < contentRows {
+	for len(body) < visibleRows {
 		body = append(body, "")
 	}
 	body = append(body, hintRow)

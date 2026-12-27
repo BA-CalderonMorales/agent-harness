@@ -1,5 +1,7 @@
 # Everyday capability checks
 
+[Replay a web turn after context recovery](context-recovery.md) with synthetic pages and an optional local model.
+
 [Compare six Lemonade models on an AMD NPU](npu.md) for editing speed, tool use and short explanations.
 
 This is a small baseline for Agent-Harness with the Lemonade default `gemma4-it-12b-FLM`, not a

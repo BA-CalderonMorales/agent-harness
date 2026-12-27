@@ -105,6 +105,7 @@ func (m *ChatModel) updateOrCreateStreamingMessage(content string) {
 		msg.ResponseTime = m.elapsed
 		msg.StreamedChunks = m.chunkCount
 		msg.Thinking = true
+		msg.Turn = m.turnCounter
 	} else {
 		id := "assistant-" + uuid.NewString()
 		m.messages = append(m.messages, ChatMessage{
@@ -117,6 +118,9 @@ func (m *ChatModel) updateOrCreateStreamingMessage(content string) {
 			ResponseTime:   m.elapsed,
 			StreamedChunks: m.chunkCount,
 			Thinking:       true,
+			// Stamp the turn so follow-up derivation sees a text-only
+			// reply as a completed turn, not as "nothing has run yet".
+			Turn: m.turnCounter,
 		})
 		m.currentStreamingAssistantID = id
 		m.currentStreamingAssistantIdx = len(m.messages) - 1
@@ -165,6 +169,7 @@ func (m *ChatModel) finalizeStreamingMessage(content string) {
 		msg.ResponseTime = m.elapsed
 		msg.StreamedChunks = m.chunkCount
 		msg.Thinking = false
+		msg.Turn = m.turnCounter
 	} else {
 		m.messages = append(m.messages, ChatMessage{
 			Role:           "assistant",
@@ -175,6 +180,7 @@ func (m *ChatModel) finalizeStreamingMessage(content string) {
 			ResponseTime:   m.elapsed,
 			StreamedChunks: m.chunkCount,
 			Thinking:       false,
+			Turn:           m.turnCounter,
 		})
 	}
 	m.currentStreamingAssistantIdx = -1
@@ -339,16 +345,36 @@ func chatEmptyState(personaName string, width, height int, typing bool) string {
 		width = 1
 	}
 
-	keys := `"/" commands · "?" shortcuts`
+	keys := `"i" to type · "/" commands · "?" shortcuts`
 	if typing {
 		keys = "Enter to send · Esc to navigate"
 	}
-	block := strings.Join([]string{
-		HelpTitleStyle.Render("Start a conversation"),
-		"",
-		HelpDimStyle.Render(p.EmptyStateHint() + "."),
-		"",
-		HelpDimStyle.Render(keys),
-	}, "\n")
-	return viewPadded(width, height, block)
+	// Wrap the lines to a comfortable measure (never the full pane width)
+	// so each one can be centered on its own. Centering the block as a
+	// whole broke on narrow panes: a wrapped hint nearly as wide as the
+	// pane pushed the title flush left.
+	measure := width - 4
+	if measure < 12 {
+		measure = max(1, width)
+	}
+	if measure > 58 {
+		measure = 58
+	}
+	// HelpTitleStyle pads one cell on each side, so wrap the title two
+	// cells narrower than its measure; otherwise a 12- or 13-column
+	// pane paints a title row wider than the pane.
+	titleMeasure := max(1, measure-2)
+	lines := []string{HelpTitleStyle.Render(fitBlock(titleMeasure, "Start a conversation")), ""}
+	for _, line := range strings.Split(fitBlock(measure, p.EmptyStateHint()+"."), "\n") {
+		lines = append(lines, HelpDimStyle.Render(line))
+	}
+	lines = append(lines, "")
+	for _, line := range strings.Split(fitBlock(measure, keys), "\n") {
+		lines = append(lines, HelpDimStyle.Render(line))
+	}
+	centered := make([]string, len(lines))
+	for i, line := range lines {
+		centered[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, line)
+	}
+	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, strings.Join(centered, "\n"))
 }

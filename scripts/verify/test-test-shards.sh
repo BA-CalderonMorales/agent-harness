@@ -80,13 +80,14 @@ else
     echo "FAIL: core/rest overlap: $overlap"
 fi
 
-# The pkg/... regression: pkg packages must land in some shard.
-pkg_count=$(sh "$SCRIPT" list rest | grep -c '/internal/pkg/' || true)
-if [ "$pkg_count" -ge 5 ]; then
+# Compare the actual shared packages rather than assuming a directory count.
+if expected=$(go list ./internal/pkg/...) && [ -n "$expected" ] &&
+    rest=$(sh "$SCRIPT" list rest) &&
+    diff -u <(printf '%s\n' "$expected" | sort) <(printf '%s\n' "$rest" | grep '/internal/pkg/' | sort); then
     pass=$((pass + 1))
 else
     fail=$((fail + 1))
-    echo "FAIL: expected internal/pkg/* packages in rest shard, found $pkg_count"
+    echo "FAIL: shared packages differ from the rest shard"
 fi
 
 # The Go pattern rule this script exists to encode: a bare `pkg/...`

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/compaction"
 	looprec "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
@@ -44,9 +45,15 @@ func (l *Loop) compactFromRecord(state *loopState, keepStart, current, target in
 	budget := min(target/2, maxRecordSummaryTokens) - estimateText(recordSummaryLead)
 	last := len(state.messages) - 1
 	var after int
-	for start := keepStart; start <= last; start++ {
-		suffix := state.messages[start:]
-		reqs := looprec.EarlierUserRequests(state.messages[:start], state.record.Goal)
+	for start := compaction.Boundary(state.messages, keepStart); start <= last; start++ {
+		if compaction.Boundary(state.messages, start) != start {
+			continue
+		}
+		older, suffix := compaction.Split(state.messages, start)
+		if len(older) == 0 {
+			continue
+		}
+		reqs := looprec.EarlierUserRequests(older, state.record.Goal)
 		for _, tokens := range renderBudgets(budget) {
 			body := looprec.Body(state.record, reqs, tokens)
 			if body == "" {
@@ -64,7 +71,7 @@ func (l *Loop) compactFromRecord(state *loopState, keepStart, current, target in
 			if after > target || after >= current {
 				continue
 			}
-			removed := start
+			removed := len(state.messages) - len(suffix)
 			state.messages = compacted
 			diag.Info("context.compacted", fmt.Sprintf(
 				"record replaced %d messages · tokens %d → %d · render budget %d",

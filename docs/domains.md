@@ -7,6 +7,7 @@ straight to the provider without tool execution or session history.
 | Journey | First place to look | Edge case to keep |
 |---|---|---|
 | Connect on Home | `internal/interface/tui/login_dialog.go` and `cmd/agent-harness/login_wizard.go` | An advertised model can fail to load. Check `local_reply_test.go` in the TUI package. |
+| Start a conversation | `cmd/agent-harness/turn_profile.go` and `internal/agent/conversation/classify.go` | A standalone greeting uses a short prompt with the selected model. A compound work request keeps the normal tools and prompt. Check `turn_profile_test.go`. |
 | Check or ask in a pipe | `internal/interface/cli/setup.go` and `ask.go` | Stdin can remain open after cancellation. Formatting alone is an empty reply. See `headless_test.go`. |
 | Send a chat message | `cmd/agent-harness/agent_turn.go` and `internal/agent/prompt/` | Tool schemas count towards the token budget. See `prompt/tokens_test.go` and `loop/budget_test.go`. |
 | Approve a tool | `internal/agent/loop/executor/executor_run.go` and `cmd/agent-harness/request_approval.go` | Two parallel reads share one dialog. See `parallel_approval_test.go`. |
@@ -20,7 +21,7 @@ straight to the provider without tool execution or session history.
 
 - Keep startup, dependency wiring and callbacks in `cmd/agent-harness`. Place reusable behavior with the domain that owns the decision.
 - Keep prompt construction and estimates in `internal/agent/prompt`, enforcement and recovery in `loop`, and cost accounting in `usage`. Subagent definitions live in `internal/agent/subagents`.
-- Use `internal/runtime` for provider protocols, tools and permission rules. The live shell executor lives in `runtime/tools/builtin`. The `internal/pkg/bash` helper is separate.
+- Use `internal/runtime` for provider protocols, tools and permission rules. The live shell executor lives in `runtime/tools/builtin/bash`.
 - Put shared implementations in `internal/pkg`. Keep tests beside the implementation.
 - Use `internal/testharness` for reusable fixtures and `e2e/behaviors` for cross-package contracts. Use [evals](../evals/README.md) to measure real models. Record the machine, prompt and outcome separately from harness failures.
 - Keep automation in `scripts` and decision guides in `docs`. When a package moves, check the Makefile, test shards, mutation targets and fixture paths.

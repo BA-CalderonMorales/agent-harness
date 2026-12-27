@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
@@ -67,4 +69,25 @@ func TestJourneyProviderChoiceSurvivesRestart(t *testing.T) {
 	restarted.AssertFitsWidth(80)
 	// The dashboard's identity line reads "<workspace> · provider/model".
 	restarted.AssertContains(provider + "/" + model)
+}
+
+func TestJourneyCancelProviderPreview(t *testing.T) {
+	journeyHome(t)
+	first := bootJourneyApp(t)
+	ta := wireJourneyTUI(t, first)
+	screen := newJourneyScreen(t, ta, 65, 20)
+	provider, endpoint, model, session := first.config.Provider, first.config.EndpointURL, first.config.Model, first.session.ID
+	ta.SetLoginModelsProvider(func(string, string) ([]tui.ModelItem, error) { return nil, errors.New("Lemonade offline") })
+	first.pickProvider("lemonade", ta)
+	screen.Press("enter")
+	screen.AssertContains("Lemonade offline")
+	screen.Press("esc")
+	screen.AssertNotContains("Lemonade offline", "Choose model")
+	if first.config.Provider != provider || first.config.EndpointURL != endpoint || first.config.Model != model || first.session.ID != session {
+		t.Fatal("preview changed the active connection")
+	}
+	second := bootJourneyApp(t)
+	if second.config.Provider != provider || second.config.EndpointURL != endpoint || second.config.Model != model {
+		t.Fatal("preview persisted after restart")
+	}
 }

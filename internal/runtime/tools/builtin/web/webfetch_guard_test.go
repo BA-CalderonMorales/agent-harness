@@ -212,8 +212,8 @@ func TestWebFetchStatusIsPreserved(t *testing.T) {
 	t.Setenv(allowPrivateFetchEnv, "1")
 
 	status, content, err := fetchWebContent(context.Background(), server.URL)
-	if err != nil {
-		t.Fatalf("fetchWebContent() error = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("fetchWebContent() error = %v, want HTTP 404 failure", err)
 	}
 	if !strings.Contains(status, "404") {
 		t.Fatalf("status = %q, want the 404 status line", status)
@@ -223,8 +223,87 @@ func TestWebFetchStatusIsPreserved(t *testing.T) {
 	}
 }
 
+func TestWebFetchNon2xxReturnsBoundedBodyAsToolError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.Error(w, "Page moved. Try /docs.", http.StatusNotFound)
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+
+	result, err := WebFetchTool.Call(map[string]any{"url": server.URL}, tools.Context{}, nil, nil)
+	if err != nil {
+		t.Fatalf("HTTP 404 must be a tool-reported failure, got transport error: %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("HTTP 404 result.IsError = false, want true")
+	}
+	data, _ := result.Data.(string)
+	for _, want := range []string{"404", "Page moved", "Try /docs."} {
+		if !strings.Contains(data, want) {
+			t.Fatalf("tool result missing %q: %q", want, data)
+		}
+	}
+}
+
+func TestWebFetchExtractsReadableHTML(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><nav>menu</nav><article><h1>Useful &amp; clear</h1><p>Readable page text.</p><script>secret()</script></article></html>"))
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+	_, got, err := fetchWebContent(context.Background(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Useful & clear") || !strings.Contains(got, "Readable page text.") || strings.Contains(got, "menu") || strings.Contains(got, "secret()") {
+		t.Fatalf("unexpected extracted text: %q", got)
+	}
+}
+
 // toolsContextForTest returns the zero context; ValidateInput must not
 // depend on any runtime state.
 func toolsContextForTest() tools.Context {
 	return tools.Context{}
+}
+
+func TestExtractReadableHTMLKeepsArticleHeaderAndFooter(t *testing.T) {
+	raw := []byte(`<html><body><header>Site nav</header><article><header>Article title</header><p>Body.</p><footer>Author note</footer></article><footer>Site footer</footer></body></html>`)
+	got := extractReadableHTML(raw)
+	for _, want := range []string{"Article title", "Body.", "Author note"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("article content %q was dropped: %q", want, got)
+		}
+	}
+	for _, unwanted := range []string{"Site nav", "Site footer"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("page chrome %q survived: %q", unwanted, got)
+		}
+	}
+}
+
+func TestExtractReadableHTMLPreservesPreformattedWhitespace(t *testing.T) {
+	raw := []byte("<article><p>Run this:</p><pre>def f():\n    return 42\nprint(f())</pre><p>Done.</p></article>")
+	got := extractReadableHTML(raw)
+	want := "def f():\n    return 42\nprint(f())"
+	if !strings.Contains(got, want) {
+		t.Fatalf("preformatted whitespace was collapsed: %q", got)
+	}
+	for _, fragment := range []string{"Run this:", "Done."} {
+		if !strings.Contains(got, fragment) {
+			t.Fatalf("surrounding prose %q missing: %q", fragment, got)
+		}
+	}
+}
+
+func TestWebFetchEmptyAppShellIsNotSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte("<html><script>loadApp()</script><nav>Navigation</nav></html>"))
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+	if _, _, err := fetchWebContent(t.Context(), server.URL); err == nil || !strings.Contains(err.Error(), "no readable text") {
+		t.Fatal(err)
+	}
 }

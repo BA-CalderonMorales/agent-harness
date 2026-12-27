@@ -170,6 +170,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - name: Run commit-message gate unit tests
         run: sh scripts/verify/test-check-commit-msg.sh
 
@@ -198,6 +203,11 @@ jobs:
 
       - name: Run shard coverage drift guard
         run: sh scripts/verify/test-shards.sh coverage
+
+      - name: Check test entry points stayed in test files
+        run: |
+          go test ./scripts/verify
+          go run ./scripts/verify/check-misplaced-tests.go .
 
   # SBOM Generation
   sbom:

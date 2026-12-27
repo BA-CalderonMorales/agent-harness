@@ -1,9 +1,3 @@
-// ProviderPickerModel is the standalone provider-switch modal: pick a
-// provider, and the app opens the model picker with that provider's full
-// model list. It is deliberately separate from the login dialog, so a
-// stored key is retained across provider switches and the user never has
-// to re-authenticate just to try another provider.
-
 package tui
 
 import (
@@ -86,4 +80,17 @@ func (m ProviderPickerModel) View() string {
 		preferredWidth: modalMaxWidth,
 		cursor:         m.providerIdx,
 	})
+}
+
+// PreviewProvider opens the selected provider's key or model step. Esc
+// discards the candidate without touching the current connection.
+func (a *App) PreviewProvider(provider string, stored StoredCredentials) {
+	for i, id := range loginProviders {
+		if id == provider {
+			a.loginDialog.Open(a.width, a.height, stored)
+			a.loginDialog.providerIdx = i
+			a.loginDialog.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			return
+		}
+	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
@@ -261,7 +262,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if a.chatModel.lastComposerTop > 0 && isMobilePane(a.width) && (inTmux() || isTermux) && a.mouseCapture {
 			a.mouseCapture = false
 			a.mouseCaptureTouched = true
-			a.ShowStatus("touch mode: tap raises the keyboard · m for gestures", "info")
+			a.ShowStatus(touchModeNotice, "info")
 			a.mode = ModeInsert
 			a.focusActive()
 			cmds = append(cmds, func() tea.Msg { return tea.DisableMouse() }, a.statusFlashCmd())
@@ -352,7 +353,17 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		a.providerReadiness = msg.Readiness
 		a.providerReadinessMsg = msg.Message
 		// Offer a path back to setup on warnings and failed connections.
-		a.homeModel.SetSetupRequired(msg.Readiness >= 2)
+		if config.IsLocalProvider(a.provider) {
+			// A failed probe invalidates both the reply proof and the
+			// context-limit verdict; a catalog success (Readiness 1)
+			// preserves both because it does not prove inference.
+			if msg.Readiness >= 2 && (a.localReply == "answered" || a.localReply == "context") {
+				a.localReply = ""
+			}
+			a.syncLocalSetup()
+		} else {
+			a.homeModel.SetSetupRequired(msg.Readiness >= 2)
+		}
 		// Keep local catalog success in the footer and logs. The first
 		// completed reply establishes whether inference works.
 		notice := readinessNotice(a.provider, msg.Readiness, msg.Message)

@@ -47,32 +47,5 @@ func (d *tuiHomeDelegate) OnExportSession() {
 }
 
 func (d *tuiHomeDelegate) OnLoadSession(id string) {
-	if d.app.session != nil && d.app.session.ID != id {
-		if _, err := d.app.sessionManager.SaveCurrent(); err != nil {
-			d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Failed to save session: %v", err), Type: "error"})
-			return
-		}
-	}
-	session, err := d.app.sessionManager.LoadSession(id)
-	if err != nil {
-		d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Failed to load session: %v", err), Type: "error"})
-		return
-	}
-	d.app.session = session
-	rebuildRecord(session)
-	d.app.costTracker.SetModel(session.Model)
-	d.tuiApp.Send(tui.SessionActivatedMsg{
-		SessionID:      session.ID,
-		Transcript:     session.Messages,
-		Model:          session.Model,
-		Persona:        session.Persona,
-		Sessions:       d.app.getSessionInfos(),
-		Notice:         sprintf("Loaded session %s", shortID(id)),
-		NoticeType:     "success",
-		SwitchToChat:   true,
-		PermissionMode: d.app.config.PermissionMode.String(),
-		EstTokens:      session.EstimateTokens(),
-	})
+	d.app.loadSession(id, d.tuiApp)
 }
-
-// tuiSessionsDelegate connects TUI sessions to the app.

@@ -19,3 +19,26 @@ actual=$(PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" lis
 expected=$(printf '%s\n' example/internal/interface example/internal/core example/internal/agentextra)
 [ "$actual" = "$expected" ] || { printf 'Incorrect rest shard:\n%s\n' "$actual"; exit 1; }
 PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" coverage
+
+# A failed or empty inventory must not become a green zero-package result.
+cat > "$fixture/go" <<'MOCK'
+#!/bin/sh
+exit 1
+MOCK
+chmod +x "$fixture/go"
+if PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" coverage >/dev/null 2>&1; then
+    echo "Coverage accepted a failed go list inventory" >&2
+    exit 1
+fi
+
+cat > "$fixture/go" <<'MOCK'
+#!/bin/sh
+exit 0
+MOCK
+chmod +x "$fixture/go"
+if PATH="$fixture:$PATH" sh "$repo_root/scripts/verify/test-shards.sh" coverage >/dev/null 2>&1; then
+    echo "Coverage accepted an empty go list inventory" >&2
+    exit 1
+fi
+
+echo "[OK] failed and empty package inventories rejected"

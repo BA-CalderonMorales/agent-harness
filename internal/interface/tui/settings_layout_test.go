@@ -38,6 +38,25 @@ func TestSettingsRowsAlignValues(t *testing.T) {
 	}
 }
 
+// TestSettingsSelectedRowKeepsValueColumn: the selected row's highlight
+// style used to be applied separately to the label and the value, which
+// shifted the selected value two columns right of every unselected row.
+func TestSettingsSelectedRowKeepsValueColumn(t *testing.T) {
+	m := NewSettingsModel()
+	s := Setting{Key: "model", Label: "Model", Value: "gpt-4o", Type: "string", Category: "Model"}
+	unselected := stripANSI(m.renderSetting(s, false))
+	selected := stripANSI(m.renderSetting(s, true))
+	if got, want := strings.Index(selected, s.Value), strings.Index(unselected, s.Value); got != want {
+		t.Fatalf("selected value column = %d, unselected = %d\nselected:   %q\nunselected: %q", got, want, selected, unselected)
+	}
+	boolSetting := Setting{Key: "execute", Label: "Allow Execute", Type: "bool", BoolValue: true}
+	bUnselected := stripANSI(m.renderSetting(boolSetting, false))
+	bSelected := stripANSI(m.renderSetting(boolSetting, true))
+	if got, want := strings.Index(bSelected, "[x]"), strings.Index(bUnselected, "[x]"); got != want {
+		t.Fatalf("selected checkbox column = %d, unselected = %d", got, want)
+	}
+}
+
 // TestSettingsCategorySeparatorQuiet: category headers render dim, not
 // as loud banners.
 func TestSettingsCategorySeparatorQuiet(t *testing.T) {

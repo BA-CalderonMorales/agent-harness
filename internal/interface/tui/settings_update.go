@@ -83,6 +83,9 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter", " ":
 			if m.cursor < len(m.settings) {
 				s := &m.settings[m.cursor]
+				if s.Type == "connection" {
+					return m, func() tea.Msg { return UserCommandMsg{Command: "/login"} }
+				}
 				if s.Type == "bool" {
 					s.BoolValue = !s.BoolValue
 					if m.delegate != nil {

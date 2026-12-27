@@ -158,3 +158,37 @@ func TestTheFirstRemovedUserMessageIsCarriedWhenItIsNotTheGoal(t *testing.T) {
 		t.Fatalf("a non-goal first message was dropped as the goal:\n%s", text)
 	}
 }
+
+func TestChangedInstructionSurvivesRepeatedCompaction(t *testing.T) {
+	const target = 1000
+	msgs := []types.Message{
+		userText("Plan…"), assistantText("OK"), userText("Plan B instead"),
+		assistantToolCall("check", "bash", map[string]any{"command": "go test ./..."}),
+		toolResult("check", "missing fixture", true),
+	}
+	state := &loopState{messages: msgs, record: record.Fold(msgs), toolUseContext: edgeToolContext(nil)}
+	l := NewLoop(&failOnSummaryClient{t: t})
+	turns := []string{"Plan B instead", "continue", "Plan C instead", "check again", "finish", "report"}
+	for i, next := range turns[1:] {
+		state.add(assistantText(strings.Repeat("progress ", 2000)), userText(next))
+		if _, handled, err := l.compactFromRecord(state, len(state.messages)-1, estimateTokens(state.messages), target); err != nil || !handled {
+			t.Fatalf("round %d: handled=%v err=%v", i+1, handled, err)
+		}
+		text := firstText(state.messages)
+		// The newest message stays verbatim. Older ones occupy the four
+		// carried slots, evicting Plan B only when the fifth slot is needed.
+		carried := turns[max(0, i+1-looprec.MaxCarriedRequests) : i+1]
+		want := "\n- " + strings.Join(carried, "\n- ")
+		if got := firstText(state.messages[1:]); got != next {
+			t.Fatalf("round %d: latest message %q, want %q", i+1, got, next)
+		}
+		_, requests, ok := strings.Cut(text, looprec.CarriedRequestsTitle)
+		t.Logf("round %d · latest %q · carried %s", i+1, next, strings.ReplaceAll(strings.TrimPrefix(requests, "\n- "), "\n- ", " → "))
+		if !ok || requests != want || !strings.Contains(text, "FAILED go test ./... -> missing fixture") {
+			t.Fatalf("round %d: want requests %q and failed check, got %q", i+1, want, text)
+		}
+		if summaryTokens(state.messages[0]) > target/2 || estimateTokens(state.messages) > target {
+			t.Fatalf("round %d exceeded the summary or history budget", i+1)
+		}
+	}
+}

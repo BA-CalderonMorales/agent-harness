@@ -76,13 +76,18 @@ func Apply(r Record, msg types.Message) Record {
 	return next
 }
 
+// GoalText returns the exact form stored for a transcript's first user request.
+func GoalText(text string) string {
+	return clip(text, MaxGoal)
+}
+
 func (r *Record) applyUserText(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
 	if r.Goal == "" {
-		r.Goal = clip(text, MaxGoal)
+		r.Goal = GoalText(text)
 	}
 	for _, c := range constraintsIn(text) {
 		r.Constraints = moveToEnd(r.Constraints, c, MaxConstraints)

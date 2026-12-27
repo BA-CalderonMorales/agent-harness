@@ -65,3 +65,21 @@ func TestGreetingProfileReachesLiveLoop(t *testing.T) {
 		t.Fatal("greeting reply was not persisted")
 	}
 }
+
+func TestSearchGuidanceUsesEnabledTools(t *testing.T) {
+	app := newHandlerTestApp(t, &config.LayeredConfig{MaxTokens: 4096}, "test")
+	app.initTools()
+	for _, endpoint := range []string{"", "https://example.org/search"} {
+		t.Setenv("AGENT_HARNESS_SEARCH_ENDPOINT", endpoint)
+		system, enabled, _ := app.turnProfile("Search the web")
+		advertised := false
+		for _, tool := range enabled {
+			if tool.Name == "web_search" {
+				advertised = true
+			}
+		}
+		if advertised != (endpoint != "") || strings.Contains(system, "Built-in web search is disabled") == advertised {
+			t.Fatal("search guidance disagreed with tools", endpoint)
+		}
+	}
+}

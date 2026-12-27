@@ -82,12 +82,12 @@ func TestChatWorkingBandIsOneRow(t *testing.T) {
 // band, rather than overflowing and losing everything below the fold.
 func TestChatWorkingBandYieldsBeforeTheComposer(t *testing.T) {
 	tall := SanitizeANSI(sizedChat(100, 30, true).View())
-	if !strings.Contains(tall, "Agent conversation") {
+	if !strings.Contains(tall, "Ask a question or describe a task") {
 		t.Fatalf("tall pane dropped the header:\n%s", tall)
 	}
 
 	short := SanitizeANSI(sizedChat(100, 8, true).View())
-	if strings.Contains(short, "Agent conversation") {
+	if strings.Contains(short, "Ask a question or describe a task") {
 		t.Fatalf("short pane kept the decorative header instead of the composer:\n%s", short)
 	}
 	if !strings.Contains(short, "navigate") {

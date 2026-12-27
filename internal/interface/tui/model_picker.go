@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ---------------------------------------------------------------------------
@@ -36,6 +38,11 @@ type ModelPickerModel struct {
 	selected    *ModelItem
 	showing     bool
 	title       string
+
+	// bodyBudget, when > 0, caps the viewport height to the body rows the
+	// host dialog actually has (the login wizard adds probe notices and a
+	// longer footer, so the standalone picker's frame overstates the room).
+	bodyBudget int
 }
 
 // SetTitle sets the header line (e.g. "Models - openrouter" after a
@@ -263,7 +270,11 @@ func (m *ModelPickerModel) fitViewport() {
 	if m.searchQuery != "" {
 		want += 2 // the filter line and its blank
 	}
-	if budget := modalBodyRows(m.width, m.height, spec); want > budget {
+	budget := m.bodyBudget
+	if budget <= 0 {
+		budget = modalBodyRows(m.width, m.height, spec)
+	}
+	if want > budget {
 		want = budget
 	}
 	if want < 1 {
@@ -287,14 +298,35 @@ func (m ModelPickerModel) buildContent() string {
 		return b.String()
 	}
 
+	showTags := m.mixedProviders()
 	for i, model := range m.filtered {
-		b.WriteString(m.renderModelLine(model, i == m.cursor) + "\n")
+		b.WriteString(m.renderModelLine(model, i == m.cursor, showTags) + "\n")
 	}
 
 	return b.String()
 }
 
-func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) string {
+// mixedProviders reports whether the visible models come from more than
+// one provider. A single-provider list (the login wizard's model step,
+// or a picker scoped to one provider) drops the per-row provider tag:
+// repeating the same tag on every row is noise, not signal.
+func (m ModelPickerModel) mixedProviders() bool {
+	first := ""
+	for _, model := range m.filtered {
+		p := model.Provider
+		if p == "" || p == "lemonade" {
+			continue
+		}
+		if first == "" {
+			first = p
+		} else if p != first {
+			return true
+		}
+	}
+	return false
+}
+
+func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected, showProvider bool) string {
 	// Both markers are the same width, so selecting a row never shifts its
 	// columns; the old selected marker was one cell wider and every
 	// selected row sat a column right of its neighbours.
@@ -309,37 +341,35 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) stri
 	// A model with no provider recorded shows no tag at all: the old
 	// default rendered an empty "[] " that read like a broken checkbox.
 	providerLabel := ""
-	switch model.Provider {
-	case "":
-	case "openai":
-		providerLabel = "[OpenAI] "
-	case "openrouter":
-		providerLabel = "[OR] "
-	case "anthropic":
-		providerLabel = "[Anthropic] "
-	case "fireworks":
-		providerLabel = "[FW] "
-	case "nvidia":
-		providerLabel = "[NVIDIA] "
-	case "omniroute":
-		providerLabel = "[Omni] "
-	default:
-		providerLabel = "[" + model.Provider + "] "
+	if showProvider {
+		switch model.Provider {
+		case "", "lemonade":
+		case "openai":
+			providerLabel = "[OpenAI] "
+		case "openrouter":
+			providerLabel = "[OR] "
+		case "anthropic":
+			providerLabel = "[Anthropic] "
+		case "fireworks":
+			providerLabel = "[FW] "
+		case "nvidia":
+			providerLabel = "[NVIDIA] "
+		case "omniroute":
+			providerLabel = "[Omni] "
+		default:
+			providerLabel = "[" + model.Provider + "] "
+		}
 	}
-
-	name := model.Name
+	name := SanitizeTerminalText(model.Name)
 	if name == "" {
-		name = model.ID
+		name = SanitizeTerminalText(model.ID)
 	}
 
-	maxLen := m.viewport.Width - 20
+	maxLen := m.viewport.Width - lipgloss.Width(providerLabel) - 14
 	if maxLen < 20 {
 		maxLen = 20
 	}
-	displayName := name
-	if len(displayName) > maxLen {
-		displayName = displayName[:maxLen-3] + "..."
-	}
+	displayName := ansi.Truncate(name, maxLen, "…")
 
 	defaultTag := ""
 	if model.IsDefault {
@@ -347,6 +377,13 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) stri
 	}
 
 	line := indicator + providerLabel + displayName + defaultTag
+	if hint := config.ModelHint(model.Provider, model.ID); hint != "" {
+		task, _, _ := strings.Cut(hint, " · ")
+		left := max(lipgloss.Width(line)+2, 35)
+		if left+lipgloss.Width(task) <= m.viewport.Width-2 {
+			line += strings.Repeat(" ", left-lipgloss.Width(line)) + task
+		}
+	}
 
 	if isSelected {
 		return style.Render(line)

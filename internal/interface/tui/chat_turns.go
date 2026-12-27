@@ -361,7 +361,10 @@ func (m ChatModel) renderTurnBlock(msgs []ChatMessage, i, j int, collapsed bool)
 	rendersOnce := make(map[string]bool)
 	toolRow := func(id string) (string, bool) {
 		if rendersOnce[id] {
-			return "", true // consumed by an earlier group render
+			// Consumed by an earlier group render. Report false: the
+			// caller writes a newline for every ok row, so returning
+			// true left one blank bubble row per grouped call.
+			return "", false
 		}
 		for k := i; k < j; k++ {
 			if msgs[k].ID != id {

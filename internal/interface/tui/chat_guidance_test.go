@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/lipgloss"
 )
 
 func newEmptyChatTestModel() ChatModel {
@@ -47,6 +49,60 @@ func TestChatEmptyStatePanel(t *testing.T) {
 	if lines > 8 {
 		t.Fatalf("empty-state panel grew to %d lines (cap 8)", lines)
 	}
+}
+
+// TestChatEmptyStateTitleFitsTinyPane: HelpTitleStyle pads the title by
+// one cell per side, so the wrapped title must reserve that padding and
+// stay inside a 12- or 13-column pane.
+func TestChatEmptyStateTitleFitsTinyPane(t *testing.T) {
+	for _, width := range []int{12, 13, 24} {
+		out := SanitizeANSI(chatEmptyState("", width, 24, false))
+		for _, line := range strings.Split(out, "\n") {
+			if got := lipgloss.Width(line); got > width {
+				t.Fatalf("width %d: row is %d cells: %q", width, got, line)
+			}
+		}
+	}
+}
+
+// TestChatEmptyStateNavigateModeTeachesTypeKey: a fresh chat arrives in
+// navigate mode with the composer blurred, so the empty state must name
+// the key that starts typing along with commands and shortcuts.
+func TestChatEmptyStateNavigateModeTeachesTypeKey(t *testing.T) {
+	m := newEmptyChatTestModel()
+	m.Blur()
+	got := strings.Join(emptyStateLines(t, m), "\n")
+	for _, want := range []string{`"i" to type`, `"/" commands`, `"?" shortcuts`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("navigate-mode empty state missing %q:\n%s", want, got)
+		}
+	}
+}
+
+// TestChatEmptyStateCentersTitleOnNarrowPane: centering the block as a
+// whole left the title near flush left on a 40-column pane because the
+// wrapped persona hint filled the pane. Each line is centered on its own now.
+func TestChatEmptyStateCentersTitleOnNarrowPane(t *testing.T) {
+	m := newEmptyChatTestModel()
+	m.width = 40
+	m.viewport.Width = 40
+	m.Blur()
+	for _, line := range strings.Split(SanitizeANSI(m.View()), "\n") {
+		idx := strings.Index(line, "Start a conversation")
+		if idx < 0 {
+			continue
+		}
+		before := line[:idx]
+		if strings.Trim(before, "│ ") != "" {
+			continue
+		}
+		lead := strings.Count(before, " ") - 1 // minus the frame's left border cell
+		if lead < 4 {
+			t.Fatalf("title not centered on a 40-column pane (leading spaces %d): %q", lead, line)
+		}
+		return
+	}
+	t.Fatal("empty-state title missing on a 40-column pane")
 }
 
 // TestChatEmptyStateFollowsPersona pins the persona seed: the panel's

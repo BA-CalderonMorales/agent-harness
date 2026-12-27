@@ -69,35 +69,64 @@ func (h Help) Update(msg tea.KeyMsg) Help {
 }
 
 // helpSections is the single source of the key map: sections and their
-// bindings. Duplicates (Shift+Tab listed as navigation and as a mode
-// cycle) were merged — one binding, one home.
+// bindings. The first entry of a section also carries the section name;
+// renderContent writes the header and then renders that entry's own row.
 var helpSections = []helpEntry{
 	{section: "Navigation", key: "Tab", desc: "Switch to next tab"},
-	{key: "Shift+Tab", desc: "Switch to previous tab"},
+	{key: "Shift+Tab", desc: "Switch to previous tab (cycles agent mode inside the composer)"},
 	{key: "1-5", desc: "Jump to tab (Home, Chat, Sessions, Logs, Settings)"},
 	{key: "h", desc: "Go to Home"},
 	{key: "c", desc: "Go to Chat"},
-	{key: "j/k, ↑/↓", desc: "Scroll view"},
+	{key: "j/k, ↑/↓", desc: "Scroll view or move the selection"},
 	{key: "g/G", desc: "Top / bottom"},
 	{key: "Ctrl+u/d", desc: "Half page up / down"},
-	{section: "Modes", key: "Shift+Tab", desc: "Cycle agent mode: manual → auto → plan → chat (in composer)"},
-	{key: "Enter", desc: "Expand the latest tool call or reasoning record"},
-	{key: "click", desc: "Expand a specific tool call's full record"},
-	{key: "y", desc: "Copy the expanded record — or the latest reply — to the clipboard"},
-	{key: "i", desc: "Enter insert mode (type)"},
-	{key: "Esc", desc: "Normal mode (cancels a running turn)"},
-	{key: "Ctrl+n", desc: "Normal mode, keep the agent running — scroll while it works"},
+
+	{section: "Typing", key: "i", desc: "Type in the composer (insert mode)"},
+	{key: "Enter", desc: "Send the message"},
+	{key: "Esc", desc: "Back to navigate mode (stops a running turn)"},
+	{key: "Ctrl+n", desc: "Leave insert mode and keep the agent running"},
+	{key: "Shift+Tab", desc: "Cycle agent mode: manual → auto → plan → chat"},
+	{key: "/", desc: "Start a slash command (from navigate mode)"},
 	{key: "m", desc: "Toggle mouse capture (native select-and-copy)"},
-	{key: "Ctrl+p / :", desc: "Open command palette (normal mode for :)"},
-	{section: "Chat", key: "Enter", desc: "Send message"},
+	{key: "?", desc: "Toggle this help (from navigate mode)"},
+
+	{section: "Chat", key: "Enter", desc: "Expand the latest tool call or reasoning record"},
+	{key: "y", desc: "Copy the expanded record — or the latest reply — to the clipboard"},
+	{key: "Y", desc: "Copy the whole conversation"},
+	{key: "s", desc: "Suggest next steps from the conversation"},
 	{key: "t", desc: "Toggle tool-run collapse"},
 	{key: "Ctrl+r", desc: "Cycle reasoning effort"},
-	{key: "/help", desc: "Show commands"},
-	{section: "Session", key: "/clear", desc: "Clear chat history"},
+
+	{section: "Home", key: "n", desc: "New chat"},
+	{key: "e", desc: "Export session"},
+	{key: "p", desc: "Choose provider and model"},
+	{key: "d", desc: "Delete the selected session (then y confirms, n cancels)"},
+
+	{section: "Sessions", key: "Enter", desc: "Open the selected session"},
+	{key: "n", desc: "New chat"},
+	{key: "d", desc: "Delete the selected session (asks first)"},
+	{key: "e", desc: "Export the selected session"},
+	{key: "c", desc: "Copy the selected session"},
+	{key: "r", desc: "Refresh the list"},
+
+	{section: "Logs", key: "Enter", desc: "Open the full entry detail"},
+	{key: "f", desc: "Cycle the level filter (all → warning+ → error+)"},
+	{key: "d", desc: "Cycle the day filter"},
+	{key: "x", desc: "Delete the selected entry"},
+	{key: "X", desc: "Clear the diagnostics stream"},
+
+	{section: "Settings", key: "Enter/Space", desc: "Edit, toggle, or choose the setting"},
+	{key: "←/→", desc: "Cycle a choice value"},
+	{key: "r", desc: "Reload settings"},
+
+	{section: "Commands", key: "/help", desc: "Show available commands"},
+	{key: "/status", desc: "Show session status"},
+	{key: "/clear", desc: "Clear chat history"},
 	{key: "/export", desc: "Export session"},
-	{key: "/persona", desc: "Switch behavior mode"},
+	{key: "/compact", desc: "Compact the session to reduce token usage"},
 	{key: "/quit", desc: "Exit application"},
-	{section: "General", key: "?", desc: "Toggle this help"},
+
+	{section: "General", key: "Ctrl+p / :", desc: "Open the command palette (normal mode for :)"},
 	{key: "Ctrl+c", desc: "Quit application"},
 }
 
@@ -121,11 +150,7 @@ func (h Help) View() string {
 		return ""
 	}
 
-	hintText := `"Esc" to close · "j"/"k" to scroll`
-	if !h.viewport.AtBottom() && h.viewport.TotalLineCount() > h.viewport.Height {
-		hintText = `"Esc" to close · "j"/"k" scroll (more ↓)`
-	}
-	hint := HelpDimStyle.Render(hintText)
+	hint := h.footerHint()
 	hintPad := h.panelWidth() - 4 - lipgloss.Width(hint)
 	if hintPad < 0 {
 		hintPad = 0
@@ -146,7 +171,43 @@ func (h Help) View() string {
 }
 
 func (h Help) title() string {
-	return HelpTitleStyle.Render("  Agent Harness — Keyboard Shortcuts") + "\n"
+	title := "Agent Harness — Keyboard Shortcuts"
+	// Narrow panels drop the product prefix instead of wrapping the
+	// title onto a second, ragged line that pushes the key map down.
+	if lipgloss.Width(title)+2 > h.panelWidth()-4 {
+		title = "Keyboard Shortcuts"
+	}
+	return HelpTitleStyle.Render(title) + "\n"
+}
+
+// footerHint picks the richest scroll/close hint that fits the panel's
+// inner width, so the footer stays on one row on narrow panes.
+func (h Help) footerHint() string {
+	more := !h.viewport.AtBottom() && h.viewport.TotalLineCount() > h.viewport.Height
+	inner := h.panelWidth() - 4
+	candidates := []string{
+		`"Esc" to close · "j"/"k" to scroll`,
+		`"Esc" to close · "j"/"k" scroll`,
+		`"Esc" close · "j"/"k" scroll`,
+		`"Esc" close`,
+	}
+	if more {
+		candidates = []string{
+			`"Esc" to close · "j"/"k" scroll (more ↓)`,
+			`"Esc" close · "j"/"k" scroll (more ↓)`,
+			`"Esc" close · "j"/"k" (more ↓)`,
+			`"Esc" close (more ↓)`,
+		}
+	}
+	for _, c := range candidates {
+		if lipgloss.Width(c) <= inner {
+			return HelpDimStyle.Render(c)
+		}
+	}
+	if more {
+		return HelpDimStyle.Render(`"Esc" (more ↓)`)
+	}
+	return HelpDimStyle.Render(`"Esc"`)
 }
 
 // refresh rebuilds the scroller content for the current width.
@@ -182,6 +243,11 @@ func (h *Help) renderContent() string {
 			b.WriteString(CategoryStyle.Render("  " + e.section))
 			b.WriteString("\n")
 			currentSection = e.section
+		}
+		// The section's first entry carries both the section name and a
+		// binding: write its header, then fall through and render the row
+		// (the old continue dropped Tab, Enter, /clear, ?, i, etc.).
+		if e.key == "" {
 			continue
 		}
 		if h.panelWidth() < 60 {

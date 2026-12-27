@@ -5,6 +5,7 @@ package tui
 import (
 	"fmt"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"time"
 )
@@ -82,6 +83,12 @@ type HeaderConfig struct {
 	Subtitle string
 	Badge    string
 	Count    int
+	// Width is the row budget for the header line. Zero means unlimited
+	// (tests and callers that render outside a sized pane). When the
+	// full title and subtitle cannot fit, the subtitle yields first so
+	// the title stays whole; only a title wider than the pane is cut,
+	// with an ellipsis, instead of being clipped mid-word by the frame.
+	Width int
 }
 
 // ---------------------------------------------------------------------------
@@ -148,25 +155,42 @@ func RenderStatusBadge(s ItemStatus) string {
 // RenderHeader returns a standardized view header with centered layout.
 // Inspired by golazo's exceptional visual design (github.com/0xjuanma/golazo)
 func RenderHeader(cfg HeaderConfig) string {
-	var parts []string
-
-	// Title with primary color
 	title := TitleStyle.Render(cfg.Title)
-	parts = append(parts, title)
-
+	subtitle := ""
 	if cfg.Subtitle != "" {
-		parts = append(parts, SubtitleStyle.Render(cfg.Subtitle))
+		subtitle = SubtitleStyle.Render(cfg.Subtitle)
 	}
-
+	badge := ""
 	if cfg.Badge != "" {
-		parts = append(parts, InfoStyle.Render("["+cfg.Badge+"]"))
+		badge = InfoStyle.Render("[" + cfg.Badge + "]")
 	}
-
+	count := ""
 	if cfg.Count > 0 {
-		parts = append(parts, HelpDimStyle.Render(fmt.Sprintf("(%d)", cfg.Count)))
+		count = HelpDimStyle.Render(fmt.Sprintf("(%d)", cfg.Count))
 	}
 
-	return strings.Join(parts, " ") + "\n\n"
+	build := func(withSubtitle bool) string {
+		parts := []string{title}
+		if withSubtitle && subtitle != "" {
+			parts = append(parts, subtitle)
+		}
+		if badge != "" {
+			parts = append(parts, badge)
+		}
+		if count != "" {
+			parts = append(parts, count)
+		}
+		return strings.Join(parts, " ")
+	}
+
+	line := build(true)
+	if cfg.Width > 0 && ansi.StringWidth(line) > cfg.Width {
+		line = build(false)
+		if ansi.StringWidth(line) > cfg.Width {
+			line = ansi.Truncate(line, cfg.Width, "…")
+		}
+	}
+	return line + "\n\n"
 }
 
 // ---------------------------------------------------------------------------

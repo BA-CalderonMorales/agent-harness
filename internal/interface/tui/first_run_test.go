@@ -48,3 +48,19 @@ func TestActionHintsFollowFocusedRow(t *testing.T) {
 		t.Fatal("missing choice shortcut")
 	}
 }
+
+func TestSettingsConnectionRequiresConfirmation(t *testing.T) {
+	m := NewSettingsModel()
+	m.SetSettings([]Setting{{Key: "provider", Label: "Provider", Value: "lemonade", Type: "connection"}})
+	m.Focus()
+	for _, key := range []tea.KeyType{tea.KeyLeft, tea.KeyRight, tea.KeyEnter} {
+		updated, cmd := m.Update(tea.KeyMsg{Type: key})
+		m = updated.(SettingsModel)
+		if m.editing || m.settings[0].Value != "lemonade" {
+			t.Fatal("changed active connection while browsing")
+		}
+		if key == tea.KeyEnter && (cmd == nil || cmd() != (UserCommandMsg{Command: "/login"})) {
+			t.Fatal("Enter did not open connection wizard")
+		}
+	}
+}

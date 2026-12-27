@@ -153,11 +153,13 @@ func applyHelpStyles() {
 	HelpSectionSep = lipgloss.NewStyle().
 		Foreground(ColorBorder)
 
+	// CategoryStyle names a group of rows. Callers own the blank line
+	// between groups: baking MarginTop into the style made every header
+	// paint its own leading blank row on top of the caller's spacer
+	// (two blank rows per group in the palette and in help).
 	CategoryStyle = lipgloss.NewStyle().
 		Foreground(ColorPrimary).
-		Bold(true).
-		MarginTop(1).
-		MarginBottom(0)
+		Bold(true)
 }
 
 // ---------------------------------------------------------------------------

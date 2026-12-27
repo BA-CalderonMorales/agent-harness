@@ -123,10 +123,11 @@ func TestToolRunMixedBurstCollapsesRuns(t *testing.T) {
 	})
 	lines := renderedLines(content)
 	// bash(2) + read(3) + grep(1): Agent + 2 group headers + 5 compact
-	// sub-rows + the single grep row, plus the blank bubble rows that
-	// separate one group from the next — 12 counted lines.
-	if len(lines) != 12 {
-		t.Fatalf("mixed burst rendered %d lines, want Agent + 2 headers + 5 sub-rows + grep row + 3 group gaps:\n%s", len(lines), content)
+	// sub-rows + the single grep row — 9 counted lines. Consumed parts
+	// of a grouped run must not leave a blank bubble row each; those
+	// phantom rows used to pad every multi-call group.
+	if len(lines) != 9 {
+		t.Fatalf("mixed burst rendered %d lines, want Agent + 2 headers + 5 sub-rows + grep row:\n%s", len(lines), content)
 	}
 	joined := strings.Join(lines, "\n")
 	// Group headers carry display names for multi-call runs; the
@@ -418,5 +419,32 @@ func TestSystemNoteDoesNotSplitBurst(t *testing.T) {
 	}
 	if headers != 1 {
 		t.Fatalf("bash+note+bash rendered %d Shell headers, want 1:\n%s", headers, content)
+	}
+}
+
+func TestFetchedPagesCollapseOnlyAfterSuccess(t *testing.T) {
+	m := NewChatModel()
+	calls := []ChatMessage{
+		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/a"},
+		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/b"},
+	}
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") || !strings.Contains(got, "Esc then t") {
+		t.Fatal(got)
+	}
+	m.streaming = true
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") || strings.Contains(got, "Esc") {
+		t.Fatalf("active turn advertised the cancelling key: %q", got)
+	}
+	m.streaming = false
+	m.toolsCollapsed = false
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "example.org/b") {
+		t.Fatal(got)
+	}
+	m.toolsCollapsed = true
+	for _, status := range []ToolStatus{ToolStatusError, ToolStatusRunning} {
+		calls[1].ToolStatus = status
+		if got := m.renderToolRunAt(calls, 75); strings.Contains(got, "2 pages fetched") {
+			t.Fatal(got)
+		}
 	}
 }

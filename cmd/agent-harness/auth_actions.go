@@ -70,32 +70,17 @@ func (app *App) startProviderPicker() error {
 	return nil
 }
 
-// pickProvider applies a provider picked in the provider modal, then
-// opens the model picker with the full model list for that provider.
-// Picking the already-active provider still opens the picker — the
-// modal's job is switching models, not just providers.
+// Switching providers uses the same staged selection as Home. The wizard
+// commits only on confirmation, after a provider-specific credential check.
 func (app *App) pickProvider(provider string, tuiApp *tui.App) {
 	if provider == "" {
 		return
 	}
-	if provider != app.config.Provider {
-		endpoint := app.wizardEndpoint(provider)
-		app.config.Provider = provider
-		app.config.EndpointURL = endpoint
-		if provider == "lemonade" || provider == "flm" || provider == "ollama" {
-			app.config.Runtime = provider
-		}
-		if config.IsLocalProvider(provider) {
-			app.config.APIKey = provider
-		}
-		if app.config.Model == "" {
-			app.config.Model = getDefaultModel(provider)
-		}
-		app.config.ApplyTimeoutDefaults()
-		app.commitConfigChange()
-		app.rebuildLLMClient()
+	if provider == app.config.Provider && provider != "lemonade" {
+		tuiApp.ShowModelPicker(app.modelsForProvider(provider), provider)
+		return
 	}
-	tuiApp.ShowModelPicker(app.modelsForProvider(provider), provider)
+	tuiApp.PreviewProvider(provider, app.storedCredentialsSnapshot())
 }
 
 // startModelPicker opens the model picker for the active provider with
