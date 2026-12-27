@@ -48,6 +48,11 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		url := tools.GetString(input, "url")
 		status, content, err := fetchWebContent(ctx.AbortController, url)
 		if err != nil {
+			// A non-2xx response is a tool-reported failure: keep the status
+			// and bounded body so the model can read the server's message.
+			if httpErr, ok := err.(*webFetchHTTPError); ok {
+				return tools.ToolResult{Data: fmt.Sprintf("Status: %s\n\n%s", httpErr.status, httpErr.body), IsError: true}, nil
+			}
 			return tools.ToolResult{}, err
 		}
 		return tools.ToolResult{Data: fmt.Sprintf("Status: %s\n\n%s", status, content)}, nil
@@ -63,6 +68,15 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		return "Fetching URL"
 	},
 })
+
+// webFetchHTTPError marks a non-2xx response while keeping its status and
+// bounded body so Call can report it as a tool result instead of dropping it.
+type webFetchHTTPError struct {
+	status string
+	body   string
+}
+
+func (e *webFetchHTTPError) Error() string { return "web_fetch returned " + e.status }
 
 // fetchWebContent performs the guarded request and returns the status
 // line plus a bounded amount of body text. The body read is capped so a
@@ -110,7 +124,8 @@ func fetchWebContent(parent context.Context, rawURL string) (string, string, err
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.Status, boundedText(string(body)), fmt.Errorf("web_fetch returned %s", resp.Status)
+		bodyText := boundedText(string(body))
+		return resp.Status, bodyText, &webFetchHTTPError{status: resp.Status, body: bodyText}
 	}
 	content := string(body)
 	kind := strings.ToLower(resp.Header.Get("Content-Type"))

@@ -223,6 +223,29 @@ func TestWebFetchStatusIsPreserved(t *testing.T) {
 	}
 }
 
+func TestWebFetchNon2xxReturnsBoundedBodyAsToolError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.Error(w, "Page moved. Try /docs.", http.StatusNotFound)
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+
+	result, err := WebFetchTool.Call(map[string]any{"url": server.URL}, tools.Context{}, nil, nil)
+	if err != nil {
+		t.Fatalf("HTTP 404 must be a tool-reported failure, got transport error: %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("HTTP 404 result.IsError = false, want true")
+	}
+	data, _ := result.Data.(string)
+	for _, want := range []string{"404", "Page moved", "Try /docs."} {
+		if !strings.Contains(data, want) {
+			t.Fatalf("tool result missing %q: %q", want, data)
+		}
+	}
+}
+
 func TestWebFetchExtractsReadableHTML(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
