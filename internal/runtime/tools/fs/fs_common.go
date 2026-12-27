@@ -1,4 +1,4 @@
-package builtin
+package fs
 
 import (
 	"path/filepath"
@@ -29,7 +29,7 @@ var commonIgnoredDirs = []string{
 
 // isCommonIgnoredDir reports whether a directory name should be skipped
 // during recursive filesystem traversal.
-func isCommonIgnoredDir(name string) bool {
+func IsCommonIgnoredDir(name string) bool {
 	lower := strings.ToLower(name)
 	for _, d := range commonIgnoredDirs {
 		if strings.ContainsAny(d, "*?[") {

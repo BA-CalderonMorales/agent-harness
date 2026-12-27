@@ -2,12 +2,12 @@ package builtin
 
 import (
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 	"os"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 )
 
 // FileEditTool performs string-replace edits on files with stale-write protection.
@@ -110,7 +110,7 @@ var FileEditTool = tools.NewTool(tools.Tool{
 		}
 
 		// Write atomically: unique temp file then rename
-		if err := writeFileAtomic(path, []byte(updated), perm); err != nil {
+		if err := fs.WriteFileAtomic(path, []byte(updated), perm); err != nil {
 			return tools.ToolResult{}, fmt.Errorf("failed to write file: %w", err)
 		}
 

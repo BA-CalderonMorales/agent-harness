@@ -1,4 +1,4 @@
-package builtin
+package fs
 
 import (
 	"crypto/rand"
@@ -22,7 +22,7 @@ import (
 // The staging file is opened with the caller's mode so the kernel applies
 // the process umask exactly as the previous os.WriteFile did. Widening
 // the mode after creation would hand back 0644 under a 077 umask.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	tmpPath, tmp, err := createStagingFile(dir, filepath.Base(path), perm)
 	if err != nil {

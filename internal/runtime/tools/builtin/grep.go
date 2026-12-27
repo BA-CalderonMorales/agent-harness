@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 	"io"
 	iofs "io/fs"
 	"os"
@@ -84,7 +85,7 @@ var GrepTool = tools.NewTool(tools.Tool{
 					return nil
 				}
 				if d.IsDir() {
-					if filepath.Clean(path) != cleanRoot && isCommonIgnoredDir(d.Name()) {
+					if filepath.Clean(path) != cleanRoot && fs.IsCommonIgnoredDir(d.Name()) {
 						return filepath.SkipDir
 					}
 					return nil

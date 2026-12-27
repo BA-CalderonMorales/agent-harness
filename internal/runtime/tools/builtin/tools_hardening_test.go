@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/output"
 	"os"
 	"path/filepath"
@@ -12,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 )
 
 func TestFileReadBlocksUncleanDevicePathsDirsAndOversizedFiles(t *testing.T) {
@@ -163,12 +163,12 @@ func TestTruncateOutputPreservesValidUTF8(t *testing.T) {
 
 func TestIsCommonIgnoredDirMatchesGlobsAndWorktrees(t *testing.T) {
 	for _, dir := range []string{".claude", ".worktrees", ".next", "mypkg.egg-info", "NODE_MODULES"} {
-		if !isCommonIgnoredDir(dir) {
-			t.Errorf("isCommonIgnoredDir(%q) = false, want true", dir)
+		if !fs.IsCommonIgnoredDir(dir) {
+			t.Errorf("fs.IsCommonIgnoredDir(%q) = false, want true", dir)
 		}
 	}
-	if isCommonIgnoredDir("internal") {
-		t.Error("isCommonIgnoredDir(internal) = true, want false")
+	if fs.IsCommonIgnoredDir("internal") {
+		t.Error("fs.IsCommonIgnoredDir(internal) = true, want false")
 	}
 }
 
