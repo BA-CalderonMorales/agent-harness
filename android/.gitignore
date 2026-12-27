@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+src/main/jniLibs/
+*.iml
+.idea/
+.DS_Store
