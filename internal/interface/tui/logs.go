@@ -90,6 +90,7 @@ type LogsModel struct {
 	detailScroll int          // detail modal scroll offset
 	dayIdx       int          // 0: all days, else dayKeys[dayIdx-1]
 	dayKeys      []string     // distinct local days in entries, newest first
+	follow       bool         // live tail armed by G: new entries keep the newest row selected
 }
 
 // NewLogsModel creates a new logs view model.
@@ -156,6 +157,9 @@ func (m *LogsModel) refresh() {
 	}
 	if m.cursor < 0 {
 		m.cursor = 0
+	}
+	if m.follow && len(m.visible) > 0 {
+		m.cursor = len(m.visible) - 1
 	}
 	var b strings.Builder
 	for i, e := range m.visible {
@@ -238,6 +242,10 @@ func (m *LogsModel) MoveCursor(lines int) {
 	if len(m.visible) == 0 {
 		return
 	}
+	if lines < 0 {
+		// Moving back through the stream disarms the live tail; G arms it again.
+		m.follow = false
+	}
 	m.cursor += lines
 	if m.cursor < 0 {
 		m.cursor = 0
@@ -309,20 +317,24 @@ func (m *LogsModel) ClearAll() int {
 	n := len(m.entries)
 	m.entries = nil
 	m.detail = nil
+	m.follow = false
 	m.refresh()
 	return n
 }
 
-// CursorTop selects the first entry.
+// CursorTop selects the first entry and disarms live tail follow.
 func (m *LogsModel) CursorTop() {
+	m.follow = false
 	m.cursor = 0
 	m.refresh()
 }
 
-// CursorBottom selects the last entry.
+// CursorBottom selects the last entry and arms live tail follow: the
+// selection stays on the newest row as new diagnostics arrive.
 func (m *LogsModel) CursorBottom() {
 	if len(m.visible) > 0 {
 		m.cursor = len(m.visible) - 1
+		m.follow = true
 	}
 	m.refresh()
 }
@@ -376,21 +388,13 @@ func (m LogsModel) Update(msg tea.Msg) (LogsModel, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "up", "k":
-			if m.cursor > 0 {
-				m.cursor--
-				m.refresh()
-			}
+			m.MoveCursor(-1)
 		case "down", "j":
-			if m.cursor < len(m.visible)-1 {
-				m.cursor++
-				m.refresh()
-			}
+			m.MoveCursor(1)
 		case "g":
-			m.cursor = 0
-			m.refresh()
+			m.CursorTop()
 		case "G":
-			m.cursor = len(m.visible) - 1
-			m.refresh()
+			m.CursorBottom()
 		case "enter":
 			if len(m.visible) > 0 {
 				m.detail = &m.visible[m.cursor]
@@ -454,10 +458,15 @@ func (m LogsModel) View() string {
 	}
 
 	// Body: everything above the hint line.
+	badge := ""
+	if m.follow {
+		badge = "following"
+	}
 	var body strings.Builder
 	body.WriteString(RenderHeader(HeaderConfig{
 		Title:    "Logs",
 		Subtitle: "Tool activity and errors",
+		Badge:    badge,
 		Count:    len(m.entries),
 		Width:    m.width,
 	}))
