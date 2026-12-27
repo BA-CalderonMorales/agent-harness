@@ -21,8 +21,9 @@ override every config file layer.
   Supply a trusted SearXNG search URL that accepts JSON, such as
   `https://search.example.org/search`. Queries go to that service even with
   local inference. No endpoint is selected by default. Use `/diagnose` to
-  see availability. Direct page reads use `web_fetch` and contact the
-  requested site. Headless `ask` has no tools.
+  see availability. No `AH_*` alias for this setting; use the full
+  `AGENT_HARNESS_SEARCH_ENDPOINT` name. Direct page reads use `web_fetch` and
+  contact the requested site. Headless `ask` has no tools.
 - `AGENT_HARNESS_ALLOW_PRIVATE_FETCH`: set to `1` to let both web tools reach
   loopback, private, and link-local hosts (off by default; needed for tests
   and local documentation servers). Guarded fetches connect directly and
