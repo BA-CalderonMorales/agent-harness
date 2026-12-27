@@ -113,7 +113,13 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 			dur = ToolTimeStyle.Render(formatElapsed(span))
 		}
 		if compactWeb && len(groups) == 1 {
-			return ansi.Truncate(fmt.Sprintf("%s %d pages fetched · %s · Esc then t for details", ToolDoneStyle.Render("✓"), len(run), dur), width, "…")
+			summary := fmt.Sprintf("%s %d pages fetched · %s", ToolDoneStyle.Render("✓"), len(run), dur)
+			// Esc cancels an active turn before it can open the details; only
+			// advertise the shortcut once the turn is idle.
+			if !m.turnInFlight() {
+				summary += " · Esc then t for details"
+			}
+			return ansi.Truncate(summary, width, "…")
 		}
 		left := fmt.Sprintf("%s %s %s",
 			ToolTimeStyle.Render(g.start.Format("15:04:05")),

@@ -428,9 +428,14 @@ func TestFetchedPagesCollapseOnlyAfterSuccess(t *testing.T) {
 		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/a"},
 		{Role: "tool", ToolName: "web_fetch", ToolStatus: ToolStatusSuccess, ToolDetail: "https://example.org/b"},
 	}
-	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") {
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") || !strings.Contains(got, "Esc then t") {
 		t.Fatal(got)
 	}
+	m.streaming = true
+	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "2 pages fetched") || strings.Contains(got, "Esc") {
+		t.Fatalf("active turn advertised the cancelling key: %q", got)
+	}
+	m.streaming = false
 	m.toolsCollapsed = false
 	if got := m.renderToolRunAt(calls, 75); !strings.Contains(got, "example.org/b") {
 		t.Fatal(got)
