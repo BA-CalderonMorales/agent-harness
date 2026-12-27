@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"strings"
 	"testing"
@@ -56,7 +56,7 @@ func TestGreetingProfileReachesLiveLoop(t *testing.T) {
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "lemonade", MaxTokens: 4096}, config.DefaultLemonadeModel)
 	client := &recordingClient{respond: "Yo! What are we working on?"}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	app.runAgentTurn("yo!", tui.NewApp())
 	if client.model != config.DefaultLemonadeModel || len(client.tools) != 0 || len(client.system) > 1000 {
 		t.Fatal("live greeting request did not use the selected model's small profile")

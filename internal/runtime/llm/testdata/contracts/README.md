@@ -3,7 +3,7 @@
 Each file is a raw HTTP response: a status line, the headers the client
 reads, a blank line, then the body exactly as the server sent it. The
 contract tests (`internal/runtime/llm/contract_*_test.go` and
-`internal/agent/provider_overflow_contract_test.go`) parse a file with
+`internal/agent/loop/provider_overflow_contract_test.go`) parse a file with
 `http.ReadResponse`, serve it from an `httptest` server, and drive the
 real `HTTPClient` against it. No test touches the network.
 
@@ -26,7 +26,7 @@ The Lemonade fixtures were recorded by
 Every prompt was synthetic. To refresh them when Lemonade changes, run the
 script with `--out DIR` (it refuses to write into this tree unless
 `--overwrite-committed` is passed), review the diff, copy over what changed,
-then run `go test ./internal/runtime/llm/ ./internal/agent/`.
+then run `go test ./internal/runtime/llm/ ./internal/agent/loop/`.
 
 Lemonade facts these fixtures pin:
 

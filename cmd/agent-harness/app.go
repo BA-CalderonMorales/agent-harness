@@ -7,7 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/audit"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
@@ -15,11 +16,11 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
 )
 
 // App holds the application state and coordinates all components.
@@ -28,11 +29,11 @@ type App struct {
 	secureConfig   *config.SecureConfig
 	session        *state.Session
 	sessionManager *state.SessionManager
-	costTracker    *agent.CostTracker
+	costTracker    *usage.CostTracker
 	cmdRegistry    *commands.SlashRegistry
 	toolRegistry   *tools.ToolRegistry
 	client         llm.Client
-	loop           *agent.Loop
+	loop           *agentloop.Loop
 	gitContext     *git.Context
 	cwd            string
 	tuiApp         *tui.App

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/conversation"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 )
 
@@ -15,7 +15,7 @@ func (app *App) turnProfile(input string) (string, []tools.Tool, int) {
 		if maxOutput <= 0 || maxOutput > 256 {
 			maxOutput = 256
 		}
-		return agent.GetMinimalSystemPrompt("Agent"), nil, maxOutput
+		return prompt.GetMinimalSystemPrompt("Agent"), nil, maxOutput
 	}
 	return app.buildSystemPrompt(), app.enabledToolsForMode(), app.config.MaxTokens
 }

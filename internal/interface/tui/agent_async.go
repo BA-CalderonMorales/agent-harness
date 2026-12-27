@@ -11,10 +11,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // getToolDisplayName returns a user-friendly display name for a tool
@@ -156,9 +156,9 @@ type AgentQueryParams struct {
 	RecordCompaction bool
 }
 
-// asyncQueryParams is the agent.QueryParams both async paths run with.
-func asyncQueryParams(params AgentQueryParams) agent.QueryParams {
-	return agent.QueryParams{
+// asyncQueryParams is the agentloop.QueryParams both async paths run with.
+func asyncQueryParams(params AgentQueryParams) agentloop.QueryParams {
+	return agentloop.QueryParams{
 		Messages:         params.Messages,
 		SystemPrompt:     params.SystemPrompt,
 		CanUseTool:       params.CanUseTool,
@@ -171,7 +171,7 @@ func asyncQueryParams(params AgentQueryParams) agent.QueryParams {
 func AgentQueryCmd(params AgentQueryParams) tea.Cmd {
 	return func() tea.Msg {
 		// Create agent loop
-		loop := agent.NewLoop(params.Client)
+		loop := agentloop.NewLoop(params.Client)
 
 		// Build query params
 		queryParams := asyncQueryParams(params)
@@ -225,7 +225,7 @@ func StreamingAgentQuery(params AgentQueryParams, updateChan chan<- tea.Msg) tea
 		// Signal start
 		updateChan <- AgentStartMsg{Timestamp: time.Now()}
 
-		loop := agent.NewLoop(params.Client)
+		loop := agentloop.NewLoop(params.Client)
 		queryParams := asyncQueryParams(params)
 
 		stream, err := loop.Query(context.Background(), queryParams)

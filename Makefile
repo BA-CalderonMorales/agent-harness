@@ -165,7 +165,7 @@ smoke-lemonade:
 # Opt-in live A/B: compaction from the session record vs a model-written
 # summary, on a real Lemonade server. Never wired into CI.
 smoke-record:
-	@AH_LIVE_LEMONADE=1 go test ./internal/agent/ -run TestLiveRecordCompactionAB -count=1 -v -timeout 60m
+	@AH_LIVE_LEMONADE=1 go test ./internal/agent/loop/ -run TestLiveRecordCompactionAB -count=1 -v -timeout 60m
 
 verify: verify-structure
 	@printf '==> Running tests\n'

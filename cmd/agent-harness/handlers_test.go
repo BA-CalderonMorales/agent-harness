@@ -10,7 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
@@ -118,7 +118,7 @@ func newHandlerTestApp(t *testing.T, cfg *config.LayeredConfig, model string) *A
 		config:         cfg,
 		session:        session,
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 		cmdRegistry:    commands.NewSlashRegistry(),
 	}
 }

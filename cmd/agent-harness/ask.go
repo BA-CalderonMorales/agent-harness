@@ -8,8 +8,8 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/charmbracelet/x/ansi"
 )
 

@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"strings"
 	"time"
 )
@@ -36,7 +36,7 @@ func (app *App) buildSystemPrompt() string {
 		topFiles = app.gitContext.TopLevelFiles
 	}
 
-	cfg := agent.SystemPromptConfig{
+	cfg := prompt.SystemPromptConfig{
 		PersonaName:      "Agent",
 		Persona:          app.session.Persona,
 		GitContext:       gitContext,
@@ -50,7 +50,7 @@ func (app *App) buildSystemPrompt() string {
 		PlanMode:         app.session.PlanMode,
 	}
 
-	return agent.BuildSystemPrompt(cfg)
+	return prompt.BuildSystemPrompt(cfg)
 }
 
 // buildWelcomeMessage creates a contextual welcome message.

@@ -1,7 +1,8 @@
 package main
 
 import (
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
@@ -10,7 +11,7 @@ import (
 // syncLoopConfig pushes the active client, context window, and idle watchdog
 // from app.config onto loop. Keeping one wiring path prevents boot, login,
 // settings changes, provider switches, and sub-agents from drifting out of sync.
-func (app *App) syncLoopConfig(loop *agent.Loop) {
+func (app *App) syncLoopConfig(loop *agentloop.Loop) {
 	if loop == nil {
 		return
 	}
@@ -25,8 +26,8 @@ func (app *App) syncLoopConfig(loop *agent.Loop) {
 }
 
 // newConfiguredLoop creates an agent loop already wired to app.client and app.config.
-func (app *App) newConfiguredLoop() *agent.Loop {
-	loop := agent.NewLoop(app.client)
+func (app *App) newConfiguredLoop() *agentloop.Loop {
+	loop := agentloop.NewLoop(app.client)
 	app.syncLoopConfig(loop)
 	return loop
 }
@@ -71,7 +72,7 @@ func (app *App) refreshTelemetry(tuiApp *tui.App) {
 	// count on hosted turns (the pane read 2k while the provider billed
 	// ~10k). Count the fixed prompt before painting the bar.
 	if app.toolRegistry != nil && app.session != nil {
-		est += agent.EstimatePromptTokens(app.buildSystemPrompt(), app.enabledToolsForMode())
+		est += prompt.EstimatePromptTokens(app.buildSystemPrompt(), app.enabledToolsForMode())
 	}
 	cost := 0.0
 	if app.costTracker != nil {

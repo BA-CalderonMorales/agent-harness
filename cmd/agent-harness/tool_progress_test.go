@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/audit"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
@@ -24,7 +24,7 @@ func TestToolProgressIsSanitizedTransientStatus(t *testing.T) {
 	tuiApp := tui.NewApp()
 	app.tuiApp = tuiApp
 	app.client = &burstClient{first: true, burstSize: 1}
-	app.loop = agent.NewLoop(app.client)
+	app.loop = agentloop.NewLoop(app.client)
 	tool := echoTool()
 	tool.Capabilities.IsEnabled = func() bool { return true }
 	tool.Call = func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {

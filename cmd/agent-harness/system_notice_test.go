@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -56,7 +56,7 @@ func TestLimitNoticeRendersAsSystemMessage(t *testing.T) {
 	tuiApp := tui.NewApp()
 	app.tuiApp = tuiApp
 	app.client = &burstClient{first: true, burstSize: 20}
-	app.loop = agent.NewLoop(app.client)
+	app.loop = agentloop.NewLoop(app.client)
 	app.loop.Config.MaxToolCalls = 15 // exercise a deliberately small ceiling
 	app.toolRegistry = tools.NewRegistry()
 	app.toolRegistry.RegisterBuiltIn(echoTool())

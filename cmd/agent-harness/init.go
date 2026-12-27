@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
@@ -102,7 +102,7 @@ func (app *App) initSession() error {
 		}
 	}
 
-	app.costTracker = agent.NewCostTracker()
+	app.costTracker = usage.NewCostTracker()
 	app.costTracker.SetModel(app.session.Model)
 	app.initExecutionMode()
 	app.syncAgentMode()

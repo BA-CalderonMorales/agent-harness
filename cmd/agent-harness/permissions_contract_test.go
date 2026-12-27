@@ -15,15 +15,15 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	servicemcp "github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	toolmcp "github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/mcp"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
@@ -524,7 +524,7 @@ func startProductionPermissionContractRun(
 
 	mock := &llm.MockClient{Events: llm.MockToolUseResponse(operation.name, string(inputJSON))}
 	app.client = mock
-	app.loop = agent.NewLoop(mock)
+	app.loop = agentloop.NewLoop(mock)
 	app.loop.Config.StreamingToolExecution = streaming
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -545,7 +545,7 @@ func startProductionPermissionContractRun(
 		},
 		AbortController: ctx,
 	}
-	stream, err := app.loop.Query(ctx, agent.QueryParams{
+	stream, err := app.loop.Query(ctx, agentloop.QueryParams{
 		Messages:       app.session.Messages,
 		CanUseTool:     canUseTool,
 		ToolUseContext: toolCtx,
