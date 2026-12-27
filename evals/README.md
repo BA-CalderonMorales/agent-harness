@@ -1,5 +1,7 @@
 # Everyday capability checks
 
+[Compare six Lemonade models on an AMD NPU](npu.md) for editing speed, tool use and short explanations.
+
 This is a small baseline for Agent-Harness with the Lemonade default `gemma4-it-12b-FLM`, not a
 benchmark framework. Start with five situations we have actually encountered.
 Do not add a case unless a real failure or product decision needs it.
