@@ -28,6 +28,12 @@ func (m *ChatModel) resize(width, height int) {
 	m.viewport.Width = width
 	m.viewport.Height = vpHeight
 
+	// A narrower pane shows fewer suggestion rows. Keep the highlighted
+	// command inside the visible window so Tab completes what the user sees.
+	if m.showSuggestions {
+		m.syncSuggestionOffset()
+	}
+
 	m.refreshViewport()
 }
 
