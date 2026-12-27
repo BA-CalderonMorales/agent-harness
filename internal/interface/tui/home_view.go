@@ -39,6 +39,7 @@ func (m *HomeModel) View() string {
 		Title:    "Agent-Harness",
 		Subtitle: m.tagline,
 		Count:    -1, // no count: the zero value would render a meaningless "(0)"
+		Width:    m.width,
 	}))
 
 	// The home base is pinned above the body: the workspace, the branch,
@@ -109,15 +110,18 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 		write(WarningStyle.Render("  "+unreadableSessionWarning(m.unreadableCount)) + "\n")
 	}
 
-	// Keep actions above the fold. Wide panes can show the project
-	// alongside them without taking rows from recent sessions.
-	project := m.renderProjectCard()
-	if hint := config.ModelHint(m.provider, m.model); hint != "" && !m.setupRequired && len(m.sessions) == 0 && m.height >= 20 {
-		project += HeaderSecondary.Render("  Local model") + "\n" + HelpDimStyle.Render(clipLine("  "+hint+" download", m.width-2)) + "\n"
-	}
+	// Keep actions above the fold. On narrow panes Quick Actions comes
+	// first, so the two things a user can do right now appear before the
+	// Project card; wide panes show the project alongside them without
+	// taking rows from recent sessions.
 	wide := m.width >= 96
-	if !wide {
-		write(project)
+	projectWidth := m.width
+	if wide {
+		projectWidth = m.width - m.width/2
+	}
+	project := m.renderProjectCard(projectWidth)
+	if hint := config.ModelHint(m.provider, m.model); hint != "" && !m.setupRequired && len(m.sessions) == 0 && m.height >= 20 {
+		project += HeaderSecondary.Render("  Local model") + "\n" + HelpDimStyle.Render(clipLine("  "+hint+" download", max(10, projectWidth-2))) + "\n"
 	}
 	var actions strings.Builder
 	actions.WriteString(HeaderSecondary.Render("  Quick Actions") + "\n\n")
@@ -136,6 +140,7 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 		write(lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n\n")
 	} else {
 		write(actions.String() + "\n")
+		write(project)
 	}
 
 	// Recent sessions. Every session renders: the viewport scrolls, so
@@ -318,19 +323,27 @@ func (m *HomeModel) renderSetupBanner() string {
 	return clipToWidth(strings.Join(rows, "\n"), m.width) + "\n\n"
 }
 
-func (m *HomeModel) renderProjectCard() string {
+func (m *HomeModel) renderProjectCard(width int) string {
 	var b strings.Builder
 
 	b.WriteString(HeaderSecondary.Render("  Project"))
 	b.WriteString("\n\n")
 
-	if m.project.Name != "" {
-		b.WriteString(RenderField("Name", m.project.Name))
+	// Values are truncated to the card's own column width with an
+	// ellipsis: the wide layout splits the pane in half, and a budget
+	// taken from the full pane let the last-commit line overflow the
+	// column and get clipped mid-word by the frame.
+	valueBudget := max(8, width-17)
+	writeField := func(label, value string) {
+		b.WriteString(RenderField(label, ansi.Truncate(value, valueBudget, "…")))
 		b.WriteString("\n")
 	}
+
+	if m.project.Name != "" {
+		writeField("Name", m.project.Name)
+	}
 	if m.project.Type != "" {
-		b.WriteString(RenderField("Type", m.project.Type))
-		b.WriteString("\n")
+		writeField("Type", m.project.Type)
 	}
 
 	if m.project.GitBranch != "" {
@@ -345,15 +358,12 @@ func (m *HomeModel) renderProjectCard() string {
 		if m.project.HasChanges {
 			gitStatus += fmt.Sprintf(" (%d uncommitted)", m.project.UncommittedCount)
 		}
-		b.WriteString(RenderField("Git", gitStatus))
-		b.WriteString("\n")
+		writeField("Git", gitStatus)
 		if m.project.LastCommitMsg != "" {
-			b.WriteString(RenderField("Last commit", truncateString(m.project.LastCommitMsg, m.width-20)))
-			b.WriteString("\n")
+			writeField("Last commit", m.project.LastCommitMsg)
 		}
 	} else {
-		b.WriteString(RenderField("Git", "not a repository"))
-		b.WriteString("\n")
+		writeField("Git", "not a repository")
 	}
 
 	b.WriteString("\n")

@@ -50,6 +50,41 @@ func TestWideHomeReflowsOnResize(t *testing.T) {
 	}
 }
 
+// TestHomeNarrowPutsActionsBeforeProject: on an 80-column pane Quick
+// Actions leads the scrollable body so both actions sit above the
+// Project card and the fold.
+func TestHomeNarrowPutsActionsBeforeProject(t *testing.T) {
+	m := NewHomeModel()
+	m.Init()
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	view := SanitizeANSI(m.View())
+	actions := strings.Index(view, "Quick Actions")
+	project := strings.Index(view, "Project")
+	if actions < 0 || project < 0 || actions > project {
+		t.Fatalf("Quick Actions at %d, Project at %d; actions must lead on a narrow pane:\n%s", actions, project, view)
+	}
+}
+
+// TestHeaderDropsSubtitleBeforeClipping: a header wider than its row
+// drops the subtitle first so the title stays whole, and only an
+// oversized title is cut, with an ellipsis.
+func TestHeaderDropsSubtitleBeforeClipping(t *testing.T) {
+	full := SanitizeANSI(RenderHeader(HeaderConfig{
+		Title: "Agent-Harness", Subtitle: "Your workspace. Your projects. Your agent control panel.", Width: 40,
+	}))
+	if strings.Contains(full, "Your workspace") {
+		t.Fatalf("subtitle survived a 40-column header: %q", full)
+	}
+	if !strings.Contains(full, "Agent-Harness") {
+		t.Fatalf("title missing from narrow header: %q", full)
+	}
+	long := SanitizeANSI(RenderHeader(HeaderConfig{Title: strings.Repeat("x", 50), Width: 20}))
+	line := strings.Split(long, "\n")[0]
+	if ansi.StringWidth(line) > 20 || !strings.HasSuffix(line, "…") {
+		t.Fatalf("oversized title not ellipsized to fit: %q", line)
+	}
+}
+
 func TestStatusKeepsOneTextRow(t *testing.T) {
 	a := NewApp()
 	a.width = 80
