@@ -53,6 +53,25 @@ func TestScanFindsMisplacedTestEntryPointsAndIgnoresHelpers(t *testing.T) {
 	}
 }
 
+func TestScanRequiresCompleteTestEntrySignatures(t *testing.T) {
+	root := t.TempDir()
+	writeScanFixture(t, root, map[string]string{
+		"not_entries.go": "package sample\nimport \"testing\"\n" +
+			"func TestResult(t *testing.T) bool { return true }\n" +
+			"func TestGrouped(t, u *testing.T) {}\n" +
+			"func TestGeneric[T any](t *testing.T) {}\n" +
+			"func TestVariadic(ts ...*testing.T) {}\n",
+		"real_entry.go": "package sample\nimport \"testing\"\nfunc TestReal(t *testing.T) {}\n",
+	})
+	problems, err := scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0], "TestReal") {
+		t.Fatalf("got findings %v, want only TestReal", problems)
+	}
+}
+
 func TestScanMatchesGoTestNameBoundaries(t *testing.T) {
 	root := t.TempDir()
 	writeScanFixture(t, root, map[string]string{

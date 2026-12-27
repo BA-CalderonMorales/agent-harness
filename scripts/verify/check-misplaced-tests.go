@@ -89,7 +89,18 @@ func isTestEntry(fn *ast.FuncDecl) bool {
 	if !ok {
 		return false
 	}
+	// Only the full entry-point signature counts: no type parameters, no
+	// results, and exactly one parameter (grouped names are two params).
+	if fn.Type.TypeParams != nil && len(fn.Type.TypeParams.List) > 0 {
+		return false
+	}
+	if fn.Type.Results != nil && len(fn.Type.Results.List) > 0 {
+		return false
+	}
 	if fn.Type.Params == nil || len(fn.Type.Params.List) != 1 {
+		return false
+	}
+	if len(fn.Type.Params.List[0].Names) > 1 {
 		return false
 	}
 	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
