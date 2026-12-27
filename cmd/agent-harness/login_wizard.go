@@ -2,12 +2,11 @@ package main
 
 import (
 	"fmt"
-	"time"
-
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
+	"time"
 )
 
 // wizardEndpoint returns the endpoint the wizard commits for a provider:
@@ -221,3 +220,10 @@ func (app *App) applyLoginCredentials(provider, apiKey, model string) string {
 	app.config.APIKey = ""
 	return sprintf("[!] No stored API key for %s. Run /login and paste the key, or set AH_API_KEY.", provider)
 }
+
+// getDefaultModel returns default model for provider.
+func getDefaultModel(provider string) string {
+	return config.DefaultModelForProvider(provider)
+}
+
+// getMemoryInfo formats system prompt and session memory context.
