@@ -21,7 +21,7 @@ func ask(ctx context.Context, cwd string, args []string, in io.Reader, out io.Wr
 	prompt := args[0]
 	const limit = 1 << 20
 	if prompt == "-" {
-		data, err := io.ReadAll(io.LimitReader(in, limit+1))
+		data, err := readPrompt(ctx, io.LimitReader(in, limit+1))
 		if err != nil {
 			return err
 		}
@@ -78,4 +78,24 @@ func replyError(err error) error {
 		return fmt.Errorf("%s\n  %s", detail, tui.LoadRecovery(detail))
 	}
 	return fmt.Errorf("%s", detail)
+}
+
+// A pipe can stay open after SIGINT. Don't wait for EOF on cancellation.
+// The buffered channel also lets a late read finish after the CLI returns.
+func readPrompt(ctx context.Context, in io.Reader) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		data []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() { b, err := io.ReadAll(in); done <- result{b, err} }()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		return r.data, r.err
+	}
 }

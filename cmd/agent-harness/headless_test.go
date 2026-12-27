@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSetupThenAskLocal(t *testing.T) {
@@ -151,5 +152,28 @@ func TestSetupModelGuide(t *testing.T) {
 	t.Setenv("AH_PROVIDER", "openai")
 	if setup(t.Context(), dir, []string{"--models"}, &out) == nil {
 		t.Fatal("hosted catalog request")
+	}
+}
+
+func TestAskCancelledPipe(t *testing.T) {
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	dir := t.TempDir()
+	go func() { done <- ask(ctx, dir, []string{"-"}, r, io.Discard) }()
+	if _, err := w.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("still waiting for EOF")
 	}
 }
