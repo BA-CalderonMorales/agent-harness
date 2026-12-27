@@ -8,7 +8,6 @@ import (
 )
 
 // MemoryLoader discovers and loads project-specific memory files.
-// This mirrors Claude Code's CLAUDE.md loading pattern.
 type MemoryLoader struct {
 	// Nested memory paths already loaded this session (dedup)
 	LoadedPaths map[string]bool
@@ -26,19 +25,11 @@ func (m *MemoryLoader) LoadForDirectory(dir string) ([]MemoryFile, error) {
 	current := dir
 
 	for {
-		for _, name := range memoryFileNames() {
-			path := filepath.Join(current, name)
-			if _, err := os.Stat(path); err == nil {
-				if !m.LoadedPaths[path] {
-					content, err := os.ReadFile(path)
-					if err == nil {
-						files = append(files, MemoryFile{
-							Path:    path,
-							Content: string(content),
-						})
-						m.LoadedPaths[path] = true
-					}
-				}
+		path := filepath.Join(current, "AGENTS.md")
+		if !m.LoadedPaths[path] {
+			if content, err := os.ReadFile(path); err == nil {
+				files = append(files, MemoryFile{Path: path, Content: string(content)})
+				m.LoadedPaths[path] = true
 			}
 		}
 
@@ -66,11 +57,6 @@ type MemoryFile struct {
 // FormatSystemPrompt appends memory content to the system prompt.
 func (m *MemoryFile) FormatSystemPrompt() string {
 	return fmt.Sprintf("\n\n<memory file=\"%s\">\n%s\n</memory>", m.Path, m.Content)
-}
-
-func memoryFileNames() []string {
-	// Priority order: AGENTS.md is checked first, then CLAUDE.md
-	return []string{"AGENTS.md", "CLAUDE.md", ".claude.md"}
 }
 
 // FindSimilarFile suggests a file path when the exact one doesn't exist.
