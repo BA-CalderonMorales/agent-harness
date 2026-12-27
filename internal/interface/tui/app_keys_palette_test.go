@@ -166,6 +166,34 @@ func TestPaletteGroupsCategoriesIntoOneContiguousRunEach(t *testing.T) {
 	}
 }
 
+// TestPaletteViewportKeepsSelectedCategoryFirstRowVisible: selecting the
+// first command of a category must count that category's spacer and
+// header, or the viewport stops two lines above the selected row.
+func TestPaletteViewportKeepsSelectedCategoryFirstRowVisible(t *testing.T) {
+	p := NewCommandPalette()
+	p.SetCommands(paletteTestRegistry().GetCommandInfos())
+	p.Open(120, 24)
+	for i := 0; i < 13; i++ {
+		p.Update(tea.KeyMsg{Type: tea.KeyDown})
+	}
+	selected := p.filtered[p.cursor].Command
+	content := strings.Split(SanitizeANSI(p.buildContent()), "\n")
+	selectedIdx := -1
+	for i, line := range content {
+		if strings.Contains(line, selected) {
+			selectedIdx = i
+			break
+		}
+	}
+	if selectedIdx < 0 {
+		t.Fatalf("selected command %q missing from palette content", selected)
+	}
+	top := p.viewport.YOffset
+	if selectedIdx < top || selectedIdx >= top+p.viewport.Height {
+		t.Fatalf("selected %q at content line %d, viewport shows %d..%d", selected, selectedIdx, top, top+p.viewport.Height-1)
+	}
+}
+
 // TestPaletteSelectedRowKeepsCommandColumn: the highlight style used to
 // carry its own horizontal padding, indenting the selected row two
 // columns right of every other row.

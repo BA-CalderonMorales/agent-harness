@@ -297,6 +297,16 @@ func (m *CommandPaletteModel) syncViewportToCursor() {
 		// renders so the cursor never scrolls under the window edge.
 		visualLine += strings.Count(m.renderCommandLine(m.filtered[i], false), "\n") + 1
 	}
+	// Count the selected row's own category header and spacer too: the
+	// loop above only sees lines before the row, so a cursor on the first
+	// command of a category used to scroll two lines short.
+	if m.cursor >= 0 && m.cursor < len(m.filtered) {
+		if m.cursor == 0 {
+			visualLine++
+		} else if m.filtered[m.cursor].Category != m.filtered[m.cursor-1].Category {
+			visualLine += 2
+		}
+	}
 
 	// The frame owns the title and hint, so only the live search line
 	// can sit above the first command row.
