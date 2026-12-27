@@ -118,7 +118,7 @@ jobs:
       - name: Require working isolation
         run: PYTHONPATH=evals python3 -c 'from terminal import available; available()'
       - name: Run evaluation and security regressions
-        run: AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" python3 -m unittest discover -s evals -p 'test_*.py'
+        run: PYTHONPATH=evals AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" python3 -m unittest discover -s evals/tests -p 'test_*.py'
 
   quality:
     runs-on: ubuntu-latest
