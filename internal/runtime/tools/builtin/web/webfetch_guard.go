@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Fetch guard: web_fetch is the one tool that turns a model-authored
+// Fetch guard: web_fetch and web_search turn a model-authored
 // string into an outbound network request, so the request target is
 // checked before any bytes leave the process.
 //
@@ -31,7 +31,7 @@ const (
 	webFetchTimeout      = 30 * time.Second
 	webFetchDialTimeout  = 10 * time.Second
 	webFetchMaxBodyBytes = 1 << 20 // 1 MiB read cap
-	webFetchMaxOutput    = 10_000  // characters handed back to the model
+	webFetchMaxOutput    = 4_096   // bytes handed back to the model
 	webFetchMaxRedirects = 5
 	webFetchUserAgent    = "agent-harness (+https://github.com/BA-CalderonMorales/agent-harness)"
 

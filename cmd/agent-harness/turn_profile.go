@@ -17,7 +17,20 @@ func (app *App) turnProfile(input string) (string, []tools.Tool, int) {
 		}
 		return prompt.GetMinimalSystemPrompt("Agent"), nil, maxOutput
 	}
-	return app.buildSystemPrompt(), app.enabledToolsForMode(), app.config.MaxTokens
+	system, enabled := app.buildSystemPrompt(), app.enabledToolsForMode()
+	fetch, search := false, false
+	for _, tool := range enabled {
+		switch tool.Name {
+		case "web_fetch":
+			fetch = true
+		case "web_search":
+			search = true
+		}
+	}
+	if fetch && !search {
+		system += "\nBuilt-in web search is disabled. For a search request, explain this once and ask for a source URL, unless a connected search tool is available. Never fetch guessed pages."
+	}
+	return system, enabled, app.config.MaxTokens
 }
 
 // fitOutputBudget keeps the reply inside the window the model actually

@@ -34,7 +34,26 @@ func (app *App) diagnoseReport() string {
 	provider := app.config.Provider
 	fmt.Fprintf(&b, "  provider   %s\n", provider)
 	fmt.Fprintf(&b, "  endpoint   %s\n", app.config.EndpointURL)
-	fmt.Fprintf(&b, "  model      %s\n", app.config.Model)
+	model := app.config.Model
+	if app.session != nil && app.session.Model != "" {
+		model = app.session.Model
+	}
+	fmt.Fprintf(&b, "  model      %s\n", model)
+	if model != app.config.Model {
+		fmt.Fprintf(&b, "  default    %s\n", app.config.Model)
+	}
+	if app.toolRegistry != nil {
+		search := "unavailable · provide a URL or configure AGENT_HARNESS_SEARCH_ENDPOINT"
+		for _, tool := range app.enabledToolsForMode() {
+			if tool.Name == "web_search" {
+				search = "enabled · queries go to the configured search service"
+			}
+		}
+		if app.agentMode == AgentModeChat {
+			search = "off in chat-only mode"
+		}
+		fmt.Fprintf(&b, "  web search %s\n", search)
+	}
 	if app.tuiApp != nil {
 		label, notice := app.tuiApp.ProviderState()
 		fmt.Fprintf(&b, "  state      %s\n", label)

@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
+
+	"golang.org/x/net/html"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
@@ -106,11 +109,72 @@ func fetchWebContent(parent context.Context, rawURL string) (string, string, err
 		body = body[:webFetchMaxBodyBytes]
 	}
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.Status, boundedText(string(body)), fmt.Errorf("web_fetch returned %s", resp.Status)
+	}
 	content := string(body)
+	kind := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(kind, "text/html") || strings.Contains(kind, "application/xhtml+xml") || strings.Contains(http.DetectContentType(body), "text/html") {
+		content = extractReadableHTML(body)
+	}
+	if strings.TrimSpace(content) == "" {
+		return resp.Status, "", fmt.Errorf("no readable text at this URL. Ask for another source")
+	}
 	if len(content) > webFetchMaxOutput {
-		content = content[:webFetchMaxOutput] + "\n... (truncated)"
+		content = boundedText(content)
 	} else if truncated {
 		content += "\n... (truncated at 1 MiB)"
 	}
 	return resp.Status, content, nil
+}
+
+// extractReadableHTML removes page chrome and executable/style content before
+// text reaches the model. The input and output are both bounded by the caller.
+func extractReadableHTML(raw []byte) string {
+	z := html.NewTokenizer(strings.NewReader(string(raw)))
+	var b strings.Builder
+	skip := 0
+	for {
+		tt := z.Next()
+		switch tt {
+		case html.ErrorToken:
+			return strings.TrimSpace(b.String())
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			tag := strings.ToLower(string(name))
+			switch tag {
+			case "script", "style", "noscript", "svg", "nav", "header", "footer":
+				if tt == html.StartTagToken {
+					skip++
+				}
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			switch strings.ToLower(string(name)) {
+			case "script", "style", "noscript", "svg", "nav", "header", "footer":
+				if skip > 0 {
+					skip--
+				}
+			case "p", "div", "article", "section", "li", "h1", "h2", "h3", "br":
+				if skip == 0 {
+					b.WriteByte('\n')
+				}
+			}
+		case html.TextToken:
+			if skip == 0 {
+				text := strings.Join(strings.Fields(string(z.Text())), " ")
+				if text != "" {
+					b.WriteString(text)
+					b.WriteByte(' ')
+				}
+			}
+		}
+	}
+}
+
+func boundedText(text string) string {
+	if len(text) <= webFetchMaxOutput {
+		return text
+	}
+	return strings.ToValidUTF8(text[:webFetchMaxOutput], "") + "\n... (truncated)"
 }

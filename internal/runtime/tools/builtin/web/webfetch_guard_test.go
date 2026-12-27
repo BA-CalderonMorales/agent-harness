@@ -212,8 +212,8 @@ func TestWebFetchStatusIsPreserved(t *testing.T) {
 	t.Setenv(allowPrivateFetchEnv, "1")
 
 	status, content, err := fetchWebContent(context.Background(), server.URL)
-	if err != nil {
-		t.Fatalf("fetchWebContent() error = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("fetchWebContent() error = %v, want HTTP 404 failure", err)
 	}
 	if !strings.Contains(status, "404") {
 		t.Fatalf("status = %q, want the 404 status line", status)
@@ -223,8 +223,35 @@ func TestWebFetchStatusIsPreserved(t *testing.T) {
 	}
 }
 
+func TestWebFetchExtractsReadableHTML(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><nav>menu</nav><article><h1>Useful &amp; clear</h1><p>Readable page text.</p><script>secret()</script></article></html>"))
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+	_, got, err := fetchWebContent(context.Background(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Useful & clear") || !strings.Contains(got, "Readable page text.") || strings.Contains(got, "menu") || strings.Contains(got, "secret()") {
+		t.Fatalf("unexpected extracted text: %q", got)
+	}
+}
+
 // toolsContextForTest returns the zero context; ValidateInput must not
 // depend on any runtime state.
 func toolsContextForTest() tools.Context {
 	return tools.Context{}
+}
+
+func TestWebFetchEmptyAppShellIsNotSuccess(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte("<html><script>loadApp()</script><nav>Navigation</nav></html>"))
+	}))
+	defer server.Close()
+	t.Setenv(allowPrivateFetchEnv, "1")
+	if _, _, err := fetchWebContent(t.Context(), server.URL); err == nil || !strings.Contains(err.Error(), "no readable text") {
+		t.Fatal(err)
+	}
 }
