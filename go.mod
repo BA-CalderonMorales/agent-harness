@@ -1,6 +1,6 @@
 module github.com/BA-CalderonMorales/agent-harness
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/atotto/clipboard v0.1.4
@@ -56,7 +56,7 @@ require (
 	github.com/yuin/goldmark v1.8.2 // indirect
 	github.com/yuin/goldmark-emoji v1.0.6 // indirect
 	golang.org/x/mod v0.42.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
