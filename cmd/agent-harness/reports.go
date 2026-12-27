@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/audit"
-	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
 	"strings"
 )
@@ -43,7 +43,7 @@ func (app *App) formatConfig() string {
 	sb.WriteString(sprintf("  Execution Mode:  %s\n", app.executionMode))
 	sb.WriteString(sprintf("  API Key:         %s\n", keyDisplay(app.config.APIKey)))
 	sb.WriteString(sprintf("  Key Source:      %s\n", keySource(app.config.APIKey)))
-	sb.WriteString(sprintf("  Credential Store: %s\n", config.SecureConfigPath()))
+	sb.WriteString(sprintf("  Credential Store: %s\n", secure.SecureConfigPath()))
 	return sb.String()
 }
 

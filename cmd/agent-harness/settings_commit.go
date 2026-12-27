@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 )
 
@@ -116,7 +117,7 @@ func (app *App) commitConfigChange() {
 // storedModelForProvider reads the last model used with a provider
 // from the encrypted store. Empty when the store holds none.
 func (app *App) storedModelForProvider(provider string) string {
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if secureCfg, err := credManager.LoadSecure(); err == nil && secureCfg != nil {
 		if m, ok := secureCfg.ProviderModels[provider]; ok {
 			return m
@@ -132,10 +133,10 @@ func (app *App) storeProviderModel(provider, model string) {
 	if provider == "" || model == "" {
 		return
 	}
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	existing, err := credManager.LoadSecure()
 	if err != nil || existing == nil {
-		existing = &config.SecureConfig{Provider: provider, APIKey: provider}
+		existing = &secure.SecureConfig{Provider: provider, APIKey: provider}
 		if config.IsLocalProvider(provider) {
 			existing.APIKey = provider
 		}
@@ -155,10 +156,10 @@ func (app *App) storeProviderModel(provider, model string) {
 // store used to lose them on every provider switch). The narration is
 // returned, not sent.
 func (app *App) saveTypedCredentials(provider, apiKey, model string) string {
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	keys := map[string]string{}
 	models := map[string]string{}
-	var existing *config.SecureConfig
+	var existing *secure.SecureConfig
 	if cfg, err := credManager.LoadSecure(); err == nil && cfg != nil {
 		existing = cfg
 		for p, k := range existing.ProviderKeys {
@@ -171,7 +172,7 @@ func (app *App) saveTypedCredentials(provider, apiKey, model string) string {
 	keys[provider] = apiKey
 	models[provider] = model
 
-	secureCfg := &config.SecureConfig{
+	secureCfg := &secure.SecureConfig{
 		Provider:       provider,
 		APIKey:         apiKey,
 		Model:          model,
@@ -181,14 +182,14 @@ func (app *App) saveTypedCredentials(provider, apiKey, model string) string {
 	if err := credManager.SaveSecure(secureCfg); err != nil {
 		return sprintf("[!] Failed to save credentials: %v", err)
 	}
-	return sprintf("Credentials saved (encrypted at rest, file mode 0600; machine-local key at %s). Store: %s. To source the key from a secrets manager instead, set api_key to a secret://env|file|cmd reference in agent-harness.yml.", config.MachineKeyPath(), config.SecureConfigPath())
+	return sprintf("Credentials saved (encrypted at rest, file mode 0600; machine-local key at %s). Store: %s. To source the key from a secrets manager instead, set api_key to a secret://env|file|cmd reference in agent-harness.yml.", secure.MachineKeyPath(), secure.SecureConfigPath())
 }
 
 // refreshStoredModel updates the stored model for an unchanged stored
 // provider key so a provider switch survives restarts without
 // re-authenticating.
 func (app *App) refreshStoredModel(provider, model string) {
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if secureCfg, err := credManager.LoadSecure(); err == nil && secureCfg.Provider == provider {
 		secureCfg.Model = model
 		_ = credManager.SaveSecure(secureCfg)

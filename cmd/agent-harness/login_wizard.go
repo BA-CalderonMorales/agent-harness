@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 )
@@ -202,7 +203,7 @@ func (app *App) applyLoginCredentials(provider, apiKey, model string) string {
 		return app.saveTypedCredentials(provider, apiKey, model)
 	}
 
-	storedKey, ok := app.storedKeyForProvider(provider, config.NewCredentialManager())
+	storedKey, ok := app.storedKeyForProvider(provider, secure.NewCredentialManager())
 	if ok {
 		// No key typed: use a key that can actually authenticate THIS
 		// provider (env pin, encrypted store, or the config key when it

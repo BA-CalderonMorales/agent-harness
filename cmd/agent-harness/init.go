@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/cli"
@@ -39,7 +40,7 @@ func (app *App) initConfig() error {
 		app.config.APIKey = resolvedKey
 	}
 
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if err := app.loadCredentials(credManager); err != nil {
 		return err
 	}

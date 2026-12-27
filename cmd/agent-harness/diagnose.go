@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"golang.org/x/term"
 )
 
@@ -113,7 +114,7 @@ func runDiagnose() error {
 
 	// 3. Secure credential store
 	fmt.Println(cliInfoStyle.Render("Secure Credential Store"))
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if layeredConfig != nil && config.IsLocalProvider(layeredConfig.Provider) {
 		fmt.Printf("  %s Skipped for local provider\n", cliSuccessStyle.Render("✓"))
 		if credManager.HasSecureCredentials() {

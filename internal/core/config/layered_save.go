@@ -53,7 +53,7 @@ func (ll *LayeredLoader) SaveSettings(source ConfigSource, values map[string]int
 
 	// Write atomically with secure permissions so a crash mid-save cannot
 	// truncate or corrupt the settings file.
-	if err := writeFileSecure(path, append(jsonData, '\n'), 0600); err != nil {
+	if err := WriteFileSecure(path, append(jsonData, '\n'), 0600); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 

@@ -1,6 +1,7 @@
-package config
+package secure
 
 import (
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"os"
 	"path/filepath"
 	"testing"
@@ -58,7 +59,7 @@ func TestSecureConfigPathDefaultLocationUnchanged(t *testing.T) {
 	if got := SecureConfigPath(); got != want {
 		t.Fatalf("SecureConfigPath = %q, want the default store %q", got, want)
 	}
-	if got := ConfigHome(); filepath.Dir(SecureConfigPath()) != got {
+	if got := config.ConfigHome(); filepath.Dir(SecureConfigPath()) != got {
 		t.Fatalf("store dir %q must equal ConfigHome %q", filepath.Dir(SecureConfigPath()), got)
 	}
 }

@@ -7,12 +7,13 @@
 // 4. Proper file permissions (0600)
 // 5. Transparent migration from plaintext
 
-package config
+package secure
 
 import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"os"
 	"path/filepath"
 )
@@ -75,13 +76,13 @@ func NewCredentialManager() *CredentialManager {
 // the literal ~/.config/agent-harness, which meant every profile shared
 // one file and a login in one clobbered another's keys.
 func SecureConfigPath() string {
-	return filepath.Join(ConfigHome(), "credentials.enc")
+	return filepath.Join(config.ConfigHome(), "credentials.enc")
 }
 
 // LegacyConfigPath returns the pre-store plaintext credential path under
 // the resolved config home.
 func LegacyConfigPath() string {
-	return filepath.Join(ConfigHome(), "config.json")
+	return filepath.Join(config.ConfigHome(), "config.json")
 }
 
 // HasSecureCredentials checks if encrypted credentials exist
@@ -137,7 +138,7 @@ func (cm *CredentialManager) machineKey() ([]byte, error) {
 	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("failed to create config directory: %w", err)
 	}
-	if err := writeFileSecure(path, key, secureFilePerms); err != nil {
+	if err := config.WriteFileSecure(path, key, secureFilePerms); err != nil {
 		return nil, fmt.Errorf("failed to write machine key: %w", err)
 	}
 	return key, nil
@@ -299,7 +300,7 @@ func (cm *CredentialManager) SaveSecure(cfg *SecureConfig) error {
 	}
 
 	// Write with secure permissions
-	if err := writeFileSecure(cm.configPath, data, secureFilePerms); err != nil {
+	if err := config.WriteFileSecure(cm.configPath, data, secureFilePerms); err != nil {
 		return fmt.Errorf("failed to write secure config: %w", err)
 	}
 

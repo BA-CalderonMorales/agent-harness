@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
@@ -165,7 +166,7 @@ func (d *tuiSettingsDelegate) handleModelChange(value string) {
 
 	// Keep the encrypted store in sync only when it exists; model now
 	// persists via ~/.agent-harness/settings.json so this is optional.
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if credManager.HasSecureCredentials() {
 		if err := credManager.UpdateDefaultModelForProvider(d.app.config.Provider, value); err != nil {
 			d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Warning: failed to save default model: %v", err), Type: "warning"})

@@ -1,4 +1,4 @@
-package config
+package secure
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 
 // defaultConfigRoot is where the config home resolves when no environment
 // override selects another location. It is also the literal root the
-// credential store used before it followed ConfigHome().
+// credential store used before it followed config.ConfigHome().
 func defaultConfigRoot() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

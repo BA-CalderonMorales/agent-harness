@@ -1,10 +1,12 @@
-package config
+package secure
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
 	"runtime"
+
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 )
 
 // MigrateFromLegacy migrates plaintext credentials to secure storage
@@ -15,7 +17,7 @@ func (cm *CredentialManager) MigrateFromLegacy() (*SecureConfig, error) {
 		return nil, fmt.Errorf("failed to read legacy config: %w", err)
 	}
 
-	var fileCfg FileConfig
+	var fileCfg config.FileConfig
 	if err := json.Unmarshal(data, &fileCfg); err != nil {
 		return nil, fmt.Errorf("failed to parse legacy config: %w", err)
 	}
