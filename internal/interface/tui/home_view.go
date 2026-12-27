@@ -171,11 +171,21 @@ func (m *HomeModel) syncScrollToCursor(cursorLine, cursorRows []int) {
 	rowStart := cursorLine[m.actionCursor]
 	rowEnd := rowStart + cursorRows[m.actionCursor]
 
+	// On the last selectable row, include trailing non-selectable content
+	// (the Project card when no sessions follow) in the block so it can
+	// be scrolled into view while the focused row stays visible.
+	if m.actionCursor == len(cursorLine)-1 && m.viewport.TotalLineCount() > rowEnd {
+		rowEnd = m.viewport.TotalLineCount()
+	}
+
 	offset := m.viewport.YOffset
 	if rowStart < offset {
 		offset = rowStart
 	} else if rowEnd > offset+m.viewport.Height {
 		offset = rowEnd - m.viewport.Height
+	}
+	if offset > rowStart {
+		offset = rowStart
 	}
 
 	maxOffset := m.viewport.TotalLineCount() - m.viewport.Height

@@ -65,6 +65,31 @@ func TestHomeNarrowPutsActionsBeforeProject(t *testing.T) {
 	}
 }
 
+// TestHomeTrailingProjectCardReachableWithoutSessions: with no sessions
+// after Quick Actions, moving to the last action must still reveal the
+// Project card below it instead of stranding its tail off-screen.
+func TestHomeTrailingProjectCardReachableWithoutSessions(t *testing.T) {
+	m := NewHomeModel()
+	m.Init()
+	m.SetProjectInfo(ProjectInfo{
+		Name:          "agent-harness",
+		Type:          "Go",
+		GitBranch:     "feat/tui-ux-pass",
+		GitCommit:     "abcdef123456",
+		HasChanges:    true,
+		LastCommitMsg: "feat(tui): ship the pass",
+	})
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 17})
+	if view := SanitizeANSI(m.View()); !strings.Contains(view, "Quick Actions") {
+		t.Fatalf("actions not visible before scrolling:\n%s", view)
+	}
+	m.GotoBottom()
+	view := SanitizeANSI(m.View())
+	if !strings.Contains(view, "Export session") || !strings.Contains(view, "Last commit") {
+		t.Fatalf("project card tail unreachable from the last action:\n%s", view)
+	}
+}
+
 // TestHeaderDropsSubtitleBeforeClipping: a header wider than its row
 // drops the subtitle first so the title stays whole, and only an
 // oversized title is cut, with an ellipsis.
