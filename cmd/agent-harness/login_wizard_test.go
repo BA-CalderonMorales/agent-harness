@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,6 +215,64 @@ func TestCompleteLoginGreetsWithFreshSession(t *testing.T) {
 	}
 	if len(old.Messages) != 1 {
 		t.Fatalf("previous session has %d messages, want 1", len(old.Messages))
+	}
+}
+
+// TestCompleteLoginAbortsWhenOutgoingSessionSaveFails: a failed save of
+// the outgoing session must stop the connection switch before the new
+// provider, client, and model are committed.
+func TestCompleteLoginAbortsWhenOutgoingSessionSaveFails(t *testing.T) {
+	root := t.TempDir()
+	testenv.SetHome(t, root)
+	sessionsDir := filepath.Join(root, "sessions")
+	t.Setenv("AGENT_HARNESS_SESSION_DIR", sessionsDir)
+
+	sm, err := state.NewSessionManagerForProject(root)
+	if err != nil {
+		t.Fatalf("NewSessionManagerForProject() error = %v", err)
+	}
+	app := &App{
+		config:         &config.LayeredConfig{Provider: "openai", Model: "gpt-4o", PermissionMode: config.PermissionWorkspaceWrite},
+		sessionManager: sm,
+		costTracker:    usage.NewCostTracker(),
+		cwd:            root,
+	}
+	app.session = sm.CreateSession("gpt-4o")
+	app.session.AddMessage(types.Message{
+		UUID:      "msg-1",
+		Role:      types.RoleUser,
+		Timestamp: time.Now(),
+		Content:   []types.ContentBlock{types.TextBlock{Text: "keep me"}},
+	})
+	if _, err := sm.SaveCurrent(); err != nil {
+		t.Fatalf("SaveCurrent() error = %v", err)
+	}
+	oldID := app.session.ID
+
+	// Replace the project's session directory with a file so the next
+	// SaveCurrent fails before it can append anything.
+	entries, err := os.ReadDir(sessionsDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ReadDir(%s) = %v, %v; want one project directory", sessionsDir, entries, err)
+	}
+	projectDir := filepath.Join(sessionsDir, entries[0].Name())
+	if err := os.RemoveAll(projectDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projectDir, []byte("blocked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app.completeLogin("local", "", "new-model", tui.NewApp())
+
+	if app.config.Provider != "openai" || app.config.Model != "gpt-4o" {
+		t.Fatalf("connection changed after failed save: provider=%q model=%q", app.config.Provider, app.config.Model)
+	}
+	if app.session == nil || app.session.ID != oldID || app.session.Model != "gpt-4o" {
+		t.Fatalf("session changed after failed save: %+v", app.session)
+	}
+	if sm.GetCurrent() != app.session {
+		t.Fatal("session manager no longer anchors on the outgoing session")
 	}
 }
 
