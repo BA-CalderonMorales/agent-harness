@@ -1,4 +1,4 @@
-package builtin
+package bash
 
 import (
 	"context"
@@ -168,4 +168,22 @@ func processExists(pid int) bool {
 		}
 	}
 	return true
+}
+
+func TestBashPreservesExitStatusWhenOutputTruncated(t *testing.T) {
+	cmd := "i=1; while [ $i -le 450 ]; do echo line-$i; i=$((i+1)); done; exit 3"
+	result, err := runBashCommand(context.Background(), cmd, 5000, nil)
+	if err != nil {
+		t.Fatalf("runBashCommand() error = %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("expected IsError=true for exit 3")
+	}
+	out, _ := result.Data.(string)
+	if !strings.Contains(out, "[Output truncated:") {
+		t.Fatalf("expected truncation notice, got tail: %q", out[max(0, len(out)-120):])
+	}
+	if !strings.Contains(out, "[exit status:") {
+		t.Fatalf("truncation stripped exit status marker: %q", out[max(0, len(out)-120):])
+	}
 }

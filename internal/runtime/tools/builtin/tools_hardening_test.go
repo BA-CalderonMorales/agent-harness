@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/output"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -151,28 +152,10 @@ func TestFileEditNormalizesCurlyQuotesAndPreservesExecutableMode(t *testing.T) {
 	}
 }
 
-func TestBashPreservesExitStatusWhenOutputTruncated(t *testing.T) {
-	cmd := "i=1; while [ $i -le 450 ]; do echo line-$i; i=$((i+1)); done; exit 3"
-	result, err := runBashCommand(context.Background(), cmd, 5000, nil)
-	if err != nil {
-		t.Fatalf("runBashCommand() error = %v", err)
-	}
-	if !result.IsError {
-		t.Fatal("expected IsError=true for exit 3")
-	}
-	out, _ := result.Data.(string)
-	if !strings.Contains(out, "[Output truncated:") {
-		t.Fatalf("expected truncation notice, got tail: %q", out[max(0, len(out)-120):])
-	}
-	if !strings.Contains(out, "[exit status:") {
-		t.Fatalf("truncation stripped exit status marker: %q", out[max(0, len(out)-120):])
-	}
-}
-
 func TestTruncateOutputPreservesValidUTF8(t *testing.T) {
 	// 4-byte emoji repeated so slicing at raw byte boundary would split a rune.
 	input := strings.Repeat("🔥", 20)
-	got := truncateOutput(input, 10, 100, "chars", "lines")
+	got := output.Truncate(input, 10, 100, "chars", "lines")
 	if !utf8.ValidString(got) {
 		t.Fatalf("truncateOutput produced invalid UTF-8: %q", got)
 	}

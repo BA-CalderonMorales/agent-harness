@@ -1,8 +1,9 @@
-package builtin
+package bash
 
 import (
 	"bytes"
 	"context"
+	toolout "github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/output"
 	"os/exec"
 	"strings"
 	"sync"
@@ -81,7 +82,7 @@ func runBashCommand(ctx context.Context, cmdStr string, timeoutMs int, onProgres
 
 	// Truncate command output BEFORE appending the failure/timeout marker so
 	// verbose failing commands never lose their exit status or timeout reason.
-	result = truncateBashOutput(result)
+	result = toolout.Bash(result)
 	if bufferTruncated && !strings.Contains(result, "[Output truncated:") {
 		result += "\n\n[Output truncated: exceeded buffer limit]"
 	}

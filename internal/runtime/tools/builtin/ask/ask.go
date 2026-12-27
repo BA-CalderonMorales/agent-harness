@@ -1,4 +1,4 @@
-package builtin
+package ask
 
 import (
 	"bufio"
@@ -40,7 +40,7 @@ var AskUserQuestionTool = tools.NewTool(tools.Tool{
 		InterruptBehavior:       func() string { return "block" },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		q := getString(input, "question")
+		q := tools.GetString(input, "question")
 		if q == "" {
 			return tools.ValidationResult{Valid: false, Message: "question is required"}
 		}
@@ -68,7 +68,7 @@ var AskUserQuestionTool = tools.NewTool(tools.Tool{
 // reader races Bubble Tea for keystrokes. The AskUser callback exists so
 // the TUI owns both the rendering and the input.
 func askUser(input map[string]any, ctx tools.Context) (tools.ToolResult, error) {
-	question := getString(input, "question")
+	question := tools.GetString(input, "question")
 	options := questionOptions(input["options"])
 
 	if ctx.AskUser != nil {

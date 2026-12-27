@@ -1,4 +1,4 @@
-package builtin
+package bash
 
 import (
 	"strings"
@@ -53,7 +53,7 @@ var BashTool = tools.NewTool(tools.Tool{
 	Call: func(input map[string]any, ctx tools.Context, canUseTool tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
 		cmdStr := input["command"].(string)
 		timeoutMs := 60000
-		if t, ok := getNumber(input, "timeout"); ok {
+		if t, ok := tools.GetNumber(input, "timeout"); ok {
 			timeoutMs = int(t)
 		}
 
