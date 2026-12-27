@@ -347,7 +347,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		// after a switch started a new probe: only the newest generation
 		// may update readiness, or stale verdicts clobber the live one.
 		if msg.Gen != 0 && msg.Gen < a.providerReadinessGen {
-			return a, nil
+			return a, a.listenForMessages()
 		}
 		a.providerReadiness = msg.Readiness
 		a.providerReadinessMsg = msg.Message

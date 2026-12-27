@@ -47,3 +47,17 @@ func TestIdleTickDoesNotStartAnotherStreamListener(t *testing.T) {
 		t.Fatal("idle timer tick should not start a competing message listener")
 	}
 }
+
+func TestStaleProbeContinuesListening(t *testing.T) {
+	a := NewApp()
+	a.providerReadinessGen = 2
+	_, next := a.Update(ProviderReadinessMsg{Gen: 1, Readiness: 1})
+	if next == nil {
+		t.Fatal("stale probe consumed the only listener")
+	}
+	a.Send(ProviderReadinessMsg{Gen: 2, Readiness: 2})
+	a.Update(next())
+	if a.providerReadiness != 2 {
+		t.Fatal("lost current result")
+	}
+}
