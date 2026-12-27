@@ -60,7 +60,7 @@ func (c ProviderErrorCategory) String() string {
 // failure differently ("connection refused", "network unreachable",
 // "dial tcp"), so the patterns stay loose.
 func ClassifyProviderError(errStr string) ProviderErrorCategory {
-	s := strings.ToLower(errStr)
+	s := strings.ToLower(stripOriginalProviderError(errStr))
 	// Only interpret a status in HTTP context. Token counts can contain
 	// the same digits (for example, "4014 new prompt tokens"). A status
 	// marker may sit inside a loop recovery wrapper, so scan for a
@@ -111,6 +111,19 @@ func ClassifyProviderError(errStr string) ProviderErrorCategory {
 		return ProviderErrModelNotFound
 	}
 	return ProviderErrUnknown
+}
+
+// stripOriginalProviderError drops the trailing "(original: ...)" refusals
+// the loop appends when recovery fails, so the terminal retry error decides
+// the category instead of the refusal that started recovery.
+func stripOriginalProviderError(s string) string {
+	for {
+		i := strings.LastIndex(s, " (original: ")
+		if i < 0 {
+			return s
+		}
+		s = s[:i]
+	}
 }
 
 func isASCIIAlphaNum(b byte) bool {

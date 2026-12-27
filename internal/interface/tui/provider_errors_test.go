@@ -176,3 +176,24 @@ func TestWrappedRecoveryStatusIsClassified(t *testing.T) {
 		}
 	}
 }
+
+// TestRecoveryClassificationUsesTerminalFailure: the retry error decides the
+// category; an "(original: ...)" context refusal must not mask a connection
+// failure, while a terminal context failure still gets context guidance.
+func TestRecoveryClassificationUsesTerminalFailure(t *testing.T) {
+	conn := "recovery failed after 2 attempts: dial tcp 127.0.0.1:8080: connect: connection refused (original: LLM API error 400: context_length_exceeded)"
+	if got := ClassifyProviderError(conn); got != ProviderErrConnection {
+		t.Fatalf("connection retry failure with context refusal = %v, want connection", got)
+	}
+	feedback := ProviderErrorFeedback(ProviderErrConnection, conn, true)
+	if !strings.Contains(feedback, "local model server") || strings.Contains(feedback, "exceeded the model") {
+		t.Fatalf("connection retry failure used context guidance: %q", feedback)
+	}
+	terminalContext := "recovery failed after 1 attempts: LLM API error 400: context_length_exceeded (original: LLM API error 400: context_length_exceeded)"
+	if got := ClassifyProviderError(terminalContext); got != ProviderErrContext {
+		t.Fatalf("terminal context retry failure = %v, want context", got)
+	}
+	if got := ClassifyProviderError("LLM API error 400: context_length_exceeded"); got != ProviderErrContext {
+		t.Fatalf("plain context error = %v, want context", got)
+	}
+}
