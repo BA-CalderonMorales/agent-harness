@@ -59,7 +59,7 @@ and the tests next to `tool_permissions.go` for precedence and exceptions.
 
 Tool descriptors live in `internal/runtime/tools/tool.go`; built-ins are
 registered in `cmd/agent-harness/tools_init.go`. The live shell executor is
-`internal/runtime/tools/builtin/bash_exec.go`, including platform-specific
+`internal/runtime/tools/builtin/bash/bash_exec.go`, including platform-specific
 process helpers. Do not substitute the `internal/pkg/bash` helper or infer
 containment from the `internal/pkg/sandbox` name.
 

@@ -1,4 +1,4 @@
-package builtin
+package web
 
 import (
 	"context"
@@ -29,7 +29,7 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		IsReadOnly:        func(map[string]any) bool { return true },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		url := getString(input, "url")
+		url := tools.GetString(input, "url")
 		if url == "" {
 			return tools.ValidationResult{Valid: false, Message: "valid http/https URL is required"}
 		}
@@ -42,7 +42,7 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		url := getString(input, "url")
+		url := tools.GetString(input, "url")
 		status, content, err := fetchWebContent(ctx.AbortController, url)
 		if err != nil {
 			return tools.ToolResult{}, err

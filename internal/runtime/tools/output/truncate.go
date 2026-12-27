@@ -1,4 +1,4 @@
-package builtin
+package output
 
 import (
 	"fmt"
@@ -16,17 +16,17 @@ const (
 )
 
 // truncateBashOutput truncates bash output to safe limits.
-func truncateBashOutput(output string) string {
-	return truncateOutput(output, maxBashOutputChars, maxBashOutputLines, "chars", "lines")
+func Bash(output string) string {
+	return Truncate(output, maxBashOutputChars, maxBashOutputLines, "chars", "lines")
 }
 
 // truncateReadOutput truncates file read output to safe limits.
-func truncateReadOutput(output string) string {
-	return truncateOutput(output, maxReadOutputChars, maxReadOutputLines, "chars", "lines")
+func Read(output string) string {
+	return Truncate(output, maxReadOutputChars, maxReadOutputLines, "chars", "lines")
 }
 
 // truncateOutput truncates by both character and line count, whichever is exceeded first.
-func truncateOutput(output string, maxChars, maxLines int, unitChars, unitLines string) string {
+func Truncate(output string, maxChars, maxLines int, unitChars, unitLines string) string {
 	lines := strings.Split(output, "\n")
 	truncatedByLines := false
 	if len(lines) > maxLines {

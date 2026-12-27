@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/output"
 	"io"
 	"os"
 	stdpath "path"
@@ -136,7 +137,7 @@ var FileReadTool = tools.NewTool(tools.Tool{
 		fs.DefaultStaleTracker.RecordRead(path, data, readInfo)
 
 		// Truncate large outputs to prevent context overflow
-		content = truncateReadOutput(content)
+		content = output.Read(content)
 
 		// Cache the result
 		fs.DefaultCache.Set(cacheKey, content)

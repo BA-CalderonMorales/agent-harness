@@ -1,4 +1,4 @@
-package builtin
+package web
 
 import (
 	"errors"
@@ -27,7 +27,7 @@ var WebSearchTool = tools.NewTool(tools.Tool{
 		IsOpenWorld:       func(map[string]any) bool { return true },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		if getString(input, "query") == "" {
+		if tools.GetString(input, "query") == "" {
 			return tools.ValidationResult{Valid: false, Message: "query is required"}
 		}
 		return tools.ValidationResult{Valid: true}
