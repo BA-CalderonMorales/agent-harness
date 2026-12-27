@@ -9,7 +9,7 @@ straight to the provider without tool execution or session history.
 | Connect on Home | `internal/interface/tui/login_dialog.go` and `cmd/agent-harness/login_wizard.go` | An advertised model can fail to load. Check `local_reply_test.go` in the TUI package. |
 | Check or ask in a pipe | `internal/interface/cli/setup.go` and `ask.go` | Stdin can remain open after cancellation. Formatting alone is an empty reply. See `headless_test.go`. |
 | Send a chat message | `cmd/agent-harness/agent_turn.go` and `internal/agent/prompt/` | Tool schemas count towards the token budget. See `prompt/tokens_test.go` and `loop/budget_test.go`. |
-| Approve a tool | `internal/agent/loop/executor_run.go` and `cmd/agent-harness/request_approval.go` | Two parallel reads share one dialog. See `parallel_approval_test.go`. |
+| Approve a tool | `internal/agent/loop/executor/executor_run.go` and `cmd/agent-harness/request_approval.go` | Two parallel reads share one dialog. See `parallel_approval_test.go`. |
 | Recover from a long turn | `internal/agent/loop/compaction.go` and `record_compaction.go` | Retain tool outcomes across compaction. See `loop/record_compaction_test.go`. |
 | Stop a turn | `internal/interface/tui/chat_update.go` and `internal/agent/loop/stream.go` | Late chunks must not enter the next turn. See `chat_cancel_leak_test.go`. |
 | Resume or delete | `internal/core/state/` and `cmd/agent-harness/sessions_delegate.go` | Keep the active model when resuming and stay on Sessions after deleting. See `sessions_delegate_test.go`. |

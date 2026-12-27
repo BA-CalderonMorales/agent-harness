@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	svcmcp "github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
@@ -30,7 +31,7 @@ func TestMCPDenialAndUnavailableCheckpointNeverReachServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			tool := mcptool.Wrap(mgr.AllToolDefs()[0], mgr)
-			_, err = runSingleTool(tools.Context{AbortController: context.Background()},
+			_, err = executor.RunSingleTool(tools.Context{AbortController: context.Background()},
 				types.ToolUseBlock{ID: "denied", Name: tool.Name, Input: map[string]any{}},
 				types.Message{}, []tools.Tool{tool},
 				func(string, map[string]any, tools.Context) (tools.PermissionDecision, error) {

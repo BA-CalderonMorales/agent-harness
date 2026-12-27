@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
@@ -291,7 +292,7 @@ func (l *Loop) queryLoop(ctx context.Context, params QueryParams, state *loopSta
 
 		// Execute tools
 		if l.Config.StreamingToolExecution {
-			executor := NewStreamingToolExecutor(params.ToolUseContext.Options.Tools, params.CanUseTool, turnToolCtx)
+			executor := executor.NewStreamingToolExecutor(params.ToolUseContext.Options.Tools, params.CanUseTool, turnToolCtx)
 			for _, tu := range toolUses {
 				executor.AddTool(tu, *assistantMsg)
 			}
@@ -358,7 +359,7 @@ func (l *Loop) queryLoop(ctx context.Context, params QueryParams, state *loopSta
 			}
 		} else {
 			// Batch execution
-			results, execErr := runToolsBatch(ctx, toolUses, *assistantMsg, turnToolCtx, params.CanUseTool)
+			results, execErr := executor.RunToolsBatch(ctx, toolUses, *assistantMsg, turnToolCtx, params.CanUseTool)
 			if execErr != nil {
 				_ = execErr
 			}

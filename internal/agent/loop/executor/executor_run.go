@@ -1,4 +1,4 @@
-package loop
+package executor
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func findTool(defs []tools.Tool, name string) (tools.Tool, bool) {
+func FindTool(defs []tools.Tool, name string) (tools.Tool, bool) {
 	for _, t := range defs {
 		if t.Name == name {
 			return t, true
@@ -27,8 +27,8 @@ func isBashTool(name string) bool {
 }
 
 // runSingleTool executes one tool call.
-func runSingleTool(ctx tools.Context, block types.ToolUseBlock, assistantMsg types.Message, defs []tools.Tool, canUseTool tools.CanUseToolFn, onProgress tools.OnProgress) (types.Message, error) {
-	toolDef, toolFound := findTool(defs, block.Name)
+func RunSingleTool(ctx tools.Context, block types.ToolUseBlock, assistantMsg types.Message, defs []tools.Tool, canUseTool tools.CanUseToolFn, onProgress tools.OnProgress) (types.Message, error) {
+	toolDef, toolFound := FindTool(defs, block.Name)
 
 	// Work on a private input map so canonicalization hooks cannot mutate the
 	// assistant message or another policy layer's view of the proposal.
@@ -89,7 +89,7 @@ func runSingleTool(ctx tools.Context, block types.ToolUseBlock, assistantMsg typ
 	}
 
 	if !toolFound {
-		decisionErr := fmt.Errorf("Error: No such tool available: %s", block.Name)
+		decisionErr := fmt.Errorf("error: No such tool available: %s", block.Name)
 		if err := auditEvent("decision", tools.Deny, decisionErr.Error(), 0, decisionErr); err != nil {
 			return types.Message{}, fmt.Errorf("%v (decision audit failed: %w)", decisionErr, err)
 		}
@@ -264,10 +264,10 @@ func mergePermissionDecisions(global, local tools.PermissionDecision) tools.Perm
 }
 
 // runToolsBatch executes a batch of tools with partitioning.
-func runToolsBatch(ctx context.Context, blocks []types.ToolUseBlock, assistantMsg types.Message, toolCtx tools.Context, canUseTool tools.CanUseToolFn) ([]types.Message, error) {
+func RunToolsBatch(ctx context.Context, blocks []types.ToolUseBlock, assistantMsg types.Message, toolCtx tools.Context, canUseTool tools.CanUseToolFn) ([]types.Message, error) {
 	var out []types.Message
 	for _, block := range blocks {
-		msg, err := runSingleTool(toolCtx, block, assistantMsg, toolCtx.Options.Tools, canUseTool, nil)
+		msg, err := RunSingleTool(toolCtx, block, assistantMsg, toolCtx.Options.Tools, canUseTool, nil)
 		if err != nil {
 			msg = types.Message{
 				Role:    types.RoleUser,

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
@@ -273,7 +274,7 @@ func TestOversizedToolResultKeepsHeadTailAndDurableReceipt(t *testing.T) {
 		},
 	})
 
-	message, err := runSingleTool(
+	message, err := executor.RunSingleTool(
 		tools.Context{AbortController: context.Background()},
 		types.ToolUseBlock{ID: "large-1", Name: largeTool.Name, Input: map[string]any{}},
 		types.Message{UUID: "assistant-1"},
@@ -284,7 +285,7 @@ func TestOversizedToolResultKeepsHeadTailAndDurableReceipt(t *testing.T) {
 		nil,
 	)
 	if err != nil {
-		t.Fatalf("runSingleTool() error = %v", err)
+		t.Fatalf("executor.RunSingleTool() error = %v", err)
 	}
 
 	result, ok := message.Content[0].(types.ToolResultBlock)
