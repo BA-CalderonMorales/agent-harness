@@ -41,6 +41,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 		return
 	}
 
+	target := tui.ReplyTarget{Provider: app.config.Provider, Model: app.session.Model, Endpoint: app.config.EndpointURL}
 	tuiApp.Send(tui.AgentStartMsg{Timestamp: time.Now()})
 	turnStarted := time.Now()
 	// Show connecting state so user knows something is happening
@@ -61,7 +62,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 
 	toolCtx := tools.Context{
 		Options: tools.Options{
-			MainLoopModel: app.session.Model,
+			MainLoopModel: target.Model,
 			Tools:         turnTools,
 			Debug:         false,
 		},
@@ -95,7 +96,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 
 	stream, err := app.loop.Query(ctx, params)
 	if err != nil {
-		tuiApp.Send(tui.AgentErrorMsg{Error: err, Timestamp: time.Now()})
+		tuiApp.Send(tui.AgentErrorMsg{Target: target, Error: err, Timestamp: time.Now()})
 		return
 	}
 
@@ -157,7 +158,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 			if _, err := app.sessionManager.SaveCurrent(); err != nil {
 				persistenceErr = fmt.Errorf("persist compacted session: %w", err)
 				cancel()
-				tuiApp.Send(tui.AgentErrorMsg{
+				tuiApp.Send(tui.AgentErrorMsg{Target: target,
 					Error:     persistenceErr,
 					Timestamp: time.Now(),
 				})
@@ -231,7 +232,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 			// the full provider sentence and limit metadata for diagnosis.
 			diag.Errorf("provider.stream", "%v", e.Error)
 			if !settlementSent {
-				tuiApp.Send(tui.AgentErrorMsg{Error: e.Error, Timestamp: time.Now()})
+				tuiApp.Send(tui.AgentErrorMsg{Target: target, Error: e.Error, Timestamp: time.Now()})
 				settlementSent = true
 			}
 		case types.StreamTerminal:
@@ -256,7 +257,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 				err = fmt.Errorf("agent turn ended: %s", terminal.Reason)
 			}
 			diag.Errorf("provider.turn", "%v", err)
-			tuiApp.Send(tui.AgentErrorMsg{Error: err, Timestamp: time.Now()})
+			tuiApp.Send(tui.AgentErrorMsg{Target: target, Error: err, Timestamp: time.Now()})
 		}
 		return
 	}
@@ -274,7 +275,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 	app.costTracker.CompleteTurn()
 	app.refreshTelemetry(tuiApp)
 
-	tuiApp.Send(tui.AgentDoneMsg{
+	tuiApp.Send(tui.AgentDoneMsg{Target: target,
 		FullResponse: responseText.String(),
 		ToolCalls:    toolCallCount,
 		Timestamp:    time.Now(),

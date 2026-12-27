@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 )
 
@@ -39,7 +41,11 @@ func (app *App) formatReadinessReport() string {
 		sb.WriteString("\nNext: ")
 		sb.WriteString(next)
 	} else {
-		sb.WriteString("\nEverything checks out.")
+		if config.IsLocalProvider(app.config.Provider) {
+			sb.WriteString("\nCatalog checked. Run agent-harness setup --test to verify a local reply.")
+		} else {
+			sb.WriteString("\nEverything checks out.")
+		}
 	}
 	return sb.String()
 }
@@ -78,7 +84,9 @@ func (app *App) readinessLines() []readinessLine {
 	if app.config.APIKey != "" {
 		key = "set"
 	}
-	if key == "" {
+	if config.IsLocalProvider(provider) {
+		lines = append(lines, readinessLine{status: "ok", label: "api key", detail: "not required for local inference"})
+	} else if key == "" {
 		lines = append(lines, readinessLine{
 			status: "warn",
 			label:  "api key",
@@ -94,13 +102,17 @@ func (app *App) readinessLines() []readinessLine {
 	case llm.ProviderReady:
 		lines = append(lines, readinessLine{status: "ok", label: "endpoint", detail: message})
 	case llm.ProviderWarning:
-		lines = append(lines, readinessLine{status: "warn", label: "endpoint", detail: message})
+		lines = append(lines, readinessLine{status: "warn", label: "endpoint", detail: message, fix: "Open /login and choose a listed model."})
 	default:
+		fix := "check AH_ENDPOINT_URL and your network, then run /diagnose"
+		if config.IsLocalProvider(provider) {
+			fix = config.LocalStep(provider)
+		}
 		lines = append(lines, readinessLine{
 			status: "fail",
 			label:  "endpoint",
 			detail: message,
-			fix:    "check AH_ENDPOINT_URL and your network, then run /diagnose",
+			fix:    fix,
 		})
 	}
 
@@ -145,5 +157,6 @@ func (app *App) probeProvider() (llm.ProviderReadiness, string) {
 		provider = "local"
 	}
 	prober := llm.NewHTTPProber(provider, app.config.APIKey, app.config.EndpointURL)
+	prober.Model = app.session.Model
 	return prober.Probe(context.Background())
 }

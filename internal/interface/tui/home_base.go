@@ -21,7 +21,7 @@ import (
 // homeBaseStrip renders the strip. Two lines, and it degrades: a narrow
 // pane keeps the workspace and drops the rest.
 func (m HomeModel) homeBaseStrip(width int) string {
-	if width <= 0 {
+	if width <= 2 {
 		return ""
 	}
 
@@ -62,17 +62,16 @@ func (m HomeModel) homeBaseStrip(width int) string {
 
 	// Line two: where you have been. One mark per session, filled when
 	// the session has something unread.
-	marks := make([]string, 0, len(m.sessions))
-	for _, session := range m.sessions {
+	visible := m.sessions[:min(8, len(m.sessions))]
+	marks := make([]string, 0, len(visible))
+	for _, session := range visible {
 		if session.UnreadableCount > 0 {
 			marks = append(marks, ModePromptStyle.Render("▪"))
 			continue
 		}
 		marks = append(marks, HelpDimStyle.Render("▫"))
 	}
-	if len(marks) > 8 {
-		marks = marks[:8]
-	}
+
 	trail := ""
 	if len(m.sessions) > 0 {
 		trail = fmt.Sprintf("%s  %d %s", strings.Join(marks, " "), len(m.sessions), pluralSessions(len(m.sessions)))
@@ -84,7 +83,13 @@ func (m HomeModel) homeBaseStrip(width int) string {
 	// The strip is always two lines, so the pinned chrome has a fixed
 	// height and the scroll window under it does not jump when the
 	// session count changes.
-	return line + "\n  " + trail
+	if len(m.sessions) == 0 && !m.setupRequired {
+		trail = InfoStyle.Render("n  Start a chat")
+		if width >= 44 {
+			trail += HelpDimStyle.Render("    or    ") + InfoStyle.Render("p  Change model")
+		}
+	}
+	return "  " + clipToWidth(line, width-2) + "\n  " + clipToWidth(trail, width-2)
 }
 
 // pluralSessions names the session count the way a person would.

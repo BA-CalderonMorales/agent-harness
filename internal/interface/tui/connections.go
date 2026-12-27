@@ -49,10 +49,28 @@ func connectionItems(cursor int, descriptions bool) []modalItem {
 			marker, style = IndicatorSelected, InfoStyle
 		}
 		lines = append(lines, style.Render(marker+connectionLabel(provider)))
-		if descriptions {
+		if descriptions || i == cursor {
 			lines = append(lines, HelpDimStyle.Render("    "+providerBlurbs[provider]))
 		}
 		items = append(items, modalItem{lines: lines})
 	}
 	return items
+}
+
+// loginProviders are the selectable providers in the modal.
+var loginProviders = []string{"lemonade", "ollama", "flm", "local", "openai", "anthropic", "openrouter", "fireworks", "nvidia", "omniroute"}
+
+// providerBlurbs give each provider a one-line "what is this / pick when"
+// so the first-run user never faces a bare list (requirement #3).
+var providerBlurbs = map[string]string{
+	"lemonade":   "Local model manager with GPU, CPU and NPU backends. No API key.",
+	"local":      "Your own OpenAI-compatible endpoint (default port 8080).",
+	"openai":     "OpenAI hosted models (GPT-4o family) - needs an API key",
+	"anthropic":  "Anthropic Claude models - needs an API key",
+	"openrouter": "One key for many models across vendors",
+	"ollama":     "Ollama on this machine - no API key needed",
+	"flm":        "Direct flm serve (port 52625). For Lemonade choose Lemonade.",
+	"fireworks":  "Fireworks fast hosted inference - needs an API key",
+	"nvidia":     "NVIDIA NIM hosted models (nemotron family)",
+	"omniroute":  "Omniroute: needs API key",
 }

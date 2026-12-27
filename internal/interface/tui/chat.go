@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -401,6 +402,8 @@ func NewChatModel() ChatModel {
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
 	ta.Placeholder = "Type a message..."
+	// A steady caret needs no timer or full-screen redraw while idle.
+	ta.Cursor.SetMode(cursor.CursorStatic)
 	ta.Focus()
 
 	// Style the textarea to match our design system. The base carries the

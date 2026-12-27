@@ -14,6 +14,7 @@ type ProviderErrorCategory int
 
 const (
 	ProviderErrUnknown ProviderErrorCategory = iota
+	ProviderErrLoad
 	ProviderErrTimeout
 	ProviderErrConnection
 	ProviderErrRateLimit
@@ -27,6 +28,8 @@ const (
 // String names the category for diagnostics entries.
 func (c ProviderErrorCategory) String() string {
 	switch c {
+	case ProviderErrLoad:
+		return "model-load"
 	case ProviderErrToolLoop:
 		return "tool-loop"
 	case ProviderErrAgentLimit:
@@ -54,6 +57,8 @@ func (c ProviderErrorCategory) String() string {
 func ClassifyProviderError(errStr string) ProviderErrorCategory {
 	s := strings.ToLower(errStr)
 	switch {
+	case strings.Contains(s, "failed to load model"), strings.Contains(s, "fastflowlm failed to start"):
+		return ProviderErrLoad
 	case strings.HasPrefix(s, "tool repetition limit:"):
 		return ProviderErrToolLoop
 	case strings.Contains(s, "agent turn ended: blocking_limit"), strings.Contains(s, "agent turn ended: max_turns"):
@@ -101,11 +106,16 @@ func isCreditsError(s string) bool {
 // never involve API keys — their hints point at the model server.
 func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLocal bool) string {
 	switch category {
+	case ProviderErrLoad:
+		return "[!] " + errStr + "\n" + LoadRecovery(errStr) + "\nUse /login to change provider or model."
 	case ProviderErrToolLoop:
 		return "[!] " + errStr + "\n\n[>] Review the last tool error and send a corrected path or approach to continue in this session."
 	case ProviderErrAgentLimit:
 		return "[!] The agent reached a work limit. Your conversation is preserved.\n\n[>] Review the limit notice above, then send a follow-up to continue. Use /limit only when the notice identifies a tool-call budget."
 	case ProviderErrTimeout:
+		if isLocal {
+			return "[!] Local model timed out. Check the server logs for model loading progress before retrying."
+		}
 		return "[!] Model timed out. The model may be overloaded or unresponsive.\n\n" +
 			"[>] Try switching models: type /model <name> or press Tab to go to Settings\n" +
 			"[>] Popular alternatives: claude-3-5-sonnet, gpt-4o, deepseek-chat"
@@ -156,4 +166,11 @@ func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLoca
 	return fmt.Sprintf("[!] Error: %s\n\n"+
 		"[>] If the model isn't responding, try: /model <name>\n"+
 		"[>] Or switch models via: Tab → Settings", errStr)
+}
+
+func LoadRecovery(detail string) string {
+	if strings.Contains(strings.ToLower(detail), "fastflowlm") {
+		return "Open lemonade logs. Other FLM models use the same backend."
+	}
+	return "The server could not load the model. Check its runtime logs."
 }

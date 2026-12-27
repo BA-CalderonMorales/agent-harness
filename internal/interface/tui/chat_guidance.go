@@ -15,7 +15,7 @@ import (
 // chatEmptyState renders the panel shown while the transcript has no
 // messages — centered in the pane, Sessions-style: a title, the
 // persona's seed ask, and the keys that move you.
-func chatEmptyState(personaName string, width, height int) string {
+func chatEmptyState(personaName string, width, height int, typing bool) string {
 	p, err := persona.Parse(personaName)
 	if err != nil {
 		p = persona.Default()
@@ -30,12 +30,16 @@ func chatEmptyState(personaName string, width, height int) string {
 		width = 1
 	}
 
+	keys := `"i" to start · "/" commands · "?" help`
+	if typing {
+		keys = "Enter to send · Esc to navigate"
+	}
 	block := strings.Join([]string{
-		HelpTitleStyle.Render("The agent is ready."),
+		HelpTitleStyle.Render("Start a conversation"),
 		"",
-		HelpDimStyle.Render("Ask it to " + p.EmptyStateHint() + "."),
+		HelpDimStyle.Render(p.EmptyStateHint() + "."),
 		"",
-		HelpDimStyle.Render(`"i" to start · "/" commands · "?" help`),
+		HelpDimStyle.Render(keys),
 	}, "\n")
 	return viewPadded(width, height, block)
 }

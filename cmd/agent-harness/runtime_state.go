@@ -39,6 +39,10 @@ func (app *App) rebuildLLMClient() {
 		app.tuiApp.SetModels(app.getModelItems())
 		app.tuiApp.SetRuntimeContext(app.config.Provider, app.config.Effort, app.cwd)
 		prober := llm.NewHTTPProber(app.config.Provider, app.config.APIKey, app.config.EndpointURL)
+		prober.Model = app.config.Model
+		if app.session != nil && app.session.Model != "" {
+			prober.Model = app.session.Model
+		}
 		app.tuiApp.StartProviderProbe(prober)
 	}
 }

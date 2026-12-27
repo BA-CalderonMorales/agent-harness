@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -107,17 +109,31 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 		write(WarningStyle.Render("  "+unreadableSessionWarning(m.unreadableCount)) + "\n")
 	}
 
-	write(m.renderProjectCard())
-
-	// Quick actions
-	write(HeaderSecondary.Render("  Quick Actions") + "\n\n")
+	// Keep actions above the fold. Wide panes can show the project
+	// alongside them without taking rows from recent sessions.
+	project := m.renderProjectCard()
+	wide := m.width >= 96
+	if !wide {
+		write(project)
+	}
+	var actions strings.Builder
+	actions.WriteString(HeaderSecondary.Render("  Quick Actions") + "\n\n")
+	next := line + 2
 	for i := range m.actions {
 		row := m.renderActionRow(i)
-		cursorLine[i] = line
-		cursorRows[i] = strings.Count(row, "\n") + 1
-		write(row)
+		cursorLine[i] = next
+		cursorRows[i] = strings.Count(row, "\n")
+		next += cursorRows[i]
+		actions.WriteString(row)
 	}
-	write("\n")
+	if wide {
+		split := m.width / 2
+		left := lipgloss.NewStyle().Width(split).Render(strings.TrimSuffix(actions.String(), "\n"))
+		right := clipToWidth(strings.TrimRight(project, "\n"), m.width-split)
+		write(lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n\n")
+	} else {
+		write(actions.String() + "\n")
+	}
 
 	// Recent sessions. Every session renders: the viewport scrolls, so
 	// there is no longer a reason to show a three-row window and hide the
@@ -129,7 +145,7 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 			row := m.renderSessionRow(i)
 			flat := len(m.actions) + i
 			cursorLine[flat] = line
-			cursorRows[flat] = strings.Count(row, "\n") + 1
+			cursorRows[flat] = strings.Count(row, "\n")
 			write(row)
 		}
 		write("\n")
@@ -256,6 +272,7 @@ func (m *HomeModel) footerHints() []ActionHint {
 	return fitFooterHints([]ActionHint{
 		{Key: "↑/↓", Desc: "Move (wraps)"},
 		{Key: "Enter", Desc: enter},
+		{Key: "p", Desc: "Provider"},
 		{Key: "d", Desc: "Delete session"},
 		{Key: "g/G", Desc: "Ends"},
 	}, m.width)
@@ -277,16 +294,23 @@ func fitFooterHints(hints []ActionHint, width int) []ActionHint {
 	return hints
 }
 
-// renderSetupBanner renders the misconfigured-provider notice.
+// renderSetupBanner offers recovery for the selected provider.
 func (m *HomeModel) renderSetupBanner() string {
-	var b strings.Builder
-	b.WriteString(ErrorStyle.Render("  [!] Setup Required"))
-	b.WriteString("\n")
-	b.WriteString(HelpDimStyle.Render("  No API key or model configured."))
-	b.WriteString("\n")
-	b.WriteString(HelpDimStyle.Render("  Press l to log in, or set the AH_API_KEY environment variable."))
-	b.WriteString("\n\n")
-	return b.String()
+	title := "[!] Setup Required"
+	action := "Press l to log in or pick a local model."
+	if config.IsLocalProvider(m.provider) {
+		title = "Check local inference"
+		action = config.LocalStep(m.provider)
+	}
+	if m.width < 60 && m.width > 0 {
+		return WarningStyle.Render("  "+title) + "\n" + InfoStyle.Render("  p  Choose local or hosted") + "\n\n"
+	}
+	rows := []string{WarningStyle.Render("  " + title), "  " + action}
+	if m.machine != "" {
+		rows = append(rows, HelpDimStyle.Render("  "+m.machine))
+	}
+	rows = append(rows, InfoStyle.Render("  p  Choose provider  →  model  →  chat"))
+	return clipToWidth(strings.Join(rows, "\n"), m.width) + "\n\n"
 }
 
 func (m *HomeModel) renderProjectCard() string {

@@ -17,7 +17,9 @@
 [![Docs](https://img.shields.io/badge/docs-latest-blue.svg?style=flat-square)](https://github.com/BA-CalderonMorales/agent-harness/blob/main/docs/index.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/BA-CalderonMorales/agent-harness/ci.yml?style=flat-square)](https://github.com/BA-CalderonMorales/agent-harness/actions/workflows/ci.yml)
 
-<img src="docs/demo-tui.gif" alt="Agent Harness live turn: agent mode, tool call, markdown answer" width="100%">
+<img src="docs/demo-tui.gif" alt="On-device Lemonade session showing model choice, approval to read a Go function and a temperature conversion" width="100%">
+
+[View the still](docs/demo-tui.png) · [Record this demo](docs/demo.md) · [Compare local models](evals/npu.md)
 
 </div>
 
@@ -44,9 +46,10 @@ Go requirement are unsupported. See [Android direction](docs/android.md) and
 
 ## Quick Start
 
-Boot the terminal UI, walk the tabs, and talk to a model. The startup wizard
-handles credentials once; the modes, settings, and the full command surface:
-[Usage](docs/usage.md).
+Press `p` on Home, choose your provider and highlight a model. For Lemonade,
+the picker shows task suggestions for [six tested models](evals/npu.md).
+Start with a smaller model for fast replies and leave memory for the conversation.
+Press Enter and type your first question. See [Usage](docs/usage.md) for shortcuts.
 
 ```bash
 # From this repository
@@ -67,9 +70,42 @@ AH_MODEL=nvidia/nemotron-3-super-120b-a12b:free \
 ./build/agent-harness
 ```
 
+## Headless use
+
+With Lemonade running, choose an ID from your server. The following example
+saves the provider and model in your user settings.
+
+```sh
+agent-harness settings set provider lemonade
+agent-harness setup --models
+agent-harness settings set model qwen3.5-dflash2-4b-FLM
+agent-harness setup --test
+agent-harness ask 'Explain goroutines in two sentences.'
+```
+
+`agent-harness setup` checks the selected model against the local catalog without loading weights.
+`listed` means the server advertises the model. `agent-harness setup --test` sends one short
+prompt to the configured local runtime and reports `ready` only after text comes back.
+Add `--json` for scripts. A failed test exits nonzero. Hosted inference is skipped.
+If Lemonade reports that FastFlowLM failed to start, open `lemonade logs` and check
+the backend. Other models marked FLM depend on the same runtime.
+Hosted providers receive the prompt and may charge for it. Local servers need memory for both weights and context.
+
+```bash
+agent-harness ask 'Reply with OK'
+printf '%s' 'Explain a Go channel' | agent-harness ask -
+```
+
+Only the prompt is sent. This command runs without tools, project instructions or session history.
+For Ollama, start the service if needed, run `ollama list`, and substitute an installed name for MODEL.
+
+```bash
+AH_PROVIDER=ollama AH_ENDPOINT_URL=http://127.0.0.1:11434/v1 AH_MODEL=MODEL agent-harness ask 'Reply with OK'
+```
+
 ## Commands
 
-Everything happens inside the TUI: five tabs (`Home`, `Chat`, `Sessions`,
+The TUI has five tabs (`Home`, `Chat`, `Sessions`,
 `Logs`, `Settings`) with vim-style navigation and a slash-command system for
 operations. `/help` lists every command in place; `Ctrl+P` opens the command
 palette.

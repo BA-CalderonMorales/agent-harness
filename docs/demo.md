@@ -1,60 +1,31 @@
-# Demo
+# A real local session
 
-The session shown in the README (`docs/demo-tui.gif`) was recorded with
-[VHS](https://github.com/charmbracelet/vhs) from `scripts/demo/tui.tape`:
+The [README recording](demo-tui.gif) runs Agent Harness against Lemonade with
+Qwen 3.5 DFlash2 4B. The [still](demo-tui.png) comes from the same run.
 
-1. boot via `scripts/demo/demo-boot-live.sh` -- env pins the fireworks
-   provider with the GLM model and a scratch session store, so the TUI
-   lands straight on the Home tab with a clean transcript
-2. Chat tab (`2`) -- the welcome message
-3. `/mode auto` -- the agent mode chip flips and a status flash
-   announces what changed (Shift+Tab cycles the same ring)
-4. the task -- a real turn: the agent runs `ls` through the tool loop
-   and answers with a markdown table
-5. `Ctrl+C` -- leave
+The tour opens on Home. Press `p` to compare two models, choose DFlash2 and
+ask what `convert.go` does. Approve one file read. The follow-up asks for
+the result at 20 °C. The answer should be 68 °F.
 
-No mock server: the turn is the showcase. The fireworks API key comes
-from the encrypted credential store (configure once via `/login`);
-nothing is persisted from the recording itself.
+## Record it
 
-`scripts/demo/demo-boot.sh` + `scripts/demo/mock-llm.py` remain for
-offline recording: the mock serves an OpenAI-compatible endpoint on
-`127.0.0.1:8080` and echoes every received prompt (`PYLOAD: ...`) to
-its stdout -- ground truth for verifying a recording typed the right
-message.
+Install VHS, Chromium, ttyd, ffmpeg and JetBrainsMono Nerd Font. Start
+Lemonade on port 13305 with the model downloaded. From the checkout, run
+the following commands.
 
-## Recording
-
-Install VHS (`go install github.com/charmbracelet/vhs@latest`) plus
-`ffmpeg` and `ttyd` on PATH, then from the repository root:
-
-```bash
-chmod +x scripts/demo/demo-boot-live.sh
+```sh
+make build
+./scripts/demo/demo-boot-live.sh setup --test
 vhs scripts/demo/tui.tape
+ffmpeg -ss 25 -i docs/demo-tui.gif -frames:v 1 -update 1 -y docs/demo-tui.png
 ```
 
-and replace `docs/demo-tui.gif`.
-
-## Making new demos
-
-The tape is plain text; copy `scripts/demo/tui.tape` and adjust:
-
-- `Set Width` / `Set Height` / `Set Padding` / `Set FontSize` -- match the
-  window to the terminal content so frames never scroll.
-- `Sleep` between steps -- the recorder runs in real time; a beat is as long
-  as its `Sleep` plus whatever the app takes to respond. Live model turns
-  need a generous sleep (45s in the current tape).
-- Switch tabs with the digit hotkeys (`1`-`4`), never `Tab`: under the
-  recorder, a Tab never switches the view and the first typed characters get
-  swallowed by the app.
-- VHS cannot send `Shift+Tab`; use `/mode <name>` to showcase the agent
-  modes instead.
-- `Type "..."` then `Enter` types a command; give `Enter` a `Sleep 800ms`
-  before submitting, or the press is dropped mid-typing.
-- Record with a clean session store or the session list shows strays from
-  every prior run (the live boot wrapper wipes its scratch store for you).
-- The demo uses the real binary, so keep the chat welcome path-free: the git
-  root renders as its basename by design (see `cmd/agent-harness/project.go`).
+The [wrapper](../scripts/demo/demo-boot-live.sh) creates a temporary Go project,
+isolates settings and sessions, and requests read-only permissions. It uses live
+inference. The [tape](../scripts/demo/tui.tape) sends a single approval key on
+a timer. Review the result before publishing. Adjust the waits and still time
+if your machine loads more slowly. Check that the approval targets only the
+sample file, the answer is visible and no personal data appears.
 
 ## Local evidence retention
 

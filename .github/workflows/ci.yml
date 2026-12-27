@@ -10,7 +10,7 @@ on:
     branches: [ main ]
 
 env:
-  GO_VERSION: '1.26.11'
+  GO_VERSION: '1.26.12'
 
 permissions:
   contents: read
@@ -252,17 +252,14 @@ jobs:
         run: go mod verify
 
       - name: Run vulnerability scan
-        # govulncheck exits 1 on reachable vulnerabilities and 3 when
-        # findings exist only in unreachable code (e.g. the deprecated
-        # x/crypto/openpgp advisory, which has no fixed version). CI
-        # fails on reachable findings; unreachable advisories are noise.
+        # Default symbol-level scans exit 3 for reachable vulnerabilities.
         run: |
           # Pinned on purpose: @latest pulled whatever upstream shipped
           # that day, so the scan could change (or fail to download) on
           # an unrelated commit. v1.9.0 is the version this repository
           # validates against locally.
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          govulncheck ./... || [ $? -eq 3 ]
+          govulncheck ./...
 
   # Secret scanning
   secrets:

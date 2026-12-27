@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 )
 
 // ProviderReadiness represents the readiness state of a provider.
@@ -48,10 +49,13 @@ type ProviderProber interface {
 
 // HTTPProber implements ProviderProber for HTTP-based providers.
 type HTTPProber struct {
+	Model    string // Optional local selection to match against the catalog.
 	BaseURL  string
 	APIKey   string
 	Provider string
 	Timeout  time.Duration
+	// Capture the transport before launching an asynchronous probe.
+	transport http.RoundTripper
 }
 
 // NewHTTPProber creates a prober for the given provider configuration.
@@ -60,10 +64,11 @@ func NewHTTPProber(provider, apiKey, baseURL string) *HTTPProber {
 		baseURL = defaultBaseURL(provider)
 	}
 	return &HTTPProber{
-		BaseURL:  strings.TrimRight(baseURL, "/"),
-		APIKey:   apiKey,
-		Provider: provider,
-		Timeout:  1500 * time.Millisecond,
+		BaseURL:   strings.TrimRight(baseURL, "/"),
+		APIKey:    apiKey,
+		Provider:  provider,
+		transport: http.DefaultTransport,
+		Timeout:   1500 * time.Millisecond,
 	}
 }
 
@@ -96,7 +101,7 @@ func (p *HTTPProber) probeOpenAICompatible(ctx context.Context) (ProviderReadine
 		req.Header.Set("X-Title", "agent-harness")
 	}
 
-	client := &http.Client{Timeout: p.Timeout}
+	client := &http.Client{Timeout: p.Timeout, Transport: p.transport}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
@@ -120,6 +125,14 @@ func (p *HTTPProber) probeOpenAICompatible(ctx context.Context) (ProviderReadine
 		if len(models.Data) == 0 {
 			return ProviderWarning, "no models available"
 		}
+		if p.Model != "" && config.IsLocalProvider(p.Provider) {
+			for _, model := range models.Data {
+				if model.ID == p.Model {
+					return ProviderReady, "Selected model listed"
+				}
+			}
+			return ProviderWarning, "Selected model is absent from the server catalog"
+		}
 		return ProviderReady, fmt.Sprintf("%d models available", len(models.Data))
 
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -135,12 +148,12 @@ func (p *HTTPProber) probeOpenAICompatible(ctx context.Context) (ProviderReadine
 
 func (p *HTTPProber) probeOllama(ctx context.Context) (ProviderReadiness, string) {
 	// Ollama uses /api/tags for model listing
-	req, err := http.NewRequestWithContext(ctx, "GET", p.BaseURL+"/api/tags", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(p.BaseURL, "/v1")+"/api/tags", nil)
 	if err != nil {
 		return ProviderMisconfigured, fmt.Sprintf("invalid request: %v", sanitizeError(err, p.APIKey))
 	}
 
-	client := &http.Client{Timeout: p.Timeout}
+	client := &http.Client{Timeout: p.Timeout, Transport: p.transport}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
@@ -165,6 +178,14 @@ func (p *HTTPProber) probeOllama(ctx context.Context) (ProviderReadiness, string
 	}
 	if len(tags.Models) == 0 {
 		return ProviderWarning, "no models pulled"
+	}
+	if p.Model != "" {
+		for _, model := range tags.Models {
+			if strings.TrimSuffix(model.Name, ":latest") == strings.TrimSuffix(p.Model, ":latest") {
+				return ProviderReady, "Selected model listed"
+			}
+		}
+		return ProviderWarning, "Selected model is absent from the server catalog"
 	}
 	return ProviderReady, fmt.Sprintf("%d models available", len(tags.Models))
 }

@@ -116,6 +116,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	case StreamStartMsg, StreamChunkMsg, StreamMessageMsg, StreamErrorMsg, StreamDoneMsg,
 		AgentStartMsg, AgentChunkMsg, AgentToolStartMsg, AgentToolDoneMsg, AgentDoneMsg, AgentErrorMsg, AgentConnectingMsg,
 		AgentThinkingMsg, AgentSystemNoteMsg:
+		a.observeReply(msg)
 		if chatModel, cmd := a.chatModel.Update(msg); chatModel != nil {
 			if m, ok := chatModel.(ChatModel); ok {
 				a.chatModel = m
@@ -190,7 +191,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return a, a.listenForMessages()
 
 	case ModelChangedMsg:
-		a.chatModel.SetModel(msg.Model)
+		a.activateModel(msg.Model)
 		a.settingsModel.UpdateSettingValue("model", msg.Model)
 		a.syncComposerContext()
 		cmds = append(cmds, a.listenForMessages())
@@ -284,7 +285,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case SessionActivatedMsg:
 		a.chatModel.SetMessages(msg.Transcript)
-		a.chatModel.SetModel(msg.Model)
+		a.activateModel(msg.Model)
 		a.chatModel.SetPersona(msg.Persona)
 		a.syncComposerContext()
 		a.settingsModel.UpdateSettingValue("model", msg.Model)
@@ -326,7 +327,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
-		cmds = append(cmds, a.listenForMessages())
+		// tea.Tick bypasses msgChan. Extra listeners can reorder streaming tokens.
 		return a, tea.Batch(cmds...)
 
 	case LogEntryMsg:
@@ -346,19 +347,14 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		// after a switch started a new probe: only the newest generation
 		// may update readiness, or stale verdicts clobber the live one.
 		if msg.Gen != 0 && msg.Gen < a.providerReadinessGen {
-			return a, nil
+			return a, a.listenForMessages()
 		}
 		a.providerReadiness = msg.Readiness
 		a.providerReadinessMsg = msg.Message
-		// A misconfigured probe is the setup dead end: the home banner and
-		// the statusbar badge become the fix (l: login), not prose.
-		a.homeModel.SetSetupRequired(msg.Readiness == 4)
-		// Every readiness state is a durable system message: it lands
-		// exactly once at the top of the chat pane and mirrors into the
-		// diagnostics stream (the Logs tab) at the matching level. A
-		// credential failure carries its fix (see readinessNotice), so the
-		// boot-time precheck tells the user what to do before the first
-		// prompt instead of dead-ending on a failed turn.
+		// Offer a path back to setup on warnings and failed connections.
+		a.homeModel.SetSetupRequired(msg.Readiness >= 2)
+		// Keep local catalog success in the footer and logs. The first
+		// completed reply establishes whether inference works.
 		notice := readinessNotice(a.provider, msg.Readiness, msg.Message)
 		switch msg.Readiness {
 		case 1: // ProviderReady
@@ -370,7 +366,9 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		case 4: // ProviderMisconfigured
 			diag.Errorf("provider.misconfigured", "%s", msg.Message)
 		}
-		a.logSystemMessage(notice)
+		if !a.localCatalogOnly(msg.Readiness) {
+			a.logSystemMessage(notice)
+		}
 		cmds = append(cmds, a.listenForMessages())
 		return a, tea.Batch(cmds...)
 	}

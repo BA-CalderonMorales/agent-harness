@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -44,7 +46,7 @@ func (a App) renderStatusBar() string {
 		default:
 			style = InfoStyle
 		}
-		content := style.Render(a.statusMessage)
+		content := style.Render(strings.Join(strings.Fields(a.statusMessage), " "))
 		return a.renderStatusRow(content)
 	}
 
@@ -60,18 +62,26 @@ func (a App) renderStatusBar() string {
 	// provider probe (checking/ready/warning/unavailable/misconfigured),
 	// never a model-empty proxy - a first-run user with no key must see
 	// the gap, and the (l: login) handle is the fix, not prose.
+	state, _ := a.ProviderState()
 	health := StatusOnline.Render("[ready]")
-	switch a.providerReadiness {
-	case 0: // checking
+	switch state {
+	case "listed":
+		health = StatusConnecting.Render("[listed]")
+	case "load failed":
+		health = StatusOffline.Render("[load failed] /login")
+	case "checking":
 		health = StatusConnecting.Render("[checking…]")
-	case 2: // warning
-		health = StatusConnecting.Render("[! warning]")
-	case 3: // unavailable
-		health = StatusOffline.Render("[! not connected] (l: login)")
-	case 4: // misconfigured
-		health = StatusOffline.Render("[! setup required] (l: login)")
+	case "warning", "unavailable", "misconfigured":
+		if config.IsLocalProvider(a.provider) {
+			health = StatusConnecting.Render("[check server] (l: setup)")
+		} else if state == "warning" {
+			health = StatusConnecting.Render("[! warning]")
+		} else if state == "unavailable" {
+			health = StatusOffline.Render("[! not connected] (l: login)")
+		} else {
+			health = StatusOffline.Render("[! setup required] (l: login)")
+		}
 	}
-
 	path := displayWorkspacePath(a.workspacePath)
 	if path == "" {
 		if cwd, err := os.Getwd(); err == nil {
@@ -106,7 +116,7 @@ func (a App) renderStatusBar() string {
 		telemetry = append(telemetry, fmt.Sprintf("ctx %s/%s (%d%% left)",
 			formatTokenCount(used), formatTokenCount(a.contextLen), pctLeft))
 	}
-	if a.costTotal > 0 {
+	if a.costTotal > 0 && !config.IsLocalProvider(a.provider) {
 		telemetry = append(telemetry, "$"+fmt.Sprintf("%.2f", a.costTotal))
 	}
 	if !mobileTmux {

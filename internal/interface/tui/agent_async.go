@@ -85,6 +85,7 @@ type AgentChunkMsg struct {
 
 // AgentDoneMsg signals that agent processing is complete
 type AgentDoneMsg struct {
+	Target       ReplyTarget
 	FullResponse string
 	ToolCalls    int
 	Timestamp    time.Time
@@ -92,6 +93,7 @@ type AgentDoneMsg struct {
 
 // AgentErrorMsg signals an error during agent processing
 type AgentErrorMsg struct {
+	Target    ReplyTarget
 	Error     error
 	Timestamp time.Time
 }
