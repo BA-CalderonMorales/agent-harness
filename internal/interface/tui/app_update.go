@@ -262,7 +262,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if a.chatModel.lastComposerTop > 0 && isMobilePane(a.width) && (inTmux() || isTermux) && a.mouseCapture {
 			a.mouseCapture = false
 			a.mouseCaptureTouched = true
-			a.ShowStatus("touch mode: tap raises the keyboard · m for gestures", "info")
+			a.ShowStatus(touchModeNotice, "info")
 			a.mode = ModeInsert
 			a.focusActive()
 			cmds = append(cmds, func() tea.Msg { return tea.DisableMouse() }, a.statusFlashCmd())

@@ -25,7 +25,11 @@ func (a App) renderStatusRow(content string) string {
 	if contentWidth < 1 {
 		contentWidth = 1
 	}
-	content = lipgloss.NewStyle().MaxWidth(contentWidth).Render(content)
+	// Keep the flash on one row: cut with an ellipsis rather than letting
+	// a long notice wrap or lose its tail to a hard clip.
+	if ansi.StringWidth(content) > contentWidth {
+		content = ansi.Truncate(content, contentWidth, "…")
+	}
 	return StatusBarStyle.
 		Width(width).
 		Padding(0, inset).
@@ -99,13 +103,16 @@ func (a App) renderStatusBar() string {
 	var telemetry []string
 	mobileTmux := isMobilePane(frameWidth(a.width)) && inTmux()
 	if mobileTmux {
+		// The type key is the most actionable hint on a blurred chat
+		// composer, so it leads and survives a narrow pane; the segment
+		// drop loop removes from the tail.
+		if a.activeView == viewChat && a.mode != ModeInsert {
+			telemetry = append(telemetry, `"i" type`)
+		}
 		if a.mouseCapture {
 			telemetry = append(telemetry, `"m" copy`)
 		} else {
 			telemetry = append(telemetry, `"m" gestures`)
-		}
-		if a.activeView == viewChat && a.mode != ModeInsert {
-			telemetry = append(telemetry, `"i" type`)
 		}
 	}
 	if a.contextLen > 0 {
