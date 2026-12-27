@@ -39,9 +39,11 @@ curl -fsSL https://raw.githubusercontent.com/BA-CalderonMorales/agent-harness/ma
 go build -o build/agent-harness ./cmd/agent-harness
 ```
 
-Android development targets a dedicated app, which is not yet available. From
-0.4.0, native Termux builds are best-effort and installations below the release
-Go requirement are unsupported. See [Android direction](docs/os/android.md) and
+The dedicated Android app lives in `android/`: a small WebView shell around the
+Go core, with no Termux needed. Debug APK and release AAB builds work locally,
+but no Google Play release ships yet. From 0.4.0, native Termux builds are
+best-effort and installations below the release Go requirement are unsupported.
+See [Android app](docs/os/android.md) and
 [Termux policy](docs/guides/install.md#termux-android).
 
 ## Quick Start

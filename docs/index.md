@@ -13,7 +13,7 @@ surface in one take.
 | [Local models](guides/local-models.md) | llama.cpp, GGUF download, overrides |
 | [Lemonade evaluation](guides/lemonade.md) | ZBook setup, multimodal candidates, caching, validation gaps |
 | [Environment variables](guides/environment-variables.md) | Every override, one table |
-| [Android direction](os/android.md) | Planned dedicated app and implementation decisions |
+| [Android app](os/android.md) | On-device app source, build, validation, and distribution |
 | [Supported models](guides/supported_models.md) | Provider/model matrix |
 
 ## How it works
