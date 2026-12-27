@@ -22,13 +22,17 @@ func TestLocalReplyState(t *testing.T) {
 		}
 	}
 	check("[listed]")
-	a.observeReply(AgentErrorMsg{Error: errors.New("LLM API error 500: FastFlowLM failed to start")})
+	target := ReplyTarget{Provider: "lemonade", Model: "selected"}
+	a.observeReply(AgentErrorMsg{Target: target, Error: errors.New("LLM API error 500: FastFlowLM failed to start")})
 	check("[load failed]")
 	a.observeReply(AgentDoneMsg{})
 	check("[load failed]")
-	a.observeReply(AgentDoneMsg{FullResponse: "OK"})
+	a.observeReply(AgentDoneMsg{Target: target, FullResponse: "OK"})
 	check("[ready]")
 	a.SetChatModel("another")
+	a.observeReply(AgentDoneMsg{Target: target, FullResponse: "late"})
+	check("[listed]")
+	a.observeReply(AgentErrorMsg{Target: target, Error: errors.New("FastFlowLM failed to start")})
 	check("[listed]")
 }
 
