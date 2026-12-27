@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
-	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
 
 // The record line must be invisible to builds that predate it and must never

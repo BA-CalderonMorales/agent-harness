@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
-	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
 
 func crashMsg(id string, role types.MessageRole, blocks ...types.ContentBlock) types.Message {

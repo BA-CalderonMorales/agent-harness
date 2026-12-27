@@ -12,8 +12,8 @@ import (
 	"sync"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	tea "github.com/charmbracelet/bubbletea"
 )
 

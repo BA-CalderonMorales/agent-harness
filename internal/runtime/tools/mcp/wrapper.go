@@ -3,9 +3,9 @@ package mcp
 import (
 	"fmt"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	svcmcp "github.com/BA-CalderonMorales/agent-harness/internal/runtime/services/mcp"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // Wrap converts an MCP tool definition into a harness tools.Tool.

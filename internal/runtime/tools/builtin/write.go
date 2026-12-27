@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // FileWriteTool creates or overwrites a file with stale-write protection.

@@ -5,9 +5,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // FileEditTool performs string-replace edits on files with stale-write protection.

@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 )
 
 // Provider contract tests replay recorded HTTP responses from

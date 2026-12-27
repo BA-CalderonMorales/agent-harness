@@ -3,10 +3,10 @@ package behaviors
 import (
 	"testing"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/permissions"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness"
-	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 func TestBehavior_LoopHappyPaths(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/redact"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 )
 
 func TestExportRedactTreatsHeaderKeysAsSensitive(t *testing.T) {

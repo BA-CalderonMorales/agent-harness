@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 )
 
 // AskUserQuestionTool pauses execution to ask the user a question.
