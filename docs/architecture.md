@@ -24,6 +24,8 @@ See [loop architecture](loop-architecture.md) and
 
 ## Domain map
 
+[Trace a user journey to its owner and tests](domains.md).
+
 | Domain | Responsibility |
 |---|---|
 | `cmd/agent-harness/` | Boot, command wiring, provider/settings changes, approval callbacks, session/TUI integration. |
@@ -38,9 +40,9 @@ See [loop architecture](loop-architecture.md) and
 | `internal/runtime/tools/` | Tool descriptor/registry interfaces, built-ins, filesystem cache and MCP adapters. |
 | `internal/runtime/services/mcp/` | Configured MCP subprocess connections, protocol, lifecycle and result conversion. |
 | `internal/runtime/permissions/` | Permission engine and classifier contracts, also exercised by e2e tests; the app's live approval wiring is in `cmd/agent-harness/tool_permissions.go`. |
-| `internal/ui/` | Retained terminal input and rendering support still imported by app wiring. |
+| `internal/pkg/` | Shared data, formatting, git and process helpers. |
 | `internal/testharness/`, `e2e/` | Isolated homes, MCP peer, real-model terminal frames and behavior contracts. |
-| `pkg/` | Shared messages, types, formatting and git helpers. Public bash/sandbox helpers remain for compatibility; they are not the live shell executor. |
+| `pkg/` | Public compatibility adapters that forward to the shared implementations. |
 | `evals/` | Real-terminal journeys, generated task campaigns, independent host verification and bounded resource/evidence collection. |
 
 `internal/core/planning/` is a tested workflow utility outside the app dependency

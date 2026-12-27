@@ -1,6 +1,6 @@
 # Loop architecture
 
-The live agent loop is `internal/agent/loop.go`. App wiring constructs it in
+The live agent loop is `internal/agent/loop/loop.go`. App wiring constructs it in
 `cmd/agent-harness/agent_turn.go`; provider and tool integrations stay behind
 the existing runtime descriptors and callbacks.
 
@@ -14,14 +14,14 @@ contracts next to the code rather than assuming a fixed number of turns.
 
 | Concern | Live location |
 |---|---|
-| Request loop and state | `internal/agent/loop.go` |
-| Stream consumption | `internal/agent/loop_stream.go` |
-| Failed-read recovery | `internal/agent/loop_recovery.go` |
-| Repetition guard | `internal/agent/loop_repetition.go` |
-| Context/token budget and compaction | `internal/agent/loop_compaction.go`, `prompt_tokens.go` |
-| Streaming executor lifecycle | `internal/agent/executor.go`, `executor_tools.go` |
-| Tool validation, permissions and execution | `internal/agent/executor_run.go` |
-| Durable tool outcomes | `internal/agent/tool_result_receipt.go` |
+| Request loop and state | `internal/agent/loop/loop.go` |
+| Stream consumption | `internal/agent/loop/stream.go` |
+| Failed-read recovery | `internal/agent/loop/recovery.go` |
+| Repetition guard | `internal/agent/loop/repetition.go` |
+| Context/token budget and compaction | `internal/agent/loop/compaction.go`, `internal/agent/prompt/tokens.go` |
+| Streaming executor lifecycle | `internal/agent/loop/executor.go`, `executor_tools.go` |
+| Tool validation, permissions and execution | `internal/agent/loop/executor_run.go` |
+| Durable tool outcomes | `internal/agent/loop/tool_result_receipt.go` |
 | Tool descriptor/registry | `internal/runtime/tools/tool.go` |
 | Built-in assembly and MCP tools | `cmd/agent-harness/tools_init.go` |
 | Live approval policy | `cmd/agent-harness/tool_permissions.go`, `request_approval.go` |
@@ -54,7 +54,7 @@ called this `internal/loop/`; that path is not a current entry point either.
 The design is available in the
 [v0.4.0 source](https://github.com/BA-CalderonMorales/agent-harness/tree/v0.4.0/internal/session).
 
-The live `internal/agent/` loop, public helpers, parent tool/permission
+The live `internal/agent/loop/` loop, public helpers, parent tool/permission
 interfaces and every existing regression test remain. Future orchestration,
 background tasks and long-horizon capabilities need their own integration and
 behavior evidence; the retired types were not proof of those capabilities.

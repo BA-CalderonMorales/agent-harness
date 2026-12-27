@@ -17,7 +17,7 @@ This created a poor first-time user experience, especially on Termux where netwo
 
 ### 1. Conversation Classification
 
-Added `internal/agent/conversation.go` which classifies user input into categories:
+Added `internal/agent/conversation/conversation.go` which classifies user input into categories:
 
 - **ConvGreeting**: "Hello", "Hi", "Good morning", etc.
 - **ConvQuestion**: "What can you do?", "Who are you?", etc.
@@ -50,7 +50,7 @@ The `processMessage` function in `main.go` now has two paths:
 
 ### 3. Enhanced System Prompt
 
-Created `internal/agent/prompt.go` with clear behavioral guidance:
+Created `internal/agent/prompt/system.go` with clear behavioral guidance:
 
 ```
 ## Response Behavior
@@ -153,9 +153,9 @@ Done. Created hello.txt with the content "Hello World".
 
 ## Files Changed
 
-- `internal/agent/conversation.go` - New: Conversation classification
+- `internal/agent/conversation/conversation.go` - New: Conversation classification
 - `internal/agent/conversation_test.go` - New: Tests for conversation detector
-- `internal/agent/prompt.go` - New: Enhanced system prompt builder
+- `internal/agent/prompt/system.go` - New: Enhanced system prompt builder
 - `internal/ui/termux.go` - New: Termux input validation
 - `internal/ui/termux_test.go` - New: Tests for Termux validator
 - `cmd/agent-harness/main.go` - Modified: Dual-path message processing

@@ -18,6 +18,8 @@ surface in one take.
 
 ## How it works
 
+[Find an implementation by user journey](domains.md) and [compare six local models](../evals/npu.md).
+
 | Document | What |
 |---|---|
 | [Architecture](architecture.md) | Why the harness is shaped this way |

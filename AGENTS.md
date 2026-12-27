@@ -10,10 +10,10 @@
   in `styles.go` (tui), and tests mirrored beside sources as `*_test.go`.
   Files target ≤ 400 lines - growing past 400 is a signal to split, never a
   reason to keep writing.
-- `internal/agent/` is the core agent loop; `internal/interface/tui/` the
+- `internal/agent/loop/` owns execution, `prompt/` builds requests and `usage/` tracks cost; `internal/interface/tui/` the
   terminal UI; `internal/runtime/{llm,tools}/` providers and tools;
   `internal/core/{config,state,persona,audit}/` cross-cutting state.
-- `pkg/` shared types, messages, git, bash, sandbox helpers.
+- `internal/pkg/` owns shared implementations. The root `pkg/` preserves public imports.
 - `scripts/` local automation; `docs/` the reference reading for every
   section below.
 

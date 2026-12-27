@@ -12,7 +12,7 @@ exists in the current app.
 |---|---|
 | LLM providers | `internal/runtime/llm/`: configured endpoints, model discovery, streaming responses and provider-specific request handling. See [model configuration](supported_models.md) and [Lemonade](lemonade.md). |
 | MCP servers | `internal/runtime/services/mcp/`: configured subprocess clients, connection lifecycle and result conversion. `internal/runtime/tools/mcp/` adapts them into the tool pipeline. See [MCP evidence](mcp-evidence.md). |
-| Git context and commands | `pkg/git/` and app/command wiring; shell execution still follows tool approvals. |
+| Git context and commands | `internal/pkg/git/` and app/command wiring; shell execution still follows tool approvals. |
 | Credentials | `internal/core/config/`: encrypted local store and explicit secret references. See [credentials](credentials.md) and its trust limits. |
 | Sessions and audit | `internal/core/state/`, `audit/` and `diag/`; local persistence, tool outcomes, export and diagnostics. |
 | Named agents and skills | `internal/agents/`, `internal/skills/`, and the registered agent tool. See [sub-agents](subagents.md) for actual definition/loading behavior. |
