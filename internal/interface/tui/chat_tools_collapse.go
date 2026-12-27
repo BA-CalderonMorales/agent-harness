@@ -162,7 +162,7 @@ func (m ChatModel) toolGroupRowsAt(msg ChatMessage, width int) []string {
 	if rows := m.todoChecklistRows(msg); rows != nil {
 		return rows
 	}
-	detail := msg.ToolDetail
+	detail := cleanToolDetail(msg.ToolDetail)
 	if detail == "" {
 		detail = msg.ToolName
 	}

@@ -527,11 +527,11 @@ func (m ChatModel) renderToolExpansion(msg ChatMessage) string {
 		head += " · " + tag
 	}
 	b.WriteString(ToolTimeStyle.Render(head))
-	if msg.ToolDetail != "" {
-		b.WriteString("\n" + ToolTimeStyle.Render("  │  detail: ") + msg.ToolDetail)
+	if detail := cleanToolDetail(msg.ToolDetail); detail != "" {
+		b.WriteString("\n" + ToolTimeStyle.Render("  │  detail: ") + detail)
 	}
 	if msg.ToolInputJSON != "" {
-		for _, line := range prettyInputJSON(msg.ToolInputJSON) {
+		for _, line := range prettyInputJSON(cleanToolInputJSON(msg.ToolInputJSON)) {
 			b.WriteString("\n" + ToolTimeStyle.Render("  │  "+line))
 		}
 	}
