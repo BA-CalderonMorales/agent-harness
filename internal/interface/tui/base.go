@@ -8,7 +8,7 @@
 package tui
 
 import (
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // TUIBase is the fundamental interface all TUI buckets must implement.

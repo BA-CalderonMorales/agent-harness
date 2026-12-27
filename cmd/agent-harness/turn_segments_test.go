@@ -8,12 +8,12 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 // segmentedClient replays the pattern from session 4d06abe0: a text
@@ -58,7 +58,7 @@ func TestTurnTextSegmentsGetBeats(t *testing.T) {
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "local"}, "test-model")
 	tuiApp := tui.NewApp()
 	app.tuiApp = tuiApp
-	app.loop = agent.NewLoop(&segmentedClient{})
+	app.loop = agentloop.NewLoop(&segmentedClient{})
 	app.toolRegistry = tools.NewRegistry()
 	app.toolRegistry.RegisterBuiltIn(echoTool())
 

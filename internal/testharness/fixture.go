@@ -8,15 +8,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/permissions"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 // Fixture builds a headless agent-harness app for behavior testing.
@@ -29,7 +29,7 @@ type Fixture struct {
 	SessionManager *state.SessionManager
 	ToolRegistry   *tools.ToolRegistry
 	MockLLM        *llm.MockClient
-	Loop           *agent.Loop
+	Loop           *agentloop.Loop
 	MockRequests   []llm.Request
 
 	permCtx       permissions.Context
@@ -98,7 +98,7 @@ func NewFixture(t *testing.T) *Fixture {
 		SessionManager: sm,
 		ToolRegistry:   reg,
 		MockLLM:        mockLLM,
-		Loop:           agent.NewLoop(nil),
+		Loop:           agentloop.NewLoop(nil),
 		permCtx:        permissions.EmptyContext(),
 	}
 	f.Loop.Client = fixtureMockClient{fixture: f}
@@ -214,7 +214,7 @@ func (f *Fixture) QueryLoop(messages []types.Message, systemPrompt string) []typ
 
 // QueryLoopContext runs the real loop with caller-controlled cancellation.
 func (f *Fixture) QueryLoopContext(ctx context.Context, messages []types.Message, systemPrompt string) []types.StreamEvent {
-	params := agent.QueryParams{
+	params := agentloop.QueryParams{
 		Messages:     messages,
 		SystemPrompt: systemPrompt,
 		CanUseTool:   f.canUseToolFn(),

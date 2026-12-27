@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -156,5 +157,27 @@ func TestSessionsNarrowHeightKeepsTheList(t *testing.T) {
 				t.Fatalf("w%d h%d rendered no session rows: %q", width, height, view)
 			}
 		}
+	}
+}
+
+func TestSessionsDesktopPaneShowsFullLabelAndUUID(t *testing.T) {
+	m := NewSessionsModel()
+	m.width = 110
+	m.height = 23
+	m.Focus()
+	id := "79ff0555-b411-41a5-95c4-a3a2f8f3cb8b"
+	m.SetSessions([]SessionInfo{{
+		ID:        id,
+		Title:     "Dec 26 20:16 · 79ff0555",
+		Model:     "qwen3.5-dflash2-4b-FLM",
+		IsActive:  true,
+		UpdatedAt: time.Now(),
+	}})
+	view := SanitizeANSI(m.View())
+	if !strings.Contains(view, "Dec 26 20:16 · 79ff0555") {
+		t.Fatalf("desktop list truncated session label:\n%s", view)
+	}
+	if !strings.Contains(view, id) {
+		t.Fatalf("desktop detail truncated full UUID:\n%s", view)
 	}
 }

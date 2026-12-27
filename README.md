@@ -150,7 +150,10 @@ services and terminal interface.
 ```text
 cmd/agent-harness/           # the app: boot, command wiring, TUI delegates
 internal/
-├── agent/                   # the live agent loop (streaming executor)
+├── agent/
+│   ├── prompt/              # instructions and token estimates
+│   ├── loop/                # streaming, tools, recovery and compaction
+│   └── usage/               # per-turn and cumulative costs
 ├── core/                    # cross-cutting state
 │   ├── audit/               # tool-activity ledger
 │   ├── config/              # layered YAML + env + user settings
@@ -158,6 +161,7 @@ internal/
 │   ├── planning/            # tested workflow utility; not wired into the app
 │   └── state/               # session model and persistence
 ├── interface/               # the public surfaces
+│   ├── cli/                 # headless setup and single prompts
 │   ├── approval/            # command approval system
 │   ├── commands/            # slash command registry
 │   └── tui/                 # the terminal UI (Bubble Tea)
@@ -166,14 +170,19 @@ internal/
 │   ├── permissions/         # permission stacking
 │   ├── services/            # provider services
 │   └── tools/               # tool descriptors, registry and built-ins
-└── ui/                      # line editor, stream rendering, screens
-pkg/                         # shared types, messages, git, bash, sandbox
+├── pkg/                     # shared implementations
+└── testharness/             # isolated fixtures and terminal frames
+pkg/                         # public Go compatibility adapters
+e2e/                         # application behavior contracts
+evals/                       # real model trials and independent grading
+scripts/                     # build, verification, demo and release tools
+docs/                        # architecture and journeys
 ```
 
 Each domain keeps one concept per file with a facade for its public surface,
 and tests mirror the sources beside them. Files target 400 lines or fewer and
 `make verify` measures that shape so it stays observable. Developers:
-[Development docs](docs/index.md).
+[Find the owner of a user journey](docs/domains.md).
 
 ## Docs
 

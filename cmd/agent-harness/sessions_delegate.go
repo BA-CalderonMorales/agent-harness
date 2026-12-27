@@ -4,7 +4,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/atotto/clipboard"
 	"path/filepath"
 	"strings"
@@ -184,7 +184,7 @@ func (d *tuiSessionsDelegate) OnSessionNew() {
 		Model:          d.app.session.Model,
 		Persona:        d.app.session.Persona,
 		Sessions:       d.app.getSessionInfos(),
-		Notice:         sprintf("Started new chat %s", d.app.session.ID[:8]),
+		Notice:         sprintf("Started new chat %s", shortSessionID(d.app.session.ID)),
 		NoticeType:     "success",
 		SwitchToChat:   true,
 		PermissionMode: d.app.config.PermissionMode.String(),
@@ -195,7 +195,7 @@ func (d *tuiSessionsDelegate) OnSessionNew() {
 // formatSessionForClipboard formats a session for clipboard copy.
 func formatSessionForClipboard(session *state.Session) string {
 	var b strings.Builder
-	b.WriteString(sprintf("Session: %s\n", session.ID[:8]))
+	b.WriteString(sprintf("Session: %s\n", shortSessionID(session.ID)))
 	b.WriteString(sprintf("Model: %s\n", session.Model))
 	b.WriteString(sprintf("Created: %s\n\n", session.CreatedAt.Format("2006-01-02 15:04")))
 	b.WriteString("=== Conversation ===\n\n")

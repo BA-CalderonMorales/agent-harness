@@ -24,6 +24,8 @@ See [loop architecture](loop-architecture.md) and
 
 ## Domain map
 
+[Trace a user journey to its owner and tests](domains.md).
+
 | Domain | Responsibility |
 |---|---|
 | `cmd/agent-harness/` | Boot, command wiring, provider/settings changes, approval callbacks, session/TUI integration. |
@@ -32,15 +34,16 @@ See [loop architecture](loop-architecture.md) and
 | `internal/core/config/` | Layered settings, environment overrides, credential store and configuration/data paths. |
 | `internal/core/state/` | Sessions, persistence, restoration, compaction and export. |
 | `internal/core/audit/`, `diag/`, `persona/` | Tool audit records, diagnostics and behavior/persona context. |
+| `internal/interface/cli/` | Headless model checks, selection guidance and single prompts. |
 | `internal/interface/tui/` | Bubble Tea views and interaction state; approval/question overlays and opt-in observation streams. |
 | `internal/interface/commands/`, `approval/` | Slash commands and shared approval types. |
 | `internal/runtime/llm/` | Provider requests, discovery, streaming protocol parsing and bounded error/retry handling. |
 | `internal/runtime/tools/` | Tool descriptor/registry interfaces, built-ins, filesystem cache and MCP adapters. |
 | `internal/runtime/services/mcp/` | Configured MCP subprocess connections, protocol, lifecycle and result conversion. |
 | `internal/runtime/permissions/` | Permission engine and classifier contracts, also exercised by e2e tests; the app's live approval wiring is in `cmd/agent-harness/tool_permissions.go`. |
-| `internal/ui/` | Retained terminal input and rendering support still imported by app wiring. |
+| `internal/pkg/` | Shared data, formatting, git and process helpers. |
 | `internal/testharness/`, `e2e/` | Isolated homes, MCP peer, real-model terminal frames and behavior contracts. |
-| `pkg/` | Shared messages, types, formatting and git helpers. Public bash/sandbox helpers remain for compatibility; they are not the live shell executor. |
+| `pkg/` | Public compatibility adapters that forward to the shared implementations. |
 | `evals/` | Real-terminal journeys, generated task campaigns, independent host verification and bounded resource/evidence collection. |
 
 `internal/core/planning/` is a tested workflow utility outside the app dependency

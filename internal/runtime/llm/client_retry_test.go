@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // writeSSE completes a one-text-chunk stream so Stream can return a

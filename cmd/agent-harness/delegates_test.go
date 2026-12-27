@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
@@ -28,7 +28,7 @@ func TestHomeNewChatCreatesDistinctSession(t *testing.T) {
 	app := &App{
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 	app.costTracker.SetModel("test-model")
 	app.session = sm.CreateSession("test-model")
@@ -94,7 +94,7 @@ func TestHomeExportSessionWritesCurrentSession(t *testing.T) {
 	app := &App{
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 	app.session = sm.CreateSession("test-model")
 	app.session.Persona = "developer"
@@ -159,7 +159,7 @@ func TestHomeLoadSessionKeepsCurrentOnMissingSession(t *testing.T) {
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		session:        current,
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 
 	delegate := &tuiHomeDelegate{app: app, tuiApp: tui.NewApp()}
@@ -198,7 +198,7 @@ func TestHomeLoadSessionReplacesCurrentAndPreservesPersona(t *testing.T) {
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		session:        original,
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 
 	delegate := &tuiHomeDelegate{app: app, tuiApp: tui.NewApp()}
@@ -219,7 +219,7 @@ func TestSettingsPermissionModeChangeSyncsGranularToggles(t *testing.T) {
 	app := &App{
 		config:      &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		session:     &state.Session{},
-		costTracker: agent.NewCostTracker(),
+		costTracker: usage.NewCostTracker(),
 	}
 	delegate := &tuiSettingsDelegate{app: app, tuiApp: tui.NewApp()}
 
@@ -250,7 +250,7 @@ func TestSettingsPermissionModeChangeIgnoresInvalidValue(t *testing.T) {
 			PermWrite:      true,
 		},
 		session:     &state.Session{},
-		costTracker: agent.NewCostTracker(),
+		costTracker: usage.NewCostTracker(),
 	}
 	delegate := &tuiSettingsDelegate{app: app, tuiApp: tui.NewApp()}
 

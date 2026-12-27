@@ -12,7 +12,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // ToolBase is the fundamental interface all tool buckets must implement.

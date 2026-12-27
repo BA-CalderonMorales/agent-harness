@@ -2,7 +2,7 @@ package conversation
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/core"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // ConversationBucket handles conversation state and message management.

@@ -6,8 +6,8 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 // WebFetchTool fetches content from a URL.

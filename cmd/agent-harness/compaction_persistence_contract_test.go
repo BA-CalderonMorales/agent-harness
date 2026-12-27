@@ -11,11 +11,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 type durableCompactionClient struct {
@@ -89,7 +90,7 @@ func TestAutomaticCompactionPersistsTheContextUsedByTheModel(t *testing.T) {
 
 	client := &durableCompactionClient{}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	forceCompactionBudget(app)
 	app.loop.Config.DefaultMaxTurns = 1
 
@@ -147,7 +148,7 @@ func TestReactiveCompactionPersistsTheRetryContext(t *testing.T) {
 		firstMainError: fmt.Errorf("prompt_too_long: context length exceeded"),
 	}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	app.loop.Config.AutoCompactEnabled = false
 	forceCompactionBudget(app)
 	app.loop.Config.DefaultMaxTurns = 1
@@ -191,7 +192,7 @@ func TestCompactionPersistenceFailureDoesNotReportSuccess(t *testing.T) {
 
 	client := &durableCompactionClient{}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	forceCompactionBudget(app)
 	app.loop.Config.DefaultMaxTurns = 1
 
@@ -302,7 +303,7 @@ func durableCompactionMessages(count int) []types.Message {
 // forceCompactionBudget leaves a small history budget after the fixed
 // prompt and tool schemas, which is what the loop now accounts for.
 func forceCompactionBudget(app *App) {
-	overhead := agent.EstimatePromptTokens(app.buildSystemPrompt(), app.enabledToolsForMode())
+	overhead := prompt.EstimatePromptTokens(app.buildSystemPrompt(), app.enabledToolsForMode())
 	app.loop.Config.BlockingTokenLimit = overhead + 300
 }
 

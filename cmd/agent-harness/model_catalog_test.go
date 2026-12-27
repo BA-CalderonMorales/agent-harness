@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
@@ -87,7 +87,7 @@ func TestSettingsModelChangeAppliesLiveContext(t *testing.T) {
 
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "openrouter", ContextLength: 8192, MaxTokens: 4096}, "old-model")
 	app.client = llm.NewHTTPClientWithBaseURL("openrouter", "key", srv.URL)
-	app.loop = agent.NewLoop(app.client)
+	app.loop = agentloop.NewLoop(app.client)
 	app.loop.Config.BlockingTokenLimit = 8192
 	app.tuiApp = tui.NewApp()
 
@@ -112,7 +112,7 @@ func TestSettingsModelChangeAppliesLiveContext(t *testing.T) {
 func TestApplyDiscoveredModelContextPersistsAndRejectsStale(t *testing.T) {
 	const chosen = "nvidia/nemotron-3.5-lightning:free"
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "openrouter", Model: chosen, ContextLength: 8192}, chosen)
-	app.loop = agent.NewLoop(nil)
+	app.loop = agentloop.NewLoop(nil)
 	app.loop.Config.BlockingTokenLimit = 8192
 	app.tuiApp = tui.NewApp()
 

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
+	agentusage "github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 	"strings"
 	"time"
 )
@@ -48,7 +50,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 	tuiApp.Send(tui.AgentConnectingMsg{Endpoint: app.config.Provider})
 
 	sysPrompt, turnTools, maxOutput := app.turnProfile(input)
-	promptTokens := agent.EstimatePromptTokens(sysPrompt, turnTools)
+	promptTokens := prompt.EstimatePromptTokens(sysPrompt, turnTools)
 	maxOutput = fitOutputBudget(app.config.ContextLength, promptTokens, app.session.EstimateTokens(), maxOutput)
 	diag.Infof("agent.turn.request", "provider=%s model=%s system_chars=%d tools=%d prompt_tokens=%d max_output=%d", app.config.Provider, app.session.Model, len(sysPrompt), len(turnTools), promptTokens, maxOutput)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,7 +80,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 
 	// The record compaction lab's gate lives in the agent loop (seedRecord);
 	// this only forwards the user's choice.
-	params := agent.QueryParams{
+	params := agentloop.QueryParams{
 		Messages:         app.session.Messages,
 		Record:           app.session.Record,
 		RecordCompaction: app.config.LabEnabled(config.LabRecordCompaction),
@@ -248,9 +250,9 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 		return
 	}
 	if terminal == nil {
-		terminal = &types.StreamTerminal{Reason: string(agent.TerminalReasonError), Error: fmt.Errorf("agent stream ended without a terminal event")}
+		terminal = &types.StreamTerminal{Reason: string(agentloop.TerminalReasonError), Error: fmt.Errorf("agent stream ended without a terminal event")}
 	}
-	if terminal.Reason != string(agent.TerminalReasonComplete) {
+	if terminal.Reason != string(agentloop.TerminalReasonComplete) {
 		if !settlementSent {
 			err := terminal.Error
 			if err == nil {
@@ -265,7 +267,7 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 	// Feed provider-reported usage into the cost tracker, then close the turn.
 	if app.loop != nil {
 		usage := app.loop.LastTokenUsage()
-		app.costTracker.AddToCurrentTurn(agent.TokenUsage{
+		app.costTracker.AddToCurrentTurn(agentusage.TokenUsage{
 			InputTokens:              usage.InputTokens,
 			OutputTokens:             usage.OutputTokens,
 			CacheReadInputTokens:     usage.CacheReadInputTokens,

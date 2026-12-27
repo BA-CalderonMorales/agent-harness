@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	agentprompt "github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/agents"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 	"strings"
 	"time"
 )
@@ -126,7 +127,7 @@ func (app *App) runDelegatedAgent(parent context.Context, prompt string, agentTy
 	if !terminalSeen {
 		return result.String(), fmt.Errorf("delegated worker ended without a terminal result")
 	}
-	if terminal.Reason != string(agent.TerminalReasonComplete) {
+	if terminal.Reason != string(agentloop.TerminalReasonComplete) {
 		if terminal.Error != nil {
 			return result.String(), fmt.Errorf("delegated worker failed (%s): %w", terminal.Reason, terminal.Error)
 		}
@@ -140,7 +141,7 @@ func (app *App) runDelegatedAgent(parent context.Context, prompt string, agentTy
 // models use their own advertised/catalog window, falling back to the loop
 // default so a small parent window never starves a larger child model.
 func (app *App) delegatedContextLength(childModel string) int {
-	defaultLimit := agent.DefaultLoopConfig().BlockingTokenLimit
+	defaultLimit := agentloop.DefaultLoopConfig().BlockingTokenLimit
 	inherited := childModel == "" || (app.session != nil && childModel == app.session.Model)
 	if inherited {
 		if app.config != nil && app.config.ContextLength > 0 {
@@ -157,11 +158,11 @@ func (app *App) delegatedContextLength(childModel string) int {
 // delegatedQueryParams is the query a sub-agent runs. It carries the active
 // session's record compaction lab, reasoning effort, temperature, and bounded
 // output budget derived from the child model's context window.
-func (app *App) delegatedQueryParams(prompt, systemPrompt string, childTools []tools.Tool, canUseTool tools.CanUseToolFn, childCtx tools.Context) agent.QueryParams {
-	promptTokens := agent.EstimatePromptTokens(systemPrompt, childTools)
+func (app *App) delegatedQueryParams(prompt, systemPrompt string, childTools []tools.Tool, canUseTool tools.CanUseToolFn, childCtx tools.Context) agentloop.QueryParams {
+	promptTokens := agentprompt.EstimatePromptTokens(systemPrompt, childTools)
 	contextLen := app.delegatedContextLength(childCtx.Options.MainLoopModel)
 	maxOutput := fitOutputBudget(contextLen, promptTokens, len(prompt)/4+1, app.config.MaxTokens)
-	return agent.QueryParams{
+	return agentloop.QueryParams{
 		Messages:         []types.Message{{UUID: generateUUID(), Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: prompt}}, Timestamp: time.Now()}},
 		SystemPrompt:     systemPrompt,
 		CanUseTool:       canUseTool,

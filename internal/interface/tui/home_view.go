@@ -112,6 +112,9 @@ func (m *HomeModel) buildBody() (string, []int, []int) {
 	// Keep actions above the fold. Wide panes can show the project
 	// alongside them without taking rows from recent sessions.
 	project := m.renderProjectCard()
+	if hint := config.ModelHint(m.provider, m.model); hint != "" && !m.setupRequired && m.width >= 96 && len(m.sessions) == 0 {
+		project += HeaderSecondary.Render("  Local model") + "\n" + HelpDimStyle.Render("  "+hint+" download") + "\n"
+	}
 	wide := m.width >= 96
 	if !wide {
 		write(project)
@@ -269,13 +272,15 @@ func (m *HomeModel) footerHints() []ActionHint {
 	}
 	// Ordered by what a reader needs first; the tail is what a narrow pane
 	// drops.
-	return fitFooterHints([]ActionHint{
+	hints := []ActionHint{
 		{Key: "↑/↓", Desc: "Move (wraps)"},
 		{Key: "Enter", Desc: enter},
 		{Key: "p", Desc: "Provider"},
-		{Key: "d", Desc: "Delete session"},
-		{Key: "g/G", Desc: "Ends"},
-	}, m.width)
+	}
+	if !m.cursorInActions() && m.cursorSessionIndex() < len(m.sessions) {
+		hints = append(hints, ActionHint{Key: "d", Desc: "Delete session"})
+	}
+	return fitFooterHints(append(hints, ActionHint{Key: "g/G", Desc: "Ends"}), m.width)
 }
 
 // fitFooterHints drops hints from the end until the footer fits the pane.

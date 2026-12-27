@@ -233,6 +233,8 @@ func syncSessionsViewport(vp *viewport.Model, cursor int) {
 func (m *SessionsModel) syncViewportToCursor() {
 	syncSessionsViewport(&m.viewport, m.cursor)
 }
+
+// Focus focuses the sessions view.
 func (m *SessionsModel) Focus() {
 	m.focused = true
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -163,7 +164,9 @@ func (m *LogsModel) refresh() {
 			// The ▸ marker carries the selection on themes where the
 			// highlight background blends into the page background —
 			// the marker is the load-bearing cue, the style the bonus.
-			b.WriteString(ListSelectedStyle.Render("▸ " + row))
+			// Drop horizontal padding so columns stay aligned with the
+			// header and unselected rows as the cursor moves.
+			b.WriteString(ListSelectedStyle.Padding(0, 0).Render("▸ " + row))
 		} else {
 			b.WriteString(m.rowStyle(e)("  " + row))
 		}
@@ -186,6 +189,9 @@ func (m *LogsModel) scrollToCursor() {
 }
 
 func (m *LogsModel) tableHeader() string {
+	if m.width < 80 {
+		return HelpDimStyle.Render("  TIME     LEVEL   DETAIL")
+	}
 	return HelpDimStyle.Render(fmt.Sprintf("  %-8s %-7s %-22s %s", "TIME", "LEVEL", "SITE", "DETAIL"))
 }
 
@@ -198,11 +204,13 @@ func (m LogsModel) tableRow(e diag.Entry) string {
 		e.Site,
 		e.Message,
 	)
-	if e.Caller != "" {
+	if m.width < 80 {
+		line = fmt.Sprintf("%s %-7s %s", e.Timestamp.Local().Format("15:04:05"), strings.ToUpper(e.Level), e.Message)
+	} else if e.Caller != "" {
 		line += "  (" + filepath.Base(e.Caller) + ")"
 	}
-	if m.width > 0 && len(line) > m.width-1 {
-		line = line[:m.width-2] + "…"
+	if m.width > 0 {
+		line = ansi.Truncate(line, max(0, m.width-2), "…")
 	}
 	return line
 }
@@ -492,23 +500,24 @@ func (m LogsModel) View() string {
 // the content outgrows the modal, with the exit hint pinned bottom-right.
 func (m LogsModel) renderDetail() string {
 	e := *m.detail
+	wrapW := max(1, m.detailWidth()-6)
 	var lines []string
 	lines = append(lines, HelpTitleStyle.Render("Log detail"), "")
-	lines = append(lines, fmt.Sprintf("Level:   %s", strings.ToUpper(e.Level)))
-	lines = append(lines, fmt.Sprintf("Time:    %s", e.Timestamp.Local().Format("15:04:05")))
-	lines = append(lines, fmt.Sprintf("Site:    %s", e.Site))
+	lines = append(lines, strings.Split(wrapText(fmt.Sprintf("Level:   %s", strings.ToUpper(e.Level)), wrapW), "\n")...)
+	lines = append(lines, strings.Split(wrapText(fmt.Sprintf("Time:    %s", e.Timestamp.Local().Format("15:04:05")), wrapW), "\n")...)
+	lines = append(lines, strings.Split(wrapText(fmt.Sprintf("Site:    %s", e.Site), wrapW), "\n")...)
 	if e.Caller != "" {
-		lines = append(lines, fmt.Sprintf("Source:  %s", e.Caller))
+		lines = append(lines, strings.Split(wrapText(fmt.Sprintf("Source:  %s", e.Caller), wrapW), "\n")...)
 	}
 	lines = append(lines, "")
-	lines = append(lines, strings.Split(wrapText(e.Message, m.detailWidth()-8), "\n")...)
+	lines = append(lines, strings.Split(wrapText(e.Message, wrapW), "\n")...)
 	if e.Detail != "" {
 		lines = append(lines, "")
-		lines = append(lines, strings.Split(wrapText(e.Detail, m.detailWidth()-8), "\n")...)
+		lines = append(lines, strings.Split(wrapText(e.Detail, wrapW), "\n")...)
 	}
 	if e.Stack != "" {
 		lines = append(lines, "")
-		lines = append(lines, strings.Split(HelpDimStyle.Render(wrapText(e.Stack, m.detailWidth()-8)), "\n")...)
+		lines = append(lines, strings.Split(HelpDimStyle.Render(wrapText(e.Stack, wrapW)), "\n")...)
 	}
 
 	// The exit hint owns the modal's bottom row, right-aligned — pinned
@@ -521,11 +530,18 @@ func (m LogsModel) renderDetail() string {
 	}
 	hintRow := strings.Repeat(" ", hintPad) + hint
 
-	bodyRows := m.height - 10
-	if bodyRows < 4 {
-		bodyRows = 4
+	// Keep a breathing margin on tall panes; use the full pane height on
+	// short ones so metadata and the message body remain visible on open.
+	outerMax := m.height - 4
+	if m.height <= 18 {
+		outerMax = m.height
 	}
-	contentRows := bodyRows - 1
+	// PanelStyle adds 2 border rows and 2 vertical padding rows; hintRow takes 1.
+	contentRows := outerMax - 5
+	if contentRows < 1 {
+		contentRows = 1
+	}
+	bodyRows := contentRows + 3
 	maxScroll := len(lines) - contentRows
 	if maxScroll < 0 {
 		maxScroll = 0

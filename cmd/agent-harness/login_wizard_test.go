@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
@@ -117,7 +117,7 @@ func TestStartFreshSessionPersistsPrevious(t *testing.T) {
 	app := &App{
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 	app.session = sm.CreateSession("old-model")
 	app.session.Persona = "developer"
@@ -176,7 +176,7 @@ func TestCompleteLoginGreetsWithFreshSession(t *testing.T) {
 	app := &App{
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 		cwd:            root,
 	}
 	app.session = sm.CreateSession("old-model")

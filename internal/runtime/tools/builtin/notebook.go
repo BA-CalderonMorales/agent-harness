@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 // NotebookCell represents a single cell in a Jupyter notebook.

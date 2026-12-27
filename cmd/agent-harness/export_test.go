@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 func TestParseExportArgsDefaultsToText(t *testing.T) {

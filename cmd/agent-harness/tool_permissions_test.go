@@ -1,7 +1,6 @@
 package main
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -104,17 +103,6 @@ func TestReadOnlyModeWriteToggleOverridesPreset(t *testing.T) {
 		if decision := off.checkPermissionMode(name); decision.Behavior != tools.Deny {
 			t.Errorf("%s with its toggle off = %s, want deny", name, decision.Behavior)
 		}
-	}
-}
-
-// TestStateOnlyToolListIsExactlyTodoWrite pins the full contents of the
-// allowance list, not a sample of names. Write and shell tools are covered by
-// granular toggles, so a mutation that adds them is behaviorally invisible
-// through checkPermissionMode; comparing the whole list is what catches it.
-func TestStateOnlyToolListIsExactlyTodoWrite(t *testing.T) {
-	want := []string{"todo_write"}
-	if !reflect.DeepEqual(stateOnlyTools, want) {
-		t.Fatalf("stateOnlyTools = %v, want exactly %v", stateOnlyTools, want)
 	}
 }
 

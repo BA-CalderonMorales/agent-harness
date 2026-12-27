@@ -3,7 +3,7 @@ package llm
 import (
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // Fireworks fixtures are constructed (no key on the capture machine)

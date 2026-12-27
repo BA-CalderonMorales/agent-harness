@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
@@ -33,7 +33,7 @@ func TestDeleteActiveSessionKeepsCurrentTab(t *testing.T) {
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		session:        active,
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 	tuiApp := tui.NewApp()
 
@@ -83,7 +83,7 @@ func TestDeleteInactiveSessionRefreshesWithoutActivating(t *testing.T) {
 		config:         &config.LayeredConfig{PermissionMode: config.PermissionWorkspaceWrite},
 		session:        active,
 		sessionManager: sm,
-		costTracker:    agent.NewCostTracker(),
+		costTracker:    usage.NewCostTracker(),
 	}
 	tuiApp := tui.NewApp()
 

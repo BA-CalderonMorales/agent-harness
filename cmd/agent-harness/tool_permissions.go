@@ -7,8 +7,9 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/permissions"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ func (app *App) createToolPermissionFunc(tuiApp *tui.App) tools.CanUseToolFn {
 		// Plan mode is read-only by construction: write-class tools are
 		// denied up front so the agent plans instead of mutating, even if
 		// it ignores the prompt guidance.
-		if app.agentMode == AgentModePlan && !isReadOnlyTool(toolName) {
+		if app.agentMode == AgentModePlan && !permissions.IsReadOnlyTool(toolName) {
 			return tools.PermissionDecision{
 				Behavior: tools.Deny,
 				Message:  fmt.Sprintf("plan mode is read-only: %s is not available (Shift+Tab to cycle modes)", toolName),
@@ -175,14 +176,14 @@ func (app *App) checkPermissionMode(toolName string) tools.PermissionDecision {
 		// the user flipped it in settings, and a setting that does not
 		// apply is the lie. The approval flow (interactive/yolo) still
 		// gates the command downstream.
-		if !isReadOnlyTool(toolName) && !isStateOnlyTool(toolName) && !app.granularAllows(toolName) {
+		if !permissions.IsReadOnlyTool(toolName) && !permissions.IsStateOnlyTool(toolName) && !app.granularAllows(toolName) {
 			return tools.PermissionDecision{
 				Behavior: tools.Deny,
 				Message:  sprintf("Permission denied: %s", toolName),
 			}
 		}
 	case config.PermissionWorkspaceWrite:
-		if isDangerousTool(toolName) {
+		if permissions.IsDangerousTool(toolName) {
 			return tools.PermissionDecision{
 				Behavior: tools.Ask,
 				Message:  sprintf("Confirm: %s", toolName),
@@ -190,17 +191,6 @@ func (app *App) checkPermissionMode(toolName string) tools.PermissionDecision {
 		}
 	}
 	return tools.PermissionDecision{Behavior: tools.Allow}
-}
-
-// isStateOnlyTool reports tools that change only in-session state (the plan
-// checklist) and touch no files or shell. Read-only mode permits them so the
-// agent can plan before it has write access. Kept apart from isReadOnlyTool
-// because plan mode gates on that list. The repeated-read recovery does not
-// use it: it reads each tool's Capabilities.IsReadOnly flag (agent/loop_repetition.go).
-var stateOnlyTools = []string{"todo_write"}
-
-func isStateOnlyTool(name string) bool {
-	return stringSliceContains(stateOnlyTools, name)
 }
 
 // granularAllows reports whether the tool maps to a granular toggle

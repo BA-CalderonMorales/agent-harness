@@ -5,8 +5,8 @@ package tui
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/git"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/git"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // StreamStartMsg is sent when the agent starts processing a message

@@ -5,14 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
 
 // panickingClient explodes synchronously on Stream, like the corrupted
@@ -32,7 +32,7 @@ func TestTurnPanicRecoversAsErrorMessage(t *testing.T) {
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "local"}, "test-model")
 	tuiApp := tui.NewApp()
 	app.tuiApp = tuiApp
-	app.loop = agent.NewLoop(&panickingClient{})
+	app.loop = agentloop.NewLoop(&panickingClient{})
 	app.toolRegistry = tools.NewRegistry()
 
 	// Before the fix this call panicked the test binary.

@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 type terminalErrorClient struct{ llm.Client }
@@ -66,7 +66,7 @@ func TestRunAgentTurnDoesNotCompleteAfterProviderError(t *testing.T) {
 	app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "local"}, "test-model")
 	app.tuiApp = tui.NewApp()
 	app.client = terminalErrorClient{}
-	app.loop = agent.NewLoop(app.client)
+	app.loop = agentloop.NewLoop(app.client)
 	app.toolRegistry = tools.NewRegistry()
 
 	go app.runAgentTurn("fail", app.tuiApp)
@@ -103,7 +103,7 @@ func TestRunAgentTurnSuppressesCancelAsProviderError(t *testing.T) {
 	app.tuiApp = tui.NewApp()
 	client := &cancellableClient{started: make(chan struct{})}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	app.toolRegistry = tools.NewRegistry()
 
 	done := make(chan struct{})

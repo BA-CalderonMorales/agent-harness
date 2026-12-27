@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 // failingTurnClient fails every request, so a turn ends with the user's
@@ -29,7 +29,7 @@ func TestSubmitRecordsGoalAndUnansweredMessage(t *testing.T) {
 	journeyLocal(t)
 	app := bootJourneyApp(t)
 	app.client = failingTurnClient{}
-	app.loop = agent.NewLoop(app.client)
+	app.loop = agentloop.NewLoop(app.client)
 	tuiApp := wireJourneyTUI(t, app)
 	screen := newJourneyScreen(t, tuiApp, 80, 24)
 	screen.Keys("2")

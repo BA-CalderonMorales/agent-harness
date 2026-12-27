@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agent"
+	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
+	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
-	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
 )
 
 const (
@@ -74,7 +74,7 @@ func TestJourneyToolTurnRendersAndResumes(t *testing.T) {
 	app := bootJourneyApp(t)
 	client := &toolTurnClient{}
 	app.client = client
-	app.loop = agent.NewLoop(client)
+	app.loop = agentloop.NewLoop(client)
 	tuiApp := wireJourneyTUI(t, app)
 	screen := newJourneyScreen(t, tuiApp, 80, 24)
 	// The user's own path: Chat tab, insert mode, type, Enter.

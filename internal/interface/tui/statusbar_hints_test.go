@@ -18,6 +18,7 @@ func TestMobileTmuxHintsSwap(t *testing.T) {
 
 	// Touch default: capture off, gestures are the toggle's promise.
 	app := NewApp()
+	app.activeView = viewChat
 	app.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	app.statusMessage = "" // the one-time touch-mode flash is transient
 	bar := app.renderStatusBar()

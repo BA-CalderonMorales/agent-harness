@@ -9,7 +9,7 @@ DEFAULT_TARGETS=(
   "./cmd/agent-harness"
   "./internal/core/state"
   "./internal/runtime/tools"
-  "./pkg/types"
+  "./internal/pkg/types"
 )
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
@@ -23,7 +23,7 @@ public types.
 Examples:
   scripts/verify/mutation-test.sh
   scripts/verify/mutation-test.sh ./internal/core/state
-  scripts/verify/mutation-test.sh ./pkg/types ./internal/runtime/tools
+  scripts/verify/mutation-test.sh ./internal/pkg/types ./internal/runtime/tools
 
 GO_MUTESTING_MATCH restricts mutation to matching function names.
 Run in a disposable checkout: the runner temporarily edits source files.

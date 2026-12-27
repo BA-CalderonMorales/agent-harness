@@ -1,11 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"sort"
-	"time"
 )
 
 // getSessionInfos returns session info for TUI. Empty sessions are
@@ -62,7 +60,7 @@ func convertToSessionInfos(sessions []state.SessionMetadata, current *state.Sess
 	for _, s := range sessions {
 		infos = append(infos, tui.SessionInfo{
 			ID:           s.ID,
-			Title:        sprintf("Session %s", s.ID[:8]),
+			Title:        sessionLabel(s),
 			MessageCount: s.MessageCount,
 			Turns:        s.Turns,
 			CreatedAt:    s.CreatedAt,
@@ -77,33 +75,14 @@ func convertToSessionInfos(sessions []state.SessionMetadata, current *state.Sess
 	return infos
 }
 
-// getSettings returns current settings for TUI grouped by logical section.
-
-// isReadOnlyTool checks if a tool is read-only.
-func isReadOnlyTool(name string) bool {
-	readOnly := []string{"read", "glob", "grep", "search", "web_fetch", "web_search"}
-	return stringSliceContains(readOnly, name)
-}
-
-// isDangerousTool checks if a tool is potentially dangerous.
-func isDangerousTool(name string) bool {
-	dangerous := []string{"bash", "write", "edit"}
-	return stringSliceContains(dangerous, name)
-}
-
-// stringSliceContains checks if string slice contains value.
-func stringSliceContains(slice []string, val string) bool {
-	for _, s := range slice {
-		if s == val {
-			return true
-		}
+// Session lists can appear on shared screens. Use the start time and
+// a short disambiguator without exposing the opening prompt.
+func sessionLabel(s state.SessionMetadata) string {
+	id := shortSessionID(s.ID)
+	if s.CreatedAt.IsZero() {
+		return "Session " + id
 	}
-	return false
+	return s.CreatedAt.Local().Format("Jan 02 15:04") + " · " + id
 }
 
-// generateUUID generates a simple timestamp-based UUID.
-func generateUUID() string {
-	return fmt.Sprintf("%d", time.Now().UnixNano())
-}
-
-// buildCommandPreview generates a preview of what a tool will do.
+func shortSessionID(id string) string { return string([]rune(id)[:min(8, len([]rune(id)))]) }

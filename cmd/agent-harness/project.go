@@ -49,7 +49,7 @@ func (app *App) buildWelcomeMessage() string {
 
 	if app.session != nil && len(app.session.Messages) > 0 {
 		parts = append(parts, sprintf("Resumed session %s (%d messages, %d turns)",
-			app.session.ID[:8], len(app.session.Messages), app.session.Turns))
+			shortSessionID(app.session.ID), len(app.session.Messages), app.session.Turns))
 	}
 
 	return strings.Join(parts, "\n")
@@ -96,7 +96,7 @@ func (app *App) getWorkspaceInfo() string {
 	}
 
 	if app.session != nil {
-		b.WriteString(sprintf("\nActive session: %s\n", app.session.ID[:8]))
+		b.WriteString(sprintf("\nActive session: %s\n", shortSessionID(app.session.ID)))
 		b.WriteString(sprintf("  Model: %s\n", app.session.Model))
 		b.WriteString(sprintf("  Messages: %d\n", len(app.session.Messages)))
 		b.WriteString(sprintf("  Turns: %d\n", app.session.Turns))

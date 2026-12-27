@@ -81,12 +81,12 @@ else
 fi
 
 # The pkg/... regression: pkg packages must land in some shard.
-pkg_count=$(sh "$SCRIPT" list rest | grep -c '/pkg/' || true)
+pkg_count=$(sh "$SCRIPT" list rest | grep -c '/internal/pkg/' || true)
 if [ "$pkg_count" -ge 5 ]; then
     pass=$((pass + 1))
 else
     fail=$((fail + 1))
-    echo "FAIL: expected pkg/* packages in rest shard, found $pkg_count"
+    echo "FAIL: expected internal/pkg/* packages in rest shard, found $pkg_count"
 fi
 
 # The Go pattern rule this script exists to encode: a bare `pkg/...`
