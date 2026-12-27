@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/compaction"
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
@@ -20,7 +21,7 @@ func (l *Loop) prepareRepeatedTools(ctx context.Context, state *loopState, uses 
 		maxIdentical = 1
 	}
 	for i, use := range uses {
-		key := toolCallSignature(use)
+		key := compaction.ToolCallSignature(use)
 		counts[key]++
 		count := state.executedTools[key] + counts[key]
 		if count <= maxIdentical {
@@ -100,7 +101,7 @@ func previousToolFailed(messages []types.Message, signature string) bool {
 					results[block.ToolUseID] = block.IsError
 				}
 			case types.ToolUseBlock:
-				if toolCallSignature(block) == signature {
+				if compaction.ToolCallSignature(block) == signature {
 					return results[block.ID]
 				}
 			}

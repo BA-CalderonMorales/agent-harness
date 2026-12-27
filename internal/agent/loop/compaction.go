@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/compaction"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/messages"
@@ -91,7 +92,7 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 	working := state.messages
 	clearedCount := 0
 	var clearedSigs []string
-	if cleared, n, sigs := clearStaleToolResults(working, toolClearingKeepRecent); n > 0 {
+	if cleared, n, sigs := compaction.ClearStaleToolResults(working, compaction.ToolClearingKeepRecent); n > 0 {
 		afterClear := estimateTokens(cleared)
 		if afterClear < current {
 			if afterClear <= target {
@@ -290,10 +291,10 @@ func (l *Loop) summarizeMessages(ctx context.Context, msgs []types.Message, mode
 	if l.Client == nil {
 		return "", fmt.Errorf("no LLM client available")
 	}
-	lines := renderTranscriptLines(msgs)
+	lines := compaction.RenderTranscriptLines(msgs)
 	var chunks []string
-	if budget := summaryChunkBudget(window); budget >= minSummaryChunkTokens {
-		chunks = chunkTranscript(lines, budget)
+	if budget := compaction.SummaryChunkBudget(window); budget >= compaction.MinSummaryChunkTokens {
+		chunks = compaction.ChunkTranscript(lines, budget)
 	} else {
 		// A window this small cannot hold the summarizer's own prompt
 		// with room to spare, so splitting cannot make a request fit.
@@ -303,9 +304,9 @@ func (l *Loop) summarizeMessages(ctx context.Context, msgs []types.Message, mode
 	summary := ""
 	for i, chunk := range chunks {
 		var b strings.Builder
-		b.WriteString(summaryInstructions)
+		b.WriteString(compaction.SummaryInstructions)
 		if summary != "" {
-			fmt.Fprintf(&b, summaryCarryForward, summary)
+			fmt.Fprintf(&b, compaction.SummaryCarryForward, summary)
 		}
 		b.WriteString(chunk)
 
@@ -322,7 +323,7 @@ func (l *Loop) summarizeMessages(ctx context.Context, msgs []types.Message, mode
 		}
 		// A provider may ignore MaxTokens; the running summary must still
 		// leave the next part its room.
-		summary = truncateMiddle(part, summaryOutputTokens*4)
+		summary = compaction.TruncateMiddle(part, compaction.SummaryOutputTokens*4)
 	}
 	return summary, nil
 }
@@ -336,9 +337,9 @@ func (l *Loop) requestSummary(ctx context.Context, prompt, model string) (string
 		Messages: []types.Message{
 			{UUID: uuid.New().String(), Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: prompt}}, Timestamp: time.Now()},
 		},
-		SystemPrompt: summarySystemPrompt,
+		SystemPrompt: compaction.SummarySystemPrompt,
 		Model:        model,
-		MaxTokens:    summaryOutputTokens,
+		MaxTokens:    compaction.SummaryOutputTokens,
 	}
 
 	stream, err := l.Client.Stream(ctx, req)

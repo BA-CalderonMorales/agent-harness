@@ -1,4 +1,4 @@
-package loop
+package record
 
 import (
 	"strings"
@@ -8,17 +8,17 @@ import (
 )
 
 const (
-	// maxCarriedRequests is how many of the removed user requests ride along
+	// MaxCarriedRequests is how many of the removed user requests ride along
 	// with the record, newest first kept.
-	maxCarriedRequests = 4
+	MaxCarriedRequests = 4
 
-	// maxCarriedRequestRunes clips each carried request to one short line.
-	maxCarriedRequestRunes = 120
+	// MaxCarriedRequestRunes clips each carried request to one short line.
+	MaxCarriedRequestRunes = 120
 
-	carriedRequestsTitle = "\nEarlier user requests:"
+	CarriedRequestsTitle = "\nEarlier user requests:"
 )
 
-// earlierUserRequests lists the user's own words in the removed history,
+// EarlierUserRequests lists the user's own words in the removed history,
 // oldest first, newest few only. The record keeps the goal and a few
 // constraint sentences, but a later instruction such as a changed technology
 // choice is neither, so without this a compaction would silently drop it.
@@ -28,7 +28,7 @@ const (
 // record message from an earlier compaction contributes the requests it
 // carried, so they survive every later compaction too. Tool results are
 // user-role messages as well; only text blocks count.
-func earlierUserRequests(removed []types.Message, goal string) []string {
+func EarlierUserRequests(removed []types.Message, goal string) []string {
 	var out []string
 	for _, m := range removed {
 		switch m.Role {
@@ -52,8 +52,8 @@ func earlierUserRequests(removed []types.Message, goal string) []string {
 		}
 		out = append(out, clipRequest(line))
 	}
-	if len(out) > maxCarriedRequests {
-		out = out[len(out)-maxCarriedRequests:]
+	if len(out) > MaxCarriedRequests {
+		out = out[len(out)-MaxCarriedRequests:]
 	}
 	return out
 }
@@ -76,10 +76,10 @@ func carriedIn(m types.Message) []string {
 	var out []string
 	for _, b := range m.Content {
 		tb, ok := b.(types.TextBlock)
-		if !ok || !strings.HasPrefix(tb.Text, recordSummaryLead) {
+		if !ok || !strings.HasPrefix(tb.Text, SummaryLead) {
 			continue
 		}
-		_, section, found := strings.Cut(tb.Text, carriedRequestsTitle)
+		_, section, found := strings.Cut(tb.Text, CarriedRequestsTitle)
 		if !found {
 			continue
 		}
@@ -93,8 +93,8 @@ func carriedIn(m types.Message) []string {
 }
 
 func clipRequest(line string) string {
-	if r := []rune(line); len(r) > maxCarriedRequestRunes {
-		return string(r[:maxCarriedRequestRunes-1]) + "…"
+	if r := []rune(line); len(r) > MaxCarriedRequestRunes {
+		return string(r[:MaxCarriedRequestRunes-1]) + "…"
 	}
 	return line
 }
@@ -104,7 +104,7 @@ func requestsSection(reqs []string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(carriedRequestsTitle)
+	b.WriteString(CarriedRequestsTitle)
 	for _, r := range reqs {
 		b.WriteString("\n- ")
 		b.WriteString(r)
@@ -112,15 +112,29 @@ func requestsSection(reqs []string) string {
 	return b.String()
 }
 
-// recordBody renders the record and the carried requests into one body of at
+const (
+	// MinSummaryTokens is where shrinking the render stops and the
+	// recent suffix starts losing messages instead.
+	MinSummaryTokens = 24
+
+	// SummaryLead opens the replacement system message for record compaction.
+	SummaryLead = "Earlier turns were removed to fit the context window; this record replaces them.\n"
+)
+
+// EstimateText is the repo's four-characters-per-token estimate for a string.
+func EstimateText(s string) int {
+	return (len(s) + 3) / 4
+}
+
+// Body renders the record and the carried requests into one body of at
 // most tokens estimated tokens. The oldest carried requests give way first
 // when the record needs the room; the record is never starved below the
 // minimum render for them.
-func recordBody(rec record.Record, reqs []string, tokens int) string {
+func Body(rec record.Record, reqs []string, tokens int) string {
 	for n := len(reqs); n >= 0; n-- {
 		section := requestsSection(reqs[len(reqs)-n:])
-		room := tokens - estimateText(section)
-		if n > 0 && room < minRecordSummaryTokens {
+		room := tokens - EstimateText(section)
+		if n > 0 && room < MinSummaryTokens {
 			continue
 		}
 		return record.Render(rec, room) + section

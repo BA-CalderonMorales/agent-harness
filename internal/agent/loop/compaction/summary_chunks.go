@@ -1,4 +1,4 @@
-package loop
+package compaction
 
 import (
 	"encoding/json"
@@ -10,47 +10,47 @@ import (
 )
 
 const (
-	// summaryOutputTokens is the reply room each summarizer request asks
+	// SummaryOutputTokens is the reply room each summarizer request asks
 	// for, and the most a running summary carries into the next part.
-	summaryOutputTokens = 512
+	SummaryOutputTokens = 512
 
 	// summaryWindowPercent is the share of the context window a summarizer
 	// request may fill. Four characters per token undercounts code and
 	// non-English text, so the rest is a safety margin.
 	summaryWindowPercent = 85
 
-	// minSummaryChunkTokens is the smallest transcript part worth sending.
+	// MinSummaryChunkTokens is the smallest transcript part worth sending.
 	// A window too small to fit it cannot hold a useful summary either.
-	minSummaryChunkTokens = 64
+	MinSummaryChunkTokens = 64
 )
 
-const summarySystemPrompt = "You are a context summarizer producing a durable continuation record. Be concise, structured, and loss-averse. Preserve the original goal, constraints, decisions, approvals, pending tasks, plans, changed files, tool outcomes or receipts, errors, and verification state."
+const SummarySystemPrompt = "You are a context summarizer producing a durable continuation record. Be concise, structured, and loss-averse. Preserve the original goal, constraints, decisions, approvals, pending tasks, plans, changed files, tool outcomes or receipts, errors, and verification state."
 
-const summaryInstructions = "Create a durable handoff from the conversation prefix below.\n" +
+const SummaryInstructions = "Create a durable handoff from the conversation prefix below.\n" +
 	"Preserve the original user goal, constraints, decisions and approvals, pending work, plans, files changed, tool findings or receipts, errors, and verification status.\n" +
 	"State uncertainty explicitly. Put the original goal and unresolved work first.\n\n"
 
-const summaryCarryForward = "Summary of the earlier part of this prefix:\n%s\n\nUpdate that summary with the next part of the prefix below, keeping everything it records.\n\n"
+const SummaryCarryForward = "Summary of the earlier part of this prefix:\n%s\n\nUpdate that summary with the next part of the prefix below, keeping everything it records.\n\n"
 
-// estimateTextTokens applies the same four-characters-per-token estimate
+// EstimateTextTokens applies the same four-characters-per-token estimate
 // as messages.EstimateTokens to a single string.
-func estimateTextTokens(text string) int {
+func EstimateTextTokens(text string) int {
 	return (len(text) + 3) / 4
 }
 
-// summaryChunkBudget is how many estimated tokens of transcript one
+// SummaryChunkBudget is how many estimated tokens of transcript one
 // summarizer request can carry in a window: the window share, less the
 // fixed prompt, the reply, and a running summary from the previous part.
-func summaryChunkBudget(window int) int {
-	overhead := estimateTextTokens(summarySystemPrompt) +
-		estimateTextTokens(summaryInstructions) +
-		estimateTextTokens(summaryCarryForward)
-	return window*summaryWindowPercent/100 - overhead - 2*summaryOutputTokens
+func SummaryChunkBudget(window int) int {
+	overhead := EstimateTextTokens(SummarySystemPrompt) +
+		EstimateTextTokens(SummaryInstructions) +
+		EstimateTextTokens(SummaryCarryForward)
+	return window*summaryWindowPercent/100 - overhead - 2*SummaryOutputTokens
 }
 
-// renderTranscriptLines turns messages into the one-line-per-message form
+// RenderTranscriptLines turns messages into the one-line-per-message form
 // the summarizer reads. Reasoning is left out of the durable record.
-func renderTranscriptLines(msgs []types.Message) []string {
+func RenderTranscriptLines(msgs []types.Message) []string {
 	lines := make([]string, 0, len(msgs))
 	for _, msg := range msgs {
 		var b strings.Builder
@@ -73,18 +73,18 @@ func renderTranscriptLines(msgs []types.Message) []string {
 	return lines
 }
 
-// chunkTranscript groups lines, in order, into chunks whose estimated size
+// ChunkTranscript groups lines, in order, into chunks whose estimated size
 // stays within budget tokens. A line that alone exceeds the budget keeps
 // its head and tail, so no chunk can outgrow the window.
-func chunkTranscript(lines []string, budget int) []string {
+func ChunkTranscript(lines []string, budget int) []string {
 	var chunks []string
 	var current strings.Builder
 	currentTokens := 0
 	for _, line := range lines {
-		if estimateTextTokens(line+"\n") > budget {
-			line = truncateMiddle(line, budget*4-1)
+		if EstimateTextTokens(line+"\n") > budget {
+			line = TruncateMiddle(line, budget*4-1)
 		}
-		lineTokens := estimateTextTokens(line + "\n")
+		lineTokens := EstimateTextTokens(line + "\n")
 		if currentTokens > 0 && currentTokens+lineTokens > budget {
 			chunks = append(chunks, current.String())
 			current.Reset()
@@ -100,9 +100,9 @@ func chunkTranscript(lines []string, budget int) []string {
 	return chunks
 }
 
-// truncateMiddle shortens text to at most maxChars bytes by keeping its
+// TruncateMiddle shortens text to at most maxChars bytes by keeping its
 // head and tail around a marker that says how much was dropped.
-func truncateMiddle(text string, maxChars int) string {
+func TruncateMiddle(text string, maxChars int) string {
 	if len(text) <= maxChars {
 		return text
 	}

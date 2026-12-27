@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	looprec "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
@@ -37,7 +38,7 @@ func TestCarriedRequestsAreClippedToOneShortLine(t *testing.T) {
 	if _, handled, err := loop.compactFromRecord(state, len(msgs)-1, estimateTokens(msgs), 8000); err != nil || !handled {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
-	_, section, found := strings.Cut(firstText(state.messages), carriedRequestsTitle)
+	_, section, found := strings.Cut(firstText(state.messages), looprec.CarriedRequestsTitle)
 	if !found {
 		t.Fatal("no carried requests section")
 	}
@@ -47,8 +48,8 @@ func TestCarriedRequestsAreClippedToOneShortLine(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if n := utf8.RuneCountInString(req); n > maxCarriedRequestRunes {
-			t.Fatalf("carried request is %d runes, over %d: %q", n, maxCarriedRequestRunes, req)
+		if n := utf8.RuneCountInString(req); n > looprec.MaxCarriedRequestRunes {
+			t.Fatalf("carried request is %d runes, over %d: %q", n, looprec.MaxCarriedRequestRunes, req)
 		}
 		if strings.HasPrefix(req, "Use SQLite rather than JSON because") {
 			clipped = strings.HasSuffix(req, "…")

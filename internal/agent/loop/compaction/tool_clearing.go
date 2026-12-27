@@ -1,4 +1,4 @@
-package loop
+package compaction
 
 import (
 	"fmt"
@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	// toolClearingKeepRecent is how many of the newest tool results survive
+	// ToolClearingKeepRecent is how many of the newest tool results survive
 	// untouched so active reasoning keeps its immediate working set.
-	toolClearingKeepRecent = 3
+	ToolClearingKeepRecent = 3
 
 	// toolClearingMinChars avoids replacing tiny tool results whose
 	// placeholder would save negligible tokens while losing quick context.
@@ -41,12 +41,12 @@ type toolCallMeta struct {
 	sig    string
 }
 
-// clearStaleToolResults returns a copy of msgs where bulky, non-error results
+// ClearStaleToolResults returns a copy of msgs where bulky, non-error results
 // from older re-fetchable read tools are replaced with compact placeholders.
 // The preceding ToolUseBlock records stay intact so the model knows what it
 // already inspected and can re-fetch on demand. The newest keepRecent tool
 // results across the transcript are left untouched.
-func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Message, int, []string) {
+func ClearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Message, int, []string) {
 	if keepRecent < 0 {
 		keepRecent = 0
 	}
@@ -66,7 +66,7 @@ func clearStaleToolResults(msgs []types.Message, keepRecent int) ([]types.Messag
 					calls[blk.ID] = toolCallMeta{
 						name:   blk.Name,
 						target: formatClearedToolTarget(blk.Name, blk.Input),
-						sig:    toolCallSignature(blk),
+						sig:    ToolCallSignature(blk),
 					}
 				}
 			case types.ToolResultBlock:
@@ -157,14 +157,14 @@ func formatClearedToolTarget(name string, input map[string]any) string {
 	}
 	target := strings.Join(parts, " in ")
 	if len(target) > 120 {
-		target = truncateMiddle(target, 120)
+		target = TruncateMiddle(target, 120)
 	}
 	return target
 }
 
-// dropClearedToolSignatures removes repetition-guard entries for calls whose
+// DropClearedToolSignatures removes repetition-guard entries for calls whose
 // results are re-fetchable reads, so a model can re-issue a read after clearing.
-func dropClearedToolSignatures(executed map[string]int, clearedSigs []string) map[string]int {
+func DropClearedToolSignatures(executed map[string]int, clearedSigs []string) map[string]int {
 	if len(executed) == 0 {
 		return executed
 	}
