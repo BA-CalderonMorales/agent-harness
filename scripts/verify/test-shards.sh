@@ -33,15 +33,18 @@ set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # Expand a shard's package patterns to full import paths.
-# Empty patterns are skipped; failed expansions are skipped with a
-# warning on stderr so one bad pattern cannot abort coverage.
+# Fail on any missing package group so partial output cannot pass CI.
 expand() {
     for p in $1; do
-        if out=$(cd "$ROOT" && go list "$p" 2>/dev/null); then
-            echo "$out"
-        else
-            echo "warn: pattern '$p' matched no packages" >&2
+        if ! out=$(cd "$ROOT" && go list "$p" 2>/dev/null); then
+            echo "error: go list failed for '$p'" >&2
+            return 1
         fi
+        if [ -z "$out" ]; then
+            echo "error: pattern '$p' matched no packages" >&2
+            return 1
+        fi
+        echo "$out"
     done
 }
 
@@ -58,8 +61,20 @@ list)
         # Complement of tui+core over `go list ./...`. Computed, not
         # enumerated, so coverage is complete by construction.
         cd "$ROOT"
-        skip=$(sh "$0" list tui; sh "$0" list core)
-        go list ./... | while read -r p; do
+        if ! all=$(go list ./... 2>/dev/null); then
+            echo "error: go list ./... failed" >&2
+            exit 1
+        fi
+        if [ -z "$all" ]; then
+            echo "error: go list ./... returned no packages" >&2
+            exit 1
+        fi
+        if ! skip=$(sh "$0" list tui) || ! core=$(sh "$0" list core); then
+            echo "error: could not resolve tui/core shard packages" >&2
+            exit 1
+        fi
+        skip=$(printf '%s\n%s\n' "$skip" "$core")
+        printf '%s\n' "$all" | while read -r p; do
             if ! printf '%s\n' "$skip" | grep -Fxq -- "$p"; then
                 printf '%s\n' "$p"
             fi
@@ -72,7 +87,7 @@ list)
     esac
     ;;
 run)
-    pkgs=$(sh "$0" list "${2:-}" | tr '\n' ' ')
+    pkgs=$(sh "$0" list "${2:-}") || exit 1
     if [ -z "$pkgs" ]; then
         echo "unknown shard: ${2:-}" >&2
         exit 1
@@ -82,8 +97,19 @@ run)
     exec go test -count=1 -timeout 15m $pkgs
     ;;
 coverage)
-    all=$(cd "$ROOT" && go list ./... 2>/dev/null)
-    covered=$(sh "$0" list tui; sh "$0" list core; sh "$0" list rest)
+    if ! all=$(cd "$ROOT" && go list ./... 2>/dev/null); then
+        echo "error: go list ./... failed" >&2
+        exit 1
+    fi
+    if [ -z "$all" ]; then
+        echo "error: go list ./... returned no packages" >&2
+        exit 1
+    fi
+    if ! tui=$(sh "$0" list tui) || ! core=$(sh "$0" list core) || ! rest=$(sh "$0" list rest); then
+        echo "error: could not resolve all test shards" >&2
+        exit 1
+    fi
+    covered=$(printf '%s\n%s\n%s\n' "$tui" "$core" "$rest")
     missing=0
     dup=0
     for p in $all; do
