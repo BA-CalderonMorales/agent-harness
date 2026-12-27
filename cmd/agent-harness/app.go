@@ -11,6 +11,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/usage"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/audit"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
@@ -26,7 +27,7 @@ import (
 // App holds the application state and coordinates all components.
 type App struct {
 	config         *config.LayeredConfig
-	secureConfig   *config.SecureConfig
+	secureConfig   *secure.SecureConfig
 	session        *state.Session
 	sessionManager *state.SessionManager
 	costTracker    *usage.CostTracker
@@ -78,7 +79,7 @@ func newApp() (*App, error) {
 	// all resolve their locations from here on. A credential store
 	// written before the store followed the config home is relocated
 	// into the selected profile so keys already entered survive.
-	storageNotice := strings.TrimSpace(config.MigrateLegacyHome() + "\n" + config.AdoptLegacyCredentialStore())
+	storageNotice := strings.TrimSpace(config.MigrateLegacyHome() + "\n" + secure.AdoptLegacyCredentialStore())
 
 	app := &App{cwd: cwd, approvedCommands: make(map[string]bool)}
 

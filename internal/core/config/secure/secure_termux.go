@@ -1,7 +1,7 @@
 // Termux-compatible password reading
 // Falls back to non-echoed input when terminal manipulation fails
 
-package config
+package secure
 
 import (
 	"bufio"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"os"
@@ -95,7 +96,7 @@ func TestResumeKeepsPreferredModelAndHonorsPin(t *testing.T) {
 
 func TestCredentialsDoNotReplacePreferredModel(t *testing.T) {
 	app := &App{config: &config.LayeredConfig{Model: "chosen"}}
-	app.applySecureConfig(&config.SecureConfig{Model: "stale-login-model"})
+	app.applySecureConfig(&secure.SecureConfig{Model: "stale-login-model"})
 	if app.config.Model != "chosen" {
 		t.Fatalf("model = %q, want chosen", app.config.Model)
 	}

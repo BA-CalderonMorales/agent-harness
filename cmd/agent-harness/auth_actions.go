@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 )
 
@@ -18,7 +19,7 @@ func (app *App) requireGitRepo() error {
 func (app *App) logout() error {
 	app.config.APIKey = ""
 	app.secureConfig = nil
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if err := credManager.ClearSecureConfig(); err != nil {
 		return errf("failed to clear credentials: %w", err)
 	}
@@ -46,7 +47,7 @@ func (app *App) startLogin() error {
 func (app *App) storedCredentialsSnapshot() tui.StoredCredentials {
 	keys := map[string]string{}
 	primary := ""
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if secureCfg, err := credManager.LoadSecure(); err == nil && secureCfg != nil {
 		for provider, key := range secureCfg.ProviderKeys {
 			keys[provider] = key
@@ -147,7 +148,7 @@ func (app *App) modelsForProvider(provider string) []tui.ModelItem {
 // named (timestamped JSONL per project). Hand-rolling the path (notably
 // via $HOME, which is unset on Windows) silently deleted nothing.
 func (app *App) reset() error {
-	credManager := config.NewCredentialManager()
+	credManager := secure.NewCredentialManager()
 	if err := credManager.ClearSecureConfig(); err != nil {
 		return errf("failed to clear credentials: %w", err)
 	}

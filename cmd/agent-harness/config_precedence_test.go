@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 )
 
 // The resolution contract, executable.
@@ -29,7 +30,7 @@ func TestBootResolutionOrder(t *testing.T) {
 		name         string
 		projectYML   string
 		userSettings map[string]string
-		store        *config.SecureConfig
+		store        *secure.SecureConfig
 		env          map[string]string
 		wantProvider string
 		wantAPIKey   string
@@ -41,7 +42,7 @@ func TestBootResolutionOrder(t *testing.T) {
 				"provider": "nvidia",
 				"model":    "deepseek-ai/deepseek-v4-flash-0731",
 			},
-			store: &config.SecureConfig{
+			store: &secure.SecureConfig{
 				Provider:     "local",
 				APIKey:       "local",
 				ProviderKeys: map[string]string{"local": "local", "nvidia": "nvapi-chosen"},
@@ -53,7 +54,7 @@ func TestBootResolutionOrder(t *testing.T) {
 			name:         "the store's slot is a fallback, not an override",
 			projectYML:   "provider: local\nmodel: ornith-q4\n",
 			userSettings: nil,
-			store: &config.SecureConfig{
+			store: &secure.SecureConfig{
 				Provider: "openrouter",
 				APIKey:   "sk-or-real",
 			},
@@ -66,7 +67,7 @@ func TestBootResolutionOrder(t *testing.T) {
 			name:         "an environment pin outranks every file and the store",
 			projectYML:   "provider: local\nmodel: ornith-q4\n",
 			userSettings: map[string]string{"provider": "nvidia"},
-			store: &config.SecureConfig{
+			store: &secure.SecureConfig{
 				Provider: "local",
 				APIKey:   "local",
 			},
@@ -78,7 +79,7 @@ func TestBootResolutionOrder(t *testing.T) {
 			name:         "a provider on disk with no key of its own is not handed another's",
 			projectYML:   "",
 			userSettings: map[string]string{"provider": "nvidia"},
-			store: &config.SecureConfig{
+			store: &secure.SecureConfig{
 				Provider:     "openrouter",
 				APIKey:       "sk-or-real",
 				ProviderKeys: map[string]string{"openrouter": "sk-or-real"},
@@ -185,7 +186,7 @@ func TestDefaultedLocalShortCircuitsTheStore(t *testing.T) {
 	for _, key := range []string{"AH_PROVIDER", "AGENT_HARNESS_PROVIDER", "AH_API_KEY", "AGENT_HARNESS_API_KEY"} {
 		t.Setenv(key, "")
 	}
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 

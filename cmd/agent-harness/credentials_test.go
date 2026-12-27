@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/testharness/testenv"
 )
@@ -15,7 +16,7 @@ import (
 // newCredentialTestEnv redirects the credential store to a temp home
 // and seeds it with a secure config. Credential paths derive from
 // os.UserHomeDir, so both HOME and USERPROFILE are redirected.
-func newCredentialTestEnv(t *testing.T) *config.CredentialManager {
+func newCredentialTestEnv(t *testing.T) *secure.CredentialManager {
 	t.Helper()
 	testenv.SetHome(t, t.TempDir())
 	t.Setenv("AH_API_KEY", "")
@@ -24,7 +25,7 @@ func newCredentialTestEnv(t *testing.T) *config.CredentialManager {
 	t.Setenv("NVIDIA_API_KEY", "")
 	t.Setenv("OMNIROUTE_API_KEY", "")
 	t.Setenv("OMNITROUTE_API_KEY", "")
-	return config.NewCredentialManager()
+	return secure.NewCredentialManager()
 }
 
 // THE regression: boot with a local provider sets config.APIKey to the
@@ -33,7 +34,7 @@ func newCredentialTestEnv(t *testing.T) *config.CredentialManager {
 // API key". The store's key for the target provider must win.
 func TestStoredKeyForProvider_PrefersStoreOverLocalDummy(t *testing.T) {
 	cm := newCredentialTestEnv(t)
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real", Model: "m"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real", Model: "m"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 
@@ -48,7 +49,7 @@ func TestStoredKeyForProvider_PrefersStoreOverLocalDummy(t *testing.T) {
 // for another provider is an honest "no key for this provider".
 func TestStoredKeyForProvider_RejectsForeignStoreKey(t *testing.T) {
 	cm := newCredentialTestEnv(t)
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "nvidia", APIKey: "nvapi-x"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "nvidia", APIKey: "nvapi-x"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 
@@ -73,7 +74,7 @@ func TestStoredKeyForProvider_KeepsConfigKeyOnSameProvider(t *testing.T) {
 func TestStoredKeyForProvider_EnvPinWins(t *testing.T) {
 	cm := newCredentialTestEnv(t)
 	t.Setenv("AH_API_KEY", "sk-env")
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "openai", APIKey: "sk-store"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "openai", APIKey: "sk-store"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 
@@ -143,7 +144,7 @@ func TestStoredKeyForProvider_EnvPinWins(t *testing.T) {
 // path — they keep their dummy key by design.
 func TestStoredKeyForProvider_LocalException(t *testing.T) {
 	cm := newCredentialTestEnv(t)
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 
@@ -184,7 +185,7 @@ func TestBootKeepsProviderChosenOnDisk(t *testing.T) {
 
 	// The store's active slot belongs to a provider the user has since
 	// moved off; the key for the chosen provider is recorded beside it.
-	if err := cm.SaveSecure(&config.SecureConfig{
+	if err := cm.SaveSecure(&secure.SecureConfig{
 		Provider:     "local",
 		APIKey:       "local",
 		ProviderKeys: map[string]string{"local": "local", "nvidia": "nvapi-chosen"},
@@ -226,7 +227,7 @@ func TestBootFallsBackToStoredProviderWhenNoLayerNamesOne(t *testing.T) {
 	t.Setenv("AH_PROVIDER", "")
 	t.Setenv("AGENT_HARNESS_PROVIDER", "")
 
-	if err := cm.SaveSecure(&config.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
+	if err := cm.SaveSecure(&secure.SecureConfig{Provider: "openrouter", APIKey: "sk-or-real"}); err != nil {
 		t.Fatalf("seed store: %v", err)
 	}
 
@@ -264,7 +265,7 @@ func writeUserSettings(t *testing.T, values map[string]string) {
 
 // mustLoadSecure reads the seeded store, which applySecureConfig takes
 // as a value rather than a manager.
-func mustLoadSecure(t *testing.T, cm *config.CredentialManager) *config.SecureConfig {
+func mustLoadSecure(t *testing.T, cm *secure.CredentialManager) *secure.SecureConfig {
 	t.Helper()
 	cfg, err := cm.LoadSecure()
 	if err != nil {

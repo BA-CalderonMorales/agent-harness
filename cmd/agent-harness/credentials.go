@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 )
 
 // loadCredentials handles secure credential loading and migration.
@@ -13,7 +14,7 @@ import (
 // password, or a missing key leaves the TUI reachable with the provider
 // marked misconfigured and a pointer to /login, which reconfigures the
 // store from inside the app.
-func (app *App) loadCredentials(credManager *config.CredentialManager) error {
+func (app *App) loadCredentials(credManager *secure.CredentialManager) error {
 	if config.IsLocalProvider(app.config.Provider) {
 		if app.config.APIKey == "" {
 			app.config.APIKey = app.config.Provider
@@ -32,7 +33,7 @@ func (app *App) loadCredentials(credManager *config.CredentialManager) error {
 		// gracefully to a /login pointer.
 		secureCfg, err := credManager.LoadSecure()
 		if err != nil {
-			app.bootNotice = sprintf("Credential store (%s) could not be unlocked: %v. Run /login to reconfigure.", config.SecureConfigPath(), err)
+			app.bootNotice = sprintf("Credential store (%s) could not be unlocked: %v. Run /login to reconfigure.", secure.SecureConfigPath(), err)
 			return nil
 		}
 		app.applySecureConfig(secureCfg)
@@ -43,7 +44,7 @@ func (app *App) loadCredentials(credManager *config.CredentialManager) error {
 	}
 
 	if app.config.APIKey == "" {
-		app.bootNotice = sprintf("No API key configured for provider %q. Run /login or set it in Settings (keys are stored encrypted at %s).", app.config.Provider, config.SecureConfigPath())
+		app.bootNotice = sprintf("No API key configured for provider %q. Run /login or set it in Settings (keys are stored encrypted at %s).", app.config.Provider, secure.SecureConfigPath())
 	}
 
 	return nil
@@ -59,7 +60,7 @@ func (app *App) loadCredentials(credManager *config.CredentialManager) error {
 // different provider — both went out as Bearer garbage and 401'd
 // despite the wizard saying "using stored API key". Local providers
 // never reach this decision (they keep their dummy key by design).
-func (app *App) storedKeyForProvider(provider string, credManager *config.CredentialManager) (string, bool) {
+func (app *App) storedKeyForProvider(provider string, credManager *secure.CredentialManager) (string, bool) {
 	if provider == "" || config.IsLocalProvider(provider) {
 		return "", false
 	}
@@ -114,7 +115,7 @@ func envKeyForProvider(provider string) (string, bool) {
 
 // applySecureConfig applies secure configuration values.
 // Environment variables take precedence over saved credentials.
-func (app *App) applySecureConfig(secureCfg *config.SecureConfig) {
+func (app *App) applySecureConfig(secureCfg *secure.SecureConfig) {
 	app.secureConfig = secureCfg
 
 	envProviderPinned := os.Getenv("AH_PROVIDER") != "" || os.Getenv("AGENT_HARNESS_PROVIDER") != ""
@@ -155,7 +156,7 @@ func (app *App) applySecureConfig(secureCfg *config.SecureConfig) {
 }
 
 // migrateLegacyCredentials migrates from legacy format.
-func (app *App) migrateLegacyCredentials(credManager *config.CredentialManager) {
+func (app *App) migrateLegacyCredentials(credManager *secure.CredentialManager) {
 	fmt.Println("Found existing credentials in legacy format.")
 	secureCfg, err := credManager.MigrateFromLegacy()
 	if err != nil {
