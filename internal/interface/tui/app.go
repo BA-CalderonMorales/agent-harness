@@ -359,6 +359,15 @@ func (a *App) Send(msg tea.Msg) {
 	}
 }
 
+// Events returns the app's inbound message stream. Terminal hosts drain
+// it through Bubble Tea; a non-terminal host (the mobile web server) can
+// read the same events to relay agent progress, approvals, and questions.
+// Only one consumer should read it, and the host must keep draining it
+// while turns run or the buffered channel drops messages.
+func (a *App) Events() <-chan tea.Msg {
+	return a.msgChan
+}
+
 // StartProviderProbe starts an async provider readiness probe.
 // It returns a generation counter that can be used to discard stale results.
 func (a *App) StartProviderProbe(prober llm.ProviderProber) int {
