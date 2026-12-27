@@ -38,6 +38,11 @@ type ModelPickerModel struct {
 	selected    *ModelItem
 	showing     bool
 	title       string
+
+	// bodyBudget, when > 0, caps the viewport height to the body rows the
+	// host dialog actually has (the login wizard adds probe notices and a
+	// longer footer, so the standalone picker's frame overstates the room).
+	bodyBudget int
 }
 
 // SetTitle sets the header line (e.g. "Models - openrouter" after a
@@ -265,7 +270,11 @@ func (m *ModelPickerModel) fitViewport() {
 	if m.searchQuery != "" {
 		want += 2 // the filter line and its blank
 	}
-	if budget := modalBodyRows(m.width, m.height, spec); want > budget {
+	budget := m.bodyBudget
+	if budget <= 0 {
+		budget = modalBodyRows(m.width, m.height, spec)
+	}
+	if want > budget {
 		want = budget
 	}
 	if want < 1 {

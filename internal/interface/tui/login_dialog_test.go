@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
@@ -199,6 +200,45 @@ func TestLoginModelStepHugsTheListAndDropsProviderTags(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Fatalf("model step dropped %q:\n%s", want, view)
 		}
+	}
+}
+
+// TestLoginModelListKeepsSelectionVisibleInLoginFrame: the embedded
+// picker must use the login dialog's body budget (longer footer, probe
+// notice) rather than its standalone frame, so the selected model stays
+// on screen while navigating a long list.
+func TestLoginModelListKeepsSelectionVisibleInLoginFrame(t *testing.T) {
+	models := make([]ModelItem, 40)
+	for i := range models {
+		id := fmt.Sprintf("model-%02d", i)
+		models[i] = ModelItem{ID: id, Name: id, Provider: "local"}
+	}
+	for _, tc := range []struct {
+		name  string
+		probe error
+	}{
+		{"listed models", nil},
+		{"probe error notice", errors.New("connection refused")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewLoginDialog()
+			d.SetModelsProvider(func(string, string) ([]ModelItem, error) {
+				return models, tc.probe
+			})
+			d.Open(80, 24, StoredCredentials{})
+			d.providerIdx = loginProviderIndex("local")
+			d.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			for i := 0; i < 14; i++ {
+				d.Update(tea.KeyMsg{Type: tea.KeyDown})
+			}
+			if d.picker.cursor != 14 {
+				t.Fatalf("cursor = %d, want 14", d.picker.cursor)
+			}
+			view := ansi.Strip(d.View())
+			if !strings.Contains(view, "model-14") {
+				t.Fatalf("selected model-14 is not visible in the login frame:\n%s", view)
+			}
+		})
 	}
 }
 

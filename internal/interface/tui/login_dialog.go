@@ -167,23 +167,28 @@ func (m *LoginDialogModel) loadModels() {
 	if err != nil {
 		m.probeErr = err.Error()
 	}
-	// Give the embedded picker the dialog's pane size: its own viewport
-	// sizing then hugs the model list (up to the frame's body budget)
-	// instead of reserving a fixed 12-row box with blank rows under a
-	// handful of models.
+	// Give the embedded picker the dialog's pane size, then the login
+	// frame's real body budget once the default cursor decides the model
+	// hint. Its own viewport sizing hugs the list instead of reserving a
+	// fixed box, while the longer wizard footer and probe notice stay in
+	// the budget so the selected model cannot be clipped away.
 	m.picker.width = m.width
 	m.picker.height = m.height
+	m.picker.bodyBudget = 0
 	m.picker.SetTitle("Models - " + connectionLabel(m.provider()))
 	m.picker.SetModels(models)
 	if len(models) > 0 {
 		for i, model := range m.picker.filtered {
 			if model.IsDefault {
 				m.picker.cursor = i
-				m.picker.updateContent()
 				break
 			}
 		}
 	}
+	if m.width > 0 && m.height > 0 {
+		m.picker.bodyBudget = m.modelViewportBudget()
+	}
+	m.picker.updateContent()
 }
 
 // Close hides the dialog.
@@ -313,19 +318,9 @@ func (m LoginDialogModel) View() string {
 		spec.footer = "Enter: continue  Esc: cancel"
 
 	case LoginStepModel:
-		spec.title = "Connect · Choose model"
-		spec.hint = "Connection: " + connectionLabel(m.provider())
-		if m.probeErr == "" {
-			spec.hint += " · listed models"
-			if i := m.picker.cursor; i >= 0 && i < len(m.picker.filtered) {
-				if hint := config.ModelHint(m.provider(), m.picker.filtered[i].ID); hint != "" {
-					spec.hint = connectionLabel(m.provider()) + " · " + hint + " download"
-				}
-			}
-		}
+		spec = m.modelStepSpec()
 		spec.items = []modalItem{modalTextItem(m.modelBody())}
 		spec.cursor = -1
-		spec.footer = "↑/↓ select  Enter new chat  Esc cancel  Ctrl+R refresh  Ctrl+B back  Type to filter"
 	}
 
 	return renderModal(m.width, m.height, spec)
@@ -361,9 +356,27 @@ func (m LoginDialogModel) apiKeyBody() string {
 	return b.String()
 }
 
-// modelBody is the model step: the live-probed picker, with a probe
-// failure reported above it rather than silently swapped for a default.
-func (m LoginDialogModel) modelBody() string {
+// modelStepSpec is the model step's frame description. View and the
+// viewport budget both read it, so the list is sized for the frame the
+// wizard actually draws.
+func (m LoginDialogModel) modelStepSpec() modalSpec {
+	spec := modalSpec{preferredWidth: modalMaxWidth}
+	spec.title = "Connect · Choose model"
+	spec.hint = "Connection: " + connectionLabel(m.provider())
+	if m.probeErr == "" {
+		spec.hint += " · listed models"
+		if i := m.picker.cursor; i >= 0 && i < len(m.picker.filtered) {
+			if hint := config.ModelHint(m.provider(), m.picker.filtered[i].ID); hint != "" {
+				spec.hint = connectionLabel(m.provider()) + " · " + hint + " download"
+			}
+		}
+	}
+	spec.footer = "↑/↓ select  Enter new chat  Esc cancel  Ctrl+R refresh  Ctrl+B back  Type to filter"
+	return spec
+}
+
+// modelProbeNotice renders the probe failure block shown above the list.
+func (m LoginDialogModel) modelProbeNotice() string {
 	var b strings.Builder
 	if m.probeErr != "" {
 		b.WriteString(ErrorStyle.Render("[!] Could not reach endpoint: "+m.probeErr) + "\n")
@@ -373,8 +386,33 @@ func (m LoginDialogModel) modelBody() string {
 			b.WriteString(HelpDimStyle.Render("Showing the static catalog; these models are not verified.") + "\n\n")
 		}
 	}
-	b.WriteString(m.picker.viewport.View())
 	return b.String()
+}
+
+// modelBody is the model step: the live-probed picker, with a probe
+// failure reported above it rather than silently swapped for a default.
+func (m LoginDialogModel) modelBody() string {
+	return m.modelProbeNotice() + m.picker.viewport.View()
+}
+
+// modelViewportBudget returns the rows left for the model list inside the
+// login frame after its chrome and any probe notice. The embedded picker
+// cannot use its standalone frame budget because the login footer wraps
+// longer and probe errors sit above the list.
+func (m LoginDialogModel) modelViewportBudget() int {
+	spec := m.modelStepSpec()
+	budget := modalBodyRows(m.width, m.height, spec)
+	if notice := m.modelProbeNotice(); notice != "" {
+		inner := modalInnerWidth(panelWidth(spec.preferredWidth, m.width))
+		// Measure through the same wrapper renderModal applies; the
+		// sentinel keeps the final blank line's width honest.
+		rows := len(wrapLines(inner, notice+"x")) - 1
+		budget -= rows
+	}
+	if budget < 1 {
+		budget = 1
+	}
+	return budget
 }
 
 // hasStoredKey reports whether the store holds a key for this provider.
