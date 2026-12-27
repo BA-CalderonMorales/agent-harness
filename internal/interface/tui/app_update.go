@@ -354,7 +354,10 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		a.providerReadinessMsg = msg.Message
 		// Offer a path back to setup on warnings and failed connections.
 		if config.IsLocalProvider(a.provider) {
-			if msg.Readiness >= 2 && a.localReply == "answered" {
+			// A failed probe invalidates both the reply proof and the
+			// context-limit verdict; a catalog success (Readiness 1)
+			// preserves both because it does not prove inference.
+			if msg.Readiness >= 2 && (a.localReply == "answered" || a.localReply == "context") {
 				a.localReply = ""
 			}
 			a.syncLocalSetup()

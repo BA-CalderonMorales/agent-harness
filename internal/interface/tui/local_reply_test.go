@@ -130,6 +130,28 @@ func waitForCatalog(t *testing.T, a *App) {
 	}
 }
 
+func TestFailedProbeInvalidatesContextState(t *testing.T) {
+	a := NewApp()
+	a.width = 112
+	a.SetRuntimeContext("lemonade", "", "")
+	a.SetChatModel("selected")
+	target := ReplyTarget{Provider: "lemonade", Model: "selected"}
+	a.observeReply(AgentErrorMsg{Target: target, Error: errors.New("LLM API error 400: context_length_exceeded")})
+	if state, _ := a.ProviderState(); state != "context limit" {
+		t.Fatalf("context error state = %q, want context limit", state)
+	}
+	// A catalog success does not prove inference, so it keeps the verdict.
+	a.Update(ProviderReadinessMsg{Readiness: 1})
+	if state, _ := a.ProviderState(); state != "context limit" {
+		t.Fatalf("catalog success cleared the context state: %q", state)
+	}
+	// A failed probe for the same target replaces the stale context verdict.
+	a.Update(ProviderReadinessMsg{Readiness: 3})
+	if state, _ := a.ProviderState(); state == "context limit" || !a.homeModel.setupRequired {
+		t.Fatalf("failed probe kept context state: state=%q setup=%v", state, a.homeModel.setupRequired)
+	}
+}
+
 func TestLocalReplyRecoveryAfterSuccess(t *testing.T) {
 	a := NewApp()
 	a.width = 112
