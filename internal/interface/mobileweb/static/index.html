@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#15151f">
+  <title>Agent Harness</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">&rsaquo;_</div>
+      <div class="brand-copy">
+        <div class="brand-title">Agent Harness</div>
+        <button id="connChip" class="conn-chip" type="button" title="Connection details">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="connText">Starting…</span>
+        </button>
+      </div>
+    </div>
+    <button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh state" title="Refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8a8 8 0 1 0 1 6M19 3v5h-5"/></svg>
+    </button>
+  </header>
+
+  <main id="main" class="main">
+    <section id="tab-chat" class="tab active" aria-label="Chat">
+      <div id="setupBanner" class="banner hidden">
+        <div>
+          <strong>Connect a model to start</strong>
+          <p id="setupBannerText">Choose a provider and enter an API key, or point at a local server on your network.</p>
+        </div>
+        <button id="setupBannerBtn" class="btn primary small" type="button">Connect</button>
+      </div>
+      <div id="chatScroll" class="chat-scroll">
+        <div id="chatEmpty" class="chat-empty">
+          <div class="chat-empty-mark" aria-hidden="true">&rsaquo;_</div>
+          <h2 id="chatEmptyTitle">What should we build?</h2>
+          <p id="chatEmptyText">Ask about the workspace, plan a change, or let the agent inspect files and run tools on this device.</p>
+          <div id="chatPrompts" class="prompt-chips">
+            <button class="chip" type="button" data-prompt="List the files in this workspace and summarize what it is.">List the workspace</button>
+            <button class="chip" type="button" data-prompt="Look through this workspace and suggest the most valuable next improvement.">Suggest a next step</button>
+            <button class="chip" type="button" data-prompt="Create a short plan for a new feature in this workspace.">Draft a plan</button>
+          </div>
+        </div>
+        <div id="transcript" class="transcript"></div>
+        <div id="liveTurn" class="transcript"></div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="input" rows="1" placeholder="Ask Agent Harness…" enterkeyhint="send" autocomplete="off" spellcheck="true"></textarea>
+          <button id="sendBtn" class="send-btn" type="button" aria-label="Send">Send</button>
+        </div>
+        <div class="composer-hint">Runs on this device. Tools stay inside the app workspace unless you choose otherwise.</div>
+      </div>
+    </section>
+
+    <section id="tab-sessions" class="tab" aria-label="Sessions">
+      <div class="panel-head">
+        <div>
+          <h2>Sessions</h2>
+          <p>Resume any saved conversation.</p>
+        </div>
+        <button id="newSessionBtn" class="btn primary small" type="button">New chat</button>
+      </div>
+      <div class="search-row">
+        <input id="sessionSearch" type="search" placeholder="Filter sessions" autocomplete="off">
+      </div>
+      <div id="sessionsScroll" class="panel-scroll">
+        <div id="sessionList" class="card-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="tab" aria-label="Logs">
+      <div class="panel-head">
+        <div>
+          <h2>Activity logs</h2>
+          <p>Recent diagnostics from this device.</p>
+        </div>
+        <button id="logsRefreshBtn" class="btn ghost small" type="button">Refresh</button>
+      </div>
+      <div id="logFilters" class="filter-row">
+        <button class="chip active" type="button" data-level="all">All</button>
+        <button class="chip" type="button" data-level="info">Info</button>
+        <button class="chip" type="button" data-level="warning">Warn</button>
+        <button class="chip" type="button" data-level="error">Error</button>
+      </div>
+      <div id="logsScroll" class="panel-scroll">
+        <div id="logList" class="log-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab" aria-label="Settings">
+      <div class="panel-head">
+        <div>
+          <h2>Settings</h2>
+          <p>Connection, agent behavior, and workspace.</p>
+        </div>
+      </div>
+      <div id="settingsScroll" class="panel-scroll">
+        <div id="settingsBody" class="settings-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Primary">
+    <button class="tab-btn active" type="button" data-tab="chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 3z"/></svg>
+      <span>Chat</span>
+    </button>
+    <button class="tab-btn" type="button" data-tab="sessions">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
+      <span>Sessions</span>
+    </button>
+    <button class="tab-btn" type="button" data-tab="logs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></svg>
+      <span>Logs</span>
+    </button>
+    <button class="tab-btn" type="button" data-tab="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <div id="sheetBackdrop" class="sheet-backdrop hidden">
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h3 id="sheetTitle">Title</h3>
+        <button id="sheetClose" class="icon-btn" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div id="sheetBody" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+</div>
+<script src="/api.js"></script>
+<script src="/chat.js"></script>
+<script src="/sheets.js"></script>
+<script src="/panels.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
