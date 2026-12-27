@@ -92,7 +92,7 @@ local provider, without live inference or spending:
 
 ```bash
 make build
-AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" python -m unittest discover -s evals -p 'test_*.py'
+AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" PYTHONPATH=evals python -m unittest discover -s evals/tests -p 'test_*.py'
 ```
 
 These cover the actual terminal, file operations, approvals, independent
@@ -255,7 +255,7 @@ untested rather than inferring it from Bash or delegated-agent tests.
 ## Verify the checks themselves
 
 ```bash
-python -m unittest discover -s evals -p 'test_*.py' -v
+PYTHONPATH=evals python -m unittest discover -s evals/tests -p 'test_*.py' -v
 go test ./cmd/agent-harness -run 'TestPermissionPresetRefreshes|TestEnabledShell|TestProductionRegistry'
 go test ./internal/runtime/tools/builtin -run TestUnavailableSearch
 ```
