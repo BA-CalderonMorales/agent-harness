@@ -20,8 +20,8 @@ straight to the provider without tool execution or session history.
 
 - Keep startup, dependency wiring and callbacks in `cmd/agent-harness`. Place reusable behavior with the domain that owns the decision.
 - Keep prompt construction and estimates in `internal/agent/prompt`, enforcement and recovery in `loop`, and cost accounting in `usage`. Subagent definitions live in `internal/agent/subagents`.
-- Use `internal/runtime` for provider protocols, tools and permission rules. The live shell executor lives in `runtime/tools/builtin`. The public bash helper is a separate API.
-- Put shared implementations in `internal/pkg`. Preserve old public Go import paths with the adapters in `pkg`. Keep tests beside the implementation.
+- Use `internal/runtime` for provider protocols, tools and permission rules. The live shell executor lives in `runtime/tools/builtin`. The `internal/pkg/bash` helper is separate.
+- Put shared implementations in `internal/pkg`. Keep tests beside the implementation.
 - Use `internal/testharness` for reusable fixtures and `e2e/behaviors` for cross-package contracts. Use [evals](../evals/README.md) to measure real models. Record the machine, prompt and outcome separately from harness failures.
 - Keep automation in `scripts` and decision guides in `docs`. When a package moves, check the Makefile, test shards, mutation targets and fixture paths.
 

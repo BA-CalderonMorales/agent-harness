@@ -172,7 +172,6 @@ internal/
 │   └── tools/               # tool descriptors, registry and built-ins
 ├── pkg/                     # shared implementations
 └── testharness/             # isolated fixtures and terminal frames
-pkg/                         # public Go compatibility adapters
 e2e/                         # application behavior contracts
 evals/                       # real model trials and independent grading
 scripts/                     # build, verification, demo and release tools
