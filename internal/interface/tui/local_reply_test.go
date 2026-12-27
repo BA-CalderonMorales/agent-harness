@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocalReplyState(t *testing.T) {
@@ -77,7 +78,7 @@ func TestReprobeKeepsReplyForSameTarget(t *testing.T) {
 	defer server.Close()
 	p := llm.NewHTTPProber("lemonade", "", server.URL)
 	p.Model = "a"
-	probe := func(p *llm.HTTPProber) { a.StartProviderProbe(p); a.Update(<-a.msgChan) }
+	probe := func(p *llm.HTTPProber) { a.StartProviderProbe(p); waitForCatalog(t, a) }
 	probe(p)
 	a.localReply = "failed"
 	a.SetRuntimeContext("lemonade", "high", "")
@@ -102,13 +103,29 @@ func TestSwitchProbesNewLocalModel(t *testing.T) {
 	p := llm.NewHTTPProber("lemonade", "", server.URL)
 	p.Model = "a"
 	gen := a.StartProviderProbe(p)
-	a.Update(<-a.msgChan)
+	waitForCatalog(t, a)
 	a.Update(ModelChangedMsg{Model: "b"})
 	if a.providerReadinessGen == gen || a.providerReadiness != 0 {
 		t.Fatal("kept old catalog result")
 	}
-	a.Update(<-a.msgChan)
+	waitForCatalog(t, a)
 	if state, _ := a.ProviderState(); state != "warning" {
 		t.Fatal(state)
+	}
+}
+
+func waitForCatalog(t *testing.T, a *App) {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case msg := <-a.msgChan:
+			if p, ok := msg.(ProviderReadinessMsg); ok && p.Gen == a.providerReadinessGen {
+				a.Update(p)
+				return
+			}
+		case <-timeout:
+			t.Fatal("no catalog response")
+		}
 	}
 }
