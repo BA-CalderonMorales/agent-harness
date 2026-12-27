@@ -337,6 +337,12 @@ func (m ChatModel) renderAssistantHeader(msg ChatMessage) string {
 	if msg.Thinking {
 		tick := int(m.elapsed.Milliseconds() / 250)
 		header += HelpDimStyle.Render(" · ") + m.liveHeaderStatus(tick)
+	} else if msg.Stopped {
+		label := "stopped"
+		if msg.ResponseTime > 0 {
+			label = formatElapsed(msg.ResponseTime) + " · stopped"
+		}
+		header += WarningStyle.Render(" (" + label + ")")
 	} else if msg.ResponseTime > 0 {
 		header += SuccessStyle.Render(fmt.Sprintf(" (%s)", formatElapsed(msg.ResponseTime)))
 	}

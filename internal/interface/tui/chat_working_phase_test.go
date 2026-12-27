@@ -54,6 +54,30 @@ func TestWorkingPhaseFollowsTheLiveTurn(t *testing.T) {
 	}
 }
 
+// Connecting is a pre-flight phase only: once prose or a tool call has
+// landed, the next wait must read Thinking, not Connecting.
+func TestConnectingLabelClearsAfterFirstOutput(t *testing.T) {
+	m := NewChatModel()
+	m.width = 120
+	m.viewport.Width = 120
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentConnectingMsg{Endpoint: "lemonade"})
+	m = model.(ChatModel)
+	if got := m.workingPhaseLabel(); got != "Connecting" {
+		t.Fatalf("pre-flight phase = %q, want Connecting", got)
+	}
+	model, _ = m.Update(AgentChunkMsg{Text: "Let me inspect the tests."})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolStartMsg{ToolID: "t1", ToolName: "bash", DisplayName: "Shell", Input: map[string]any{"command": "ls"}})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolDoneMsg{ToolID: "t1", Success: true})
+	m = model.(ChatModel)
+	if got := m.workingPhaseLabel(); got != "Thinking" {
+		t.Fatalf("phase after output = %q, want Thinking (Connecting must not stick)", got)
+	}
+}
+
 // Esc stops a running turn. The composer hint must say so instead of
 // advertising navigation that reads as "nothing will be interrupted".
 func TestEscHintStopsDuringATurn(t *testing.T) {

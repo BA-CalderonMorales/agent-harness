@@ -76,6 +76,7 @@ type ChatMessage struct {
 	ResponseTime    time.Duration // Time taken to generate this response
 	StreamedChunks  int           // Token chunks streamed for this response
 	Thinking        bool          // In-progress response (drives the live spinner header)
+	Stopped         bool          // Turn ended by an error or guard before completion
 	Turn            int           // Agent turn that produced this message (tool-run grouping key)
 
 	// Parts segments the response where tool calls interrupted it:

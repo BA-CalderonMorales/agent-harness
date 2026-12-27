@@ -188,6 +188,8 @@ func (m ChatModel) groupSignature(msgs []ChatMessage, i, j int) string {
 		b.WriteByte('|')
 		b.WriteString(strconv.FormatBool(msg.IsTool))
 		b.WriteByte('|')
+		b.WriteString(strconv.FormatBool(msg.Stopped))
+		b.WriteByte('|')
 		// Parts drive the turn block's tool-row nesting; ToolInputJSON
 		// the expanded record. A part change must re-render: IDs and
 		// text lengths catch the structural moves.
