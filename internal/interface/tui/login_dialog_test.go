@@ -155,6 +155,53 @@ func TestLoginDialogModelStepEscCancelsAndFilters(t *testing.T) {
 	}
 }
 
+// TestLoginModelStepHugsTheListAndDropsProviderTags: a single-provider
+// model list must not repeat "[FW] " on every row, and the embedded
+// picker must hug the rows it has instead of reserving a tall box of
+// blank rows under a handful of models.
+func TestLoginModelStepHugsTheListAndDropsProviderTags(t *testing.T) {
+	d := NewLoginDialog()
+	d.SetModelsProvider(func(string, string) ([]ModelItem, error) {
+		return []ModelItem{
+			{ID: "accounts/fireworks/models/a", Name: "accounts/fireworks/models/a", Provider: "fireworks", IsDefault: true},
+			{ID: "accounts/fireworks/models/b", Name: "accounts/fireworks/models/b", Provider: "fireworks"},
+		}, nil
+	})
+	d.Open(120, 36, NewStoredCredentials(map[string]string{"fireworks": "fw-key"}, ""))
+	d.providerIdx = loginProviderIndex("fireworks")
+	d.Update(tea.KeyMsg{Type: tea.KeyEnter}) // stored key skips the key step
+	if d.step != LoginStepModel {
+		t.Fatalf("step = %v, want LoginStepModel", d.step)
+	}
+	if d.picker.viewport.Height != 2 {
+		t.Fatalf("picker viewport height = %d, want 2 (hug the model list)", d.picker.viewport.Height)
+	}
+	view := ansi.Strip(d.View())
+	if strings.Contains(view, "[FW]") {
+		t.Fatalf("single-provider model list repeats the provider tag:\n%s", view)
+	}
+	top, bottom := -1, -1
+	for i, line := range strings.Split(view, "\n") {
+		if top < 0 && strings.Contains(line, "╭") {
+			top = i
+		}
+		if strings.Contains(line, "╰") {
+			bottom = i
+		}
+	}
+	if top < 0 || bottom < 0 {
+		t.Fatalf("model step panel border missing:\n%s", view)
+	}
+	if panelRows := bottom - top + 1; panelRows > 14 {
+		t.Fatalf("model step panel stretched to %d rows for two models:\n%s", panelRows, view)
+	}
+	for _, want := range []string{"models/a", "models/b"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("model step dropped %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestLemonadeTaskHintsFitThePicker(t *testing.T) {
 	for _, size := range [][2]int{{112, 29}, {65, 20}} {
 		d := NewLoginDialog()

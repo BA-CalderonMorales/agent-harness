@@ -289,14 +289,35 @@ func (m ModelPickerModel) buildContent() string {
 		return b.String()
 	}
 
+	showTags := m.mixedProviders()
 	for i, model := range m.filtered {
-		b.WriteString(m.renderModelLine(model, i == m.cursor) + "\n")
+		b.WriteString(m.renderModelLine(model, i == m.cursor, showTags) + "\n")
 	}
 
 	return b.String()
 }
 
-func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) string {
+// mixedProviders reports whether the visible models come from more than
+// one provider. A single-provider list (the login wizard's model step,
+// or a picker scoped to one provider) drops the per-row provider tag:
+// repeating the same tag on every row is noise, not signal.
+func (m ModelPickerModel) mixedProviders() bool {
+	first := ""
+	for _, model := range m.filtered {
+		p := model.Provider
+		if p == "" || p == "lemonade" {
+			continue
+		}
+		if first == "" {
+			first = p
+		} else if p != first {
+			return true
+		}
+	}
+	return false
+}
+
+func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected, showProvider bool) string {
 	// Both markers are the same width, so selecting a row never shifts its
 	// columns; the old selected marker was one cell wider and every
 	// selected row sat a column right of its neighbours.
@@ -311,26 +332,24 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected bool) stri
 	// A model with no provider recorded shows no tag at all: the old
 	// default rendered an empty "[] " that read like a broken checkbox.
 	providerLabel := ""
-	switch model.Provider {
-	case "":
-	case "openai":
-		providerLabel = "[OpenAI] "
-	case "openrouter":
-		providerLabel = "[OR] "
-	case "anthropic":
-		providerLabel = "[Anthropic] "
-	case "fireworks":
-		providerLabel = "[FW] "
-	case "nvidia":
-		providerLabel = "[NVIDIA] "
-	case "omniroute":
-		providerLabel = "[Omni] "
-	default:
-		providerLabel = "[" + model.Provider + "] "
-	}
-
-	if model.Provider == "lemonade" {
-		providerLabel = ""
+	if showProvider {
+		switch model.Provider {
+		case "", "lemonade":
+		case "openai":
+			providerLabel = "[OpenAI] "
+		case "openrouter":
+			providerLabel = "[OR] "
+		case "anthropic":
+			providerLabel = "[Anthropic] "
+		case "fireworks":
+			providerLabel = "[FW] "
+		case "nvidia":
+			providerLabel = "[NVIDIA] "
+		case "omniroute":
+			providerLabel = "[Omni] "
+		default:
+			providerLabel = "[" + model.Provider + "] "
+		}
 	}
 	name := SanitizeTerminalText(model.Name)
 	if name == "" {

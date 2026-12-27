@@ -164,27 +164,18 @@ func (m *LoginDialogModel) loadModels() {
 		return
 	}
 	models, err := m.modelsProvider(m.provider(), m.probeKey())
-	m.picker.SetModels(nil)
 	if err != nil {
 		m.probeErr = err.Error()
 	}
+	// Give the embedded picker the dialog's pane size: its own viewport
+	// sizing then hugs the model list (up to the frame's body budget)
+	// instead of reserving a fixed 12-row box with blank rows under a
+	// handful of models.
+	m.picker.width = m.width
+	m.picker.height = m.height
+	m.picker.SetTitle("Models - " + connectionLabel(m.provider()))
+	m.picker.SetModels(models)
 	if len(models) > 0 {
-		// Size the picker viewport for the dialog panel: Width drives the
-		// name truncation, Height the scroll window and cursor sync.
-		vpW := m.width - 12
-		if vpW < 30 {
-			vpW = 30
-		}
-		vpH := m.height - 14
-		if vpH < 5 {
-			vpH = 5
-		}
-		if vpH > 12 {
-			vpH = 12
-		}
-		m.picker.viewport = newViewport(vpW, vpH)
-		m.picker.SetTitle("Models - " + connectionLabel(m.provider()))
-		m.picker.SetModels(models)
 		for i, model := range m.picker.filtered {
 			if model.IsDefault {
 				m.picker.cursor = i
