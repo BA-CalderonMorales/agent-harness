@@ -164,8 +164,11 @@ func (l *Loop) compactMessages(ctx context.Context, state *loopState, force bool
 	}
 	state.messages = origMessages
 
-	removedPrefix := append([]types.Message(nil), working[:keepStart]...)
-	recentSuffix := append([]types.Message(nil), working[keepStart:]...)
+	keepStart = compaction.Boundary(working, keepStart)
+	removedPrefix, recentSuffix := compaction.Split(working, keepStart)
+	if len(removedPrefix) == 0 {
+		return compactionOutcome{}, fmt.Errorf("cannot compact the active tool turn within the context window")
+	}
 	model := state.toolUseContext.Options.MainLoopModel
 	if model == "" {
 		model = config.DefaultModel
