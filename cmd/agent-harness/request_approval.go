@@ -69,6 +69,10 @@ func (app *App) requestCommandApproval(toolName, command string, toolInput map[s
 
 	select {
 	case decision := <-req.Response:
+		// Cancellation also sends a rejection. Both select arms may be ready.
+		if err := req.Context.Err(); err != nil {
+			return approval.DecisionReject, "", err
+		}
 		if decision == approval.DecisionApproveAll {
 			app.approvedCommands[command] = true
 			app.tuiApp.Send(tui.StatusMsg{
