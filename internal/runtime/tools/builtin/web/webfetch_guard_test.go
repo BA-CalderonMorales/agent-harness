@@ -268,6 +268,21 @@ func toolsContextForTest() tools.Context {
 	return tools.Context{}
 }
 
+func TestExtractReadableHTMLKeepsArticleHeaderAndFooter(t *testing.T) {
+	raw := []byte(`<html><body><header>Site nav</header><article><header>Article title</header><p>Body.</p><footer>Author note</footer></article><footer>Site footer</footer></body></html>`)
+	got := extractReadableHTML(raw)
+	for _, want := range []string{"Article title", "Body.", "Author note"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("article content %q was dropped: %q", want, got)
+		}
+	}
+	for _, unwanted := range []string{"Site nav", "Site footer"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("page chrome %q survived: %q", unwanted, got)
+		}
+	}
+}
+
 func TestWebFetchEmptyAppShellIsNotSuccess(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("<html><script>loadApp()</script><nav>Navigation</nav></html>"))

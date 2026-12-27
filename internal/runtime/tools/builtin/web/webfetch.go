@@ -145,10 +145,22 @@ func fetchWebContent(parent context.Context, rawURL string) (string, string, err
 
 // extractReadableHTML removes page chrome and executable/style content before
 // text reaches the model. The input and output are both bounded by the caller.
+// Headers and footers inside article or main are content (titles, bylines,
+// author notes), so only page-level ones count as chrome.
 func extractReadableHTML(raw []byte) string {
 	z := html.NewTokenizer(strings.NewReader(string(raw)))
 	var b strings.Builder
-	skip := 0
+	var skip []string
+	contentDepth := 0 // inside article or main
+	isChrome := func(tag string) bool {
+		switch tag {
+		case "script", "style", "noscript", "svg", "nav":
+			return true
+		case "header", "footer":
+			return contentDepth == 0
+		}
+		return false
+	}
 	for {
 		tt := z.Next()
 		switch tt {
@@ -157,26 +169,44 @@ func extractReadableHTML(raw []byte) string {
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, _ := z.TagName()
 			tag := strings.ToLower(string(name))
-			switch tag {
-			case "script", "style", "noscript", "svg", "nav", "header", "footer":
+			if len(skip) > 0 {
+				if tt == html.StartTagToken && (isChrome(tag) || tag == "header" || tag == "footer") {
+					skip = append(skip, tag)
+				}
+				continue
+			}
+			if isChrome(tag) {
 				if tt == html.StartTagToken {
-					skip++
+					skip = append(skip, tag)
+				}
+				continue
+			}
+			if tt == html.StartTagToken {
+				switch tag {
+				case "article", "main":
+					contentDepth++
 				}
 			}
 		case html.EndTagToken:
 			name, _ := z.TagName()
-			switch strings.ToLower(string(name)) {
-			case "script", "style", "noscript", "svg", "nav", "header", "footer":
-				if skip > 0 {
-					skip--
+			tag := strings.ToLower(string(name))
+			if len(skip) > 0 {
+				if skip[len(skip)-1] == tag {
+					skip = skip[:len(skip)-1]
 				}
-			case "p", "div", "article", "section", "li", "h1", "h2", "h3", "br":
-				if skip == 0 {
-					b.WriteByte('\n')
+				continue
+			}
+			switch tag {
+			case "article", "main":
+				if contentDepth > 0 {
+					contentDepth--
 				}
+				b.WriteByte('\n')
+			case "p", "div", "section", "li", "h1", "h2", "h3", "br", "header", "footer":
+				b.WriteByte('\n')
 			}
 		case html.TextToken:
-			if skip == 0 {
+			if len(skip) == 0 {
 				text := strings.Join(strings.Fields(string(z.Text())), " ")
 				if text != "" {
 					b.WriteString(text)
