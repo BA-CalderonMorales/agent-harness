@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,9 +54,13 @@ func scan(root string) ([]string, error) {
 		if parseErr != nil {
 			return parseErr
 		}
+		testingName, imported := testingImportName(file)
+		if !imported {
+			return nil
+		}
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || !isTestEntry(fn) {
+			if !ok || fn.Recv != nil || !isTestEntry(fn, testingName) {
 				continue
 			}
 			pos := fset.Position(fn.Pos())
@@ -84,7 +89,29 @@ func testEntryPrefix(name string) (string, bool) {
 	return "", false
 }
 
-func isTestEntry(fn *ast.FuncDecl) bool {
+// testingImportName returns the local name a file uses for the testing
+// package: "testing" by default, an explicit alias, or "." for a dot import.
+func testingImportName(file *ast.File) (string, bool) {
+	for _, imp := range file.Imports {
+		if imp.Path == nil {
+			continue
+		}
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || path != "testing" {
+			continue
+		}
+		if imp.Name == nil {
+			return "testing", true
+		}
+		if imp.Name.Name == "_" {
+			return "", false
+		}
+		return imp.Name.Name, true
+	}
+	return "", false
+}
+
+func isTestEntry(fn *ast.FuncDecl, testingName string) bool {
 	prefix, ok := testEntryPrefix(fn.Name.Name)
 	if !ok {
 		return false
@@ -103,18 +130,21 @@ func isTestEntry(fn *ast.FuncDecl) bool {
 	if len(fn.Type.Params.List[0].Names) > 1 {
 		return false
 	}
-	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+	want := map[string]string{"Test": "T", "Benchmark": "B", "Fuzz": "F"}[prefix]
+	return isTestingPointer(fn.Type.Params.List[0].Type, testingName, want)
+}
+
+func isTestingPointer(expr ast.Expr, testingName, typeName string) bool {
+	star, ok := expr.(*ast.StarExpr)
 	if !ok {
 		return false
 	}
-	sel, ok := star.X.(*ast.SelectorExpr)
-	if !ok || sel.Sel == nil {
-		return false
+	switch x := star.X.(type) {
+	case *ast.SelectorExpr:
+		pkg, ok := x.X.(*ast.Ident)
+		return ok && testingName != "." && pkg.Name == testingName && x.Sel != nil && x.Sel.Name == typeName
+	case *ast.Ident:
+		return testingName == "." && x.Name == typeName
 	}
-	pkg, ok := sel.X.(*ast.Ident)
-	if !ok || pkg.Name != "testing" {
-		return false
-	}
-	want := map[string]string{"Test": "T", "Benchmark": "B", "Fuzz": "F"}[prefix]
-	return sel.Sel.Name == want
+	return false
 }

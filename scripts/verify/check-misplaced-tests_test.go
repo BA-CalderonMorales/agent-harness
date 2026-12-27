@@ -72,6 +72,35 @@ func TestScanRequiresCompleteTestEntrySignatures(t *testing.T) {
 	}
 }
 
+func TestScanResolvesTestingImportNames(t *testing.T) {
+	root := t.TempDir()
+	writeScanFixture(t, root, map[string]string{
+		"alias.go":  "package sample\nimport tt \"testing\"\nfunc TestAlias(t *tt.T) {}\n",
+		"dot.go":    "package sample\nimport . \"testing\"\nfunc TestDot(t *T) {}\n",
+		"normal.go": "package sample\nimport \"testing\"\nfunc TestPlain(t *testing.T) {}\n",
+		"other.go":  "package sample\nimport foo \"example.com/testing\"\nfunc TestOther(t *foo.T) {}\n",
+		"fake.go":   "package sample\nimport tt \"example.com/not-testing\"\nfunc TestFake(t *tt.T) {}\n",
+	})
+	problems, err := scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(problems, "\n")
+	for _, name := range []string{"TestAlias", "TestDot", "TestPlain"} {
+		if !strings.Contains(joined, name) {
+			t.Errorf("testing entry %q missing from %s", name, joined)
+		}
+	}
+	for _, name := range []string{"TestOther", "TestFake"} {
+		if strings.Contains(joined, name) {
+			t.Errorf("non-testing package entry %q falsely flagged: %s", name, joined)
+		}
+	}
+	if len(problems) != 3 {
+		t.Fatalf("got %d findings, want 3: %v", len(problems), problems)
+	}
+}
+
 func TestScanMatchesGoTestNameBoundaries(t *testing.T) {
 	root := t.TempDir()
 	writeScanFixture(t, root, map[string]string{
