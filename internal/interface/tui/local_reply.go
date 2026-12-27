@@ -46,3 +46,15 @@ func (a *App) ProviderState() (string, string) {
 	}
 	return llm.ProviderReadiness(a.providerReadiness).String(), a.providerReadinessMsg
 }
+
+// Model and session changes arrive on the UI thread. Reuse only the
+// local endpoint, never a stored credential or a previous provider.
+func (a *App) activateModel(model string) {
+	a.SetChatModel(model)
+	if !config.IsLocalProvider(a.provider) || a.probeProvider != a.provider || a.probeModel == model {
+		return
+	}
+	p := llm.NewHTTPProber(a.provider, "", a.probeEndpoint)
+	p.Model = model
+	a.StartProviderProbe(p)
+}

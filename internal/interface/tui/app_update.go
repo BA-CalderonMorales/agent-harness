@@ -191,7 +191,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return a, a.listenForMessages()
 
 	case ModelChangedMsg:
-		a.SetChatModel(msg.Model)
+		a.activateModel(msg.Model)
 		a.settingsModel.UpdateSettingValue("model", msg.Model)
 		a.syncComposerContext()
 		cmds = append(cmds, a.listenForMessages())
@@ -285,7 +285,7 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case SessionActivatedMsg:
 		a.chatModel.SetMessages(msg.Transcript)
-		a.SetChatModel(msg.Model)
+		a.activateModel(msg.Model)
 		a.chatModel.SetPersona(msg.Persona)
 		a.syncComposerContext()
 		a.settingsModel.UpdateSettingValue("model", msg.Model)

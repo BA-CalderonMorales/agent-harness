@@ -88,3 +88,23 @@ func TestReprobeKeepsReplyForSameTarget(t *testing.T) {
 		t.Fatal(state)
 	}
 }
+
+func TestSwitchProbesNewLocalModel(t *testing.T) {
+	a := NewApp()
+	a.SetRuntimeContext("lemonade", "", "")
+	a.SetChatModel("a")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[{"id":"a"}]}`)) }))
+	defer server.Close()
+	p := llm.NewHTTPProber("lemonade", "", server.URL)
+	p.Model = "a"
+	gen := a.StartProviderProbe(p)
+	a.Update(<-a.msgChan)
+	a.Update(ModelChangedMsg{Model: "b"})
+	if a.providerReadinessGen == gen || a.providerReadiness != 0 {
+		t.Fatal("kept old catalog result")
+	}
+	a.Update(<-a.msgChan)
+	if state, _ := a.ProviderState(); state != "warning" {
+		t.Fatal(state)
+	}
+}
