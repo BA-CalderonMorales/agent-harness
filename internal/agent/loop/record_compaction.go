@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	looprec "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
@@ -15,11 +16,8 @@ const (
 	// window is. The record's own caps keep it near this size anyway.
 	maxRecordSummaryTokens = 600
 
-	// minRecordSummaryTokens is where shrinking the render stops and the
-	// recent suffix starts losing messages instead.
-	minRecordSummaryTokens = 24
-
-	recordSummaryLead = "Earlier turns were removed to fit the context window; this record replaces them.\n"
+	minRecordSummaryTokens = looprec.MinSummaryTokens
+	recordSummaryLead      = looprec.SummaryLead
 )
 
 // hasRecordContent reports whether the record holds something worth
@@ -48,9 +46,9 @@ func (l *Loop) compactFromRecord(state *loopState, keepStart, current, target in
 	var after int
 	for start := keepStart; start <= last; start++ {
 		suffix := state.messages[start:]
-		reqs := earlierUserRequests(state.messages[:start], state.record.Goal)
+		reqs := looprec.EarlierUserRequests(state.messages[:start], state.record.Goal)
 		for _, tokens := range renderBudgets(budget) {
-			body := recordBody(state.record, reqs, tokens)
+			body := looprec.Body(state.record, reqs, tokens)
 			if body == "" {
 				return compactionOutcome{}, false, nil
 			}
@@ -110,7 +108,7 @@ func renderBudgets(start int) []int {
 	return out
 }
 
-// estimateText is the repo's four-characters-per-token estimate for a string.
+// estimateText delegates to the shared token estimate in loop/record.
 func estimateText(s string) int {
-	return (len(s) + 3) / 4
+	return looprec.EstimateText(s)
 }

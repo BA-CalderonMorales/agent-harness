@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	looprec "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/record"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 )
@@ -73,7 +74,7 @@ func TestCarriedUserRequestsAreBounded(t *testing.T) {
 	}
 }
 
-// With room to spare, exactly the newest maxCarriedRequests are carried.
+// With room to spare, exactly the newest looprec.MaxCarriedRequests are carried.
 func TestCarriedUserRequestsStopAtTheCountBound(t *testing.T) {
 	loop := NewLoop(&failOnSummaryClient{t: t})
 	var extra []types.Message
@@ -85,8 +86,8 @@ func TestCarriedUserRequestsStopAtTheCountBound(t *testing.T) {
 	if _, handled, err := loop.compactFromRecord(state, len(msgs)-1, estimateTokens(msgs), 8000); err != nil || !handled {
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
-	if got := strings.Count(firstText(state.messages), "Short request"); got != maxCarriedRequests {
-		t.Fatalf("carried %d requests, want %d", got, maxCarriedRequests)
+	if got := strings.Count(firstText(state.messages), "Short request"); got != looprec.MaxCarriedRequests {
+		t.Fatalf("carried %d requests, want %d", got, looprec.MaxCarriedRequests)
 	}
 }
 
@@ -134,7 +135,7 @@ func TestCarriedUserRequestsSurviveASecondCompaction(t *testing.T) {
 	if !strings.Contains(text, "- continue") {
 		t.Fatalf("the user turn removed by the second compaction was dropped:\n%s", text)
 	}
-	if strings.Count(text, carriedRequestsTitle) != 1 {
+	if strings.Count(text, looprec.CarriedRequestsTitle) != 1 {
 		t.Fatalf("want one requests section, not a nested copy:\n%s", text)
 	}
 }

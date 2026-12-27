@@ -32,7 +32,7 @@ func (app *App) initConfig() error {
 	// store all see the concrete key. A broken reference must not leak a
 	// literal into a request: fail the resolution loudly and boot
 	// misconfigured with a pointer to /login.
-	resolvedKey, err := config.ResolveSecret(app.config.APIKey)
+	resolvedKey, err := secure.ResolveSecret(app.config.APIKey)
 	if err != nil {
 		app.bootNotice = sprintf("Failed to resolve api_key secret reference: %v. Fix agent-harness.yml or run /login.", err)
 		app.config.APIKey = ""

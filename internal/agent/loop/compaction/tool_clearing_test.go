@@ -1,7 +1,6 @@
-package loop
+package compaction
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -41,7 +40,7 @@ func TestClearStaleToolResultsDropsOldReadPayloadsAndKeepsRecentTail(t *testing.
 	msgs = append(msgs, toolCallPair("t7", "glob", map[string]any{"pattern": "*.go", "path": "internal"}, big, false)...)
 	msgs = append(msgs, toolCallPair("t8", "ls", map[string]any{"path": "internal/agent"}, big, false)...)
 
-	cleared, n, _ := clearStaleToolResults(msgs, 3)
+	cleared, n, _ := ClearStaleToolResults(msgs, 3)
 	if n != 2 {
 		t.Fatalf("cleared count = %d, want 2 (only t1 read and t2 grep)", n)
 	}
@@ -49,7 +48,7 @@ func TestClearStaleToolResultsDropsOldReadPayloadsAndKeepsRecentTail(t *testing.
 	// Original slice must not be mutated.
 	origT1 := msgs[2].Content[0].(types.ToolResultBlock)
 	if origT1.Content != big {
-		t.Fatal("clearStaleToolResults mutated original message slice")
+		t.Fatal("ClearStaleToolResults mutated original message slice")
 	}
 
 	// t1 and t2 must be replaced with compact placeholders naming the tool and target.
@@ -79,79 +78,9 @@ func TestClearStaleToolResultsDropsOldReadPayloadsAndKeepsRecentTail(t *testing.
 	}
 
 	// Second pass must be a no-op (idempotent).
-	_, n2, _ := clearStaleToolResults(cleared, 3)
+	_, n2, _ := ClearStaleToolResults(cleared, 3)
 	if n2 != 0 {
-		t.Fatalf("second clearStaleToolResults pass cleared %d, want 0", n2)
-	}
-}
-
-func TestCompactMessagesSkipsSummarizerWhenToolClearingFitsTarget(t *testing.T) {
-	client := &compactionContractClient{
-		compactionSummary: "should not be called",
-		mainResponse:      "done",
-	}
-	loop := NewLoop(client)
-	// Target is 80% of 1000 = 800 tokens (~3200 chars).
-	loop.Config.BlockingTokenLimit = 1000
-
-	big := strings.Repeat("a", 3000) // ~750 tokens each
-	small := "brief result"
-	var msgs []types.Message
-	msgs = append(msgs, types.Message{
-		UUID:    "u0",
-		Role:    types.RoleUser,
-		Content: []types.ContentBlock{types.TextBlock{Text: "check files"}},
-	})
-	msgs = append(msgs, toolCallPair("old-1", "read", map[string]any{"file_path": "a.go"}, big, false)...)
-	msgs = append(msgs, toolCallPair("old-2", "grep", map[string]any{"pattern": "foo", "path": "."}, big, false)...)
-	msgs = append(msgs, toolCallPair("rec-1", "read", map[string]any{"file_path": "b.go"}, small, false)...)
-	msgs = append(msgs, toolCallPair("rec-2", "read", map[string]any{"file_path": "c.go"}, small, false)...)
-	msgs = append(msgs, toolCallPair("rec-3", "read", map[string]any{"file_path": "d.go"}, small, false)...)
-
-	state := edgeLoopState(msgs)
-	outcome, err := loop.compactMessages(context.Background(), state, false)
-	if err != nil {
-		t.Fatalf("compactMessages() error = %v", err)
-	}
-	if !outcome.changed() || outcome.ClearedCount != 2 || outcome.RemovedCount != 0 {
-		t.Fatalf("outcome = %+v, want ClearedCount=2, RemovedCount=0", outcome)
-	}
-	if len(client.recordedRequests()) != 0 {
-		t.Fatalf("summarizer received %d requests, want 0 when clearing suffices", len(client.recordedRequests()))
-	}
-	if len(state.messages) != len(msgs) {
-		t.Fatalf("message count changed from %d to %d; clearing must keep all messages", len(msgs), len(state.messages))
-	}
-	if outcome.AfterTokens >= outcome.BeforeTokens {
-		t.Fatalf("tokens did not drop: before=%d after=%d", outcome.BeforeTokens, outcome.AfterTokens)
-	}
-}
-
-func TestCompactMessagesFallsThroughAtomicallyWhenClearingInsufficient(t *testing.T) {
-	client := &blockingCompactionClient{started: make(chan struct{})}
-	loop := NewLoop(client)
-	loop.Config.BlockingTokenLimit = 200
-
-	big := strings.Repeat("z", 2000)
-	var msgs []types.Message
-	msgs = append(msgs, toolCallPair("old-1", "read", map[string]any{"file_path": "a.go"}, big, false)...)
-	// Keep 3 recent reads that still exceed the tiny 200-token window.
-	msgs = append(msgs, toolCallPair("rec-1", "read", map[string]any{"file_path": "b.go"}, big, false)...)
-	msgs = append(msgs, toolCallPair("rec-2", "read", map[string]any{"file_path": "c.go"}, big, false)...)
-	msgs = append(msgs, toolCallPair("rec-3", "read", map[string]any{"file_path": "d.go"}, big, false)...)
-
-	state := edgeLoopState(msgs)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	_, err := loop.compactMessages(ctx, state, false)
-	if err == nil {
-		t.Fatal("compactMessages() succeeded with canceled context, want error")
-	}
-	// On failure, state.messages must remain untouched (original big payload preserved).
-	gotOld := state.messages[1].Content[0].(types.ToolResultBlock).Content
-	if gotOld != big {
-		t.Fatal("failed compaction left partially cleared state in state.messages")
+		t.Fatalf("second ClearStaleToolResults pass cleared %d, want 0", n2)
 	}
 }
 
@@ -167,7 +96,7 @@ func TestDropClearedToolSignaturesOnlyResetsActuallyCleared(t *testing.T) {
 		`read|{"file_path":"other"}`:   1,
 	}
 	// Only readSig was actually cleared; list_directory + search_files + read(other) stay.
-	out := dropClearedToolSignatures(executed, []string{readSig})
+	out := DropClearedToolSignatures(executed, []string{readSig})
 	if _, ok := out[readSig]; ok {
 		t.Fatalf("cleared read sig not reset: %+v", out)
 	}
@@ -184,7 +113,7 @@ func TestDropClearedToolSignaturesOnlyResetsActuallyCleared(t *testing.T) {
 		t.Fatalf("bash count lost: %+v", out)
 	}
 	// No cleared sigs -> identity.
-	if got := dropClearedToolSignatures(executed, nil); len(got) != len(executed) {
+	if got := DropClearedToolSignatures(executed, nil); len(got) != len(executed) {
 		t.Fatalf("nil clearedSigs changed map size: %d", len(got))
 	}
 }
@@ -200,7 +129,7 @@ func TestClearStaleToolResultsSupportsListDirectoryAndSearchFilesAliases(t *test
 	msgs = append(msgs, toolCallPair("r2", "read", map[string]any{"file_path": "y.go"}, big, false)...)
 	msgs = append(msgs, toolCallPair("r3", "read", map[string]any{"file_path": "z.go"}, big, false)...)
 
-	cleared, n, _ := clearStaleToolResults(msgs, 3)
+	cleared, n, _ := ClearStaleToolResults(msgs, 3)
 	if n != 2 {
 		t.Fatalf("cleared %d, want 2 (list_directory + search_files aliases)", n)
 	}

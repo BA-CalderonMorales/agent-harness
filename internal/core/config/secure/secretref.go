@@ -18,7 +18,7 @@
 // Unknown schemes return an error instead of leaking the literal
 // reference into a request header.
 
-package config
+package secure
 
 import (
 	"context"

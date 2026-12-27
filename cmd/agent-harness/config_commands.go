@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"slices"
 	"strings"
 )
@@ -55,7 +56,7 @@ func (app *App) updateConfiguration(key, value string) (string, error) {
 		// key into history and session exports. Literals go through /login
 		// (input hidden); /config key only accepts secret references,
 		// which stay safe to display.
-		resolved, err := config.ResolveSecret(value)
+		resolved, err := secure.ResolveSecret(value)
 		if err != nil {
 			return "", err
 		}

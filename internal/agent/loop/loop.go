@@ -2,11 +2,11 @@ package loop
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/compaction"
 	"github.com/BA-CalderonMorales/agent-harness/internal/agent/loop/executor"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
@@ -19,16 +19,6 @@ import (
 // long task, not a runaway jailbreak - the convergence guard
 // (MaxIdenticalToolUses) stays the real backstop regardless.
 const maxToolLimit = 500
-
-// toolCallSignature canonicalizes a tool use for loop detection: name plus
-// the JSON of the input (Go serializes map keys deterministically).
-func toolCallSignature(tu types.ToolUseBlock) string {
-	in, err := json.Marshal(tu.Input)
-	if err != nil {
-		in = []byte(fmt.Sprintf("%v", tu.Input))
-	}
-	return tu.Name + "|" + string(in)
-}
 
 // NewLoop creates an agent loop with the given LLM client.
 func NewLoop(client llm.Client) *Loop {
@@ -180,20 +170,20 @@ func (l *Loop) queryLoop(ctx context.Context, params QueryParams, state *loopSta
 
 		// Token blocking check with auto-compaction
 		if l.Config.AutoCompactEnabled && l.isAtBlockingLimit(state) {
-			compaction, err := l.compactMessages(ctx, state, false)
+			compactionRes, err := l.compactMessages(ctx, state, false)
 			if err != nil {
 				compactionErr := fmt.Errorf("automatic context compaction failed: %w", err)
 				out <- types.StreamError{Error: compactionErr}
 				return Terminal{Reason: TerminalReasonError, Error: compactionErr}
 			}
-			if err := emitCompaction(ctx, out, compaction); err != nil {
+			if err := emitCompaction(ctx, out, compactionRes); err != nil {
 				out <- types.StreamError{Error: err}
 				return Terminal{Reason: TerminalReasonUserInterrupt, Error: err}
 			}
 			// Cleared payloads can be re-fetched; don't let the repetition
 			// guard treat a re-read after clearing as a duplicate.
 			if state.executedTools != nil {
-				state.executedTools = dropClearedToolSignatures(state.executedTools, compaction.ClearedSigs)
+				state.executedTools = compaction.DropClearedToolSignatures(state.executedTools, compactionRes.ClearedSigs)
 			}
 		}
 
