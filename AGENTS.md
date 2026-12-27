@@ -13,7 +13,7 @@
 - `internal/agent/loop/` owns execution, `prompt/` builds requests and `usage/` tracks cost; `internal/interface/tui/` the
   terminal UI; `internal/runtime/{llm,tools}/` providers and tools;
   `internal/core/{config,state,persona,audit}/` cross-cutting state.
-- `internal/pkg/` owns shared implementations. The root `pkg/` preserves public imports.
+- `internal/pkg/` owns shared implementations.
 - `scripts/` local automation; `docs/` the reference reading for every
   section below.
 

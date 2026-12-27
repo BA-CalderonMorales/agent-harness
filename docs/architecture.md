@@ -43,7 +43,6 @@ See [loop architecture](loop-architecture.md) and
 | `internal/runtime/permissions/` | Permission engine and classifier contracts, also exercised by e2e tests; the app's live approval wiring is in `cmd/agent-harness/tool_permissions.go`. |
 | `internal/pkg/` | Shared data, formatting, git and process helpers. |
 | `internal/testharness/`, `e2e/` | Isolated homes, MCP peer, real-model terminal frames and behavior contracts. |
-| `pkg/` | Public compatibility adapters that forward to the shared implementations. |
 | `evals/` | Real-terminal journeys, generated task campaigns, independent host verification and bounded resource/evidence collection. |
 
 `internal/core/planning/` is a tested workflow utility outside the app dependency
@@ -61,8 +60,8 @@ and the tests next to `tool_permissions.go` for precedence and exceptions.
 Tool descriptors live in `internal/runtime/tools/tool.go`; built-ins are
 registered in `cmd/agent-harness/tools_init.go`. The live shell executor is
 `internal/runtime/tools/builtin/bash_exec.go`, including platform-specific
-process helpers. Do not substitute the public `pkg/bash` helper or infer
-containment from the `pkg/sandbox` name.
+process helpers. Do not substitute the `internal/pkg/bash` helper or infer
+containment from the `internal/pkg/sandbox` name.
 
 The harness normally runs with the user's privileges. Project configuration
 and MCP commands are executable content; command warnings are not a kernel
