@@ -22,10 +22,22 @@ func NewProviderPicker() ProviderPickerModel {
 
 // Open resets and shows the picker.
 func (m *ProviderPickerModel) Open(width, height int) {
+	m.OpenAt(width, height, "")
+}
+
+// OpenAt shows the picker with the current provider highlighted, so a
+// switch starts where the user already is instead of at the top of the list.
+func (m *ProviderPickerModel) OpenAt(width, height int, current string) {
 	m.width = width
 	m.height = height
 	m.showing = true
 	m.providerIdx = 0
+	for i, provider := range loginProviders {
+		if provider == current {
+			m.providerIdx = i
+			break
+		}
+	}
 }
 
 // Close hides the picker.

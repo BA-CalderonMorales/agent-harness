@@ -311,9 +311,10 @@ func (a *App) SetProviderPickHandler(handler ProviderPickHandler) {
 	a.onProviderPick = handler
 }
 
-// OpenProviderPicker opens the provider-switch modal.
+// OpenProviderPicker opens the provider-switch modal with the active
+// provider highlighted.
 func (a *App) OpenProviderPicker() {
-	a.providerPicker.Open(a.width, a.height)
+	a.providerPicker.OpenAt(a.width, a.height, a.provider)
 }
 
 // ShowModelPicker populates and opens the model picker for the given

@@ -140,14 +140,38 @@ func (m SettingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// editDisplay renders the edit buffer with the caret at editCursor so
+// left/right editing reads where the next character will land.
+func (m SettingsModel) editDisplay() string {
+	runes := []rune(m.editBuf)
+	pos := m.editCursor
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(runes) {
+		pos = len(runes)
+	}
+	return string(runes[:pos]) + "█" + string(runes[pos:])
+}
+
 func (m *SettingsModel) handleEditMode(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 	m.editErr = ""
+	runes := []rune(m.editBuf)
+	pos := m.editCursor
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(runes) {
+		pos = len(runes)
+	}
+
 	switch msg.Type {
 	case tea.KeyEnter:
 		if m.cursor < len(m.settings) && m.delegate != nil {
 			s := &m.settings[m.cursor]
 			if errMsg := m.validateSetting(s, m.editBuf); errMsg != "" {
 				m.editErr = errMsg
+				m.editCursor = pos
 				m.syncViewport()
 				return *m, nil
 			}
@@ -156,22 +180,84 @@ func (m *SettingsModel) handleEditMode(msg tea.KeyMsg) (SettingsModel, tea.Cmd) 
 		}
 		m.editing = false
 		m.editBuf = ""
+		pos = 0
 
 	case tea.KeyEsc:
 		m.editing = false
 		m.editBuf = ""
 		m.editErr = ""
+		pos = 0
 
 	case tea.KeyBackspace:
-		if len(m.editBuf) > 0 {
-			runes := []rune(m.editBuf)
-			m.editBuf = string(runes[:len(runes)-1])
+		if pos > 0 {
+			runes = append(runes[:pos-1], runes[pos:]...)
+			pos--
+			m.editBuf = string(runes)
 		}
 
+	case tea.KeyDelete:
+		if pos < len(runes) {
+			runes = append(runes[:pos], runes[pos+1:]...)
+			m.editBuf = string(runes)
+		}
+
+	case tea.KeyLeft:
+		if pos > 0 {
+			pos--
+		}
+
+	case tea.KeyRight:
+		if pos < len(runes) {
+			pos++
+		}
+
+	case tea.KeyHome, tea.KeyCtrlA:
+		pos = 0
+
+	case tea.KeyEnd, tea.KeyCtrlE:
+		pos = len(runes)
+
+	case tea.KeyCtrlU:
+		m.editBuf = string(runes[pos:])
+		pos = 0
+
+	case tea.KeyCtrlK:
+		m.editBuf = string(runes[:pos])
+
+	case tea.KeyCtrlW:
+		i := pos
+		for i > 0 && runes[i-1] == ' ' {
+			i--
+		}
+		for i > 0 && runes[i-1] != ' ' {
+			i--
+		}
+		m.editBuf = string(runes[:i]) + string(runes[pos:])
+		pos = i
+
+	case tea.KeySpace:
+		next := make([]rune, 0, len(runes)+1)
+		next = append(next, runes[:pos]...)
+		next = append(next, ' ')
+		next = append(next, runes[pos:]...)
+		runes = next
+		pos++
+		m.editBuf = string(runes)
+
 	case tea.KeyRunes:
-		m.editBuf += string(msg.Runes)
+		ins := []rune(msg.Runes)
+		if len(ins) > 0 {
+			next := make([]rune, 0, len(runes)+len(ins))
+			next = append(next, runes[:pos]...)
+			next = append(next, ins...)
+			next = append(next, runes[pos:]...)
+			runes = next
+			pos += len(ins)
+			m.editBuf = string(runes)
+		}
 	}
 
+	m.editCursor = pos
 	m.syncViewport()
 	return *m, nil
 }
@@ -235,6 +321,8 @@ func (m *SettingsModel) startEditing() {
 	if m.cursor < len(m.settings) {
 		m.editing = true
 		m.editBuf = m.settings[m.cursor].Value
+		m.editCursor = len([]rune(m.editBuf))
+		m.editErr = ""
 	}
 }
 

@@ -28,6 +28,12 @@ func (m *ChatModel) resize(width, height int) {
 	m.viewport.Width = width
 	m.viewport.Height = vpHeight
 
+	// A narrower pane shows fewer suggestion rows. Keep the highlighted
+	// command inside the visible window so Tab completes what the user sees.
+	if m.showSuggestions {
+		m.syncSuggestionOffset()
+	}
+
 	m.refreshViewport()
 }
 
@@ -55,16 +61,19 @@ func (m ChatModel) handleKeys(msg tea.KeyMsg) (ChatModel, tea.Cmd, bool) {
 		return m, m.pasteFeedback(token, content), true
 	}
 
-	// Inline suggestion navigation
+	// Inline suggestion navigation. Only arrow keys and Ctrl+N/Ctrl+P
+	// move the list: while a suggestion list is open the user is still
+	// typing, so j and k must insert letters (typing "/keys" used to
+	// lose its k to list navigation).
 	if m.showSuggestions {
 		switch msg.String() {
-		case "down", "j":
+		case "down", "ctrl+n":
 			if m.suggestionCursor < len(m.suggestions)-1 {
 				m.suggestionCursor++
 				m.syncSuggestionOffset()
 			}
 			return m, nil, true
-		case "up", "k":
+		case "up", "ctrl+p":
 			if m.suggestionCursor > 0 {
 				m.suggestionCursor--
 				m.syncSuggestionOffset()
@@ -85,7 +94,11 @@ func (m ChatModel) handleKeys(msg tea.KeyMsg) (ChatModel, tea.Cmd, bool) {
 			// submits normally.
 		case "tab":
 			if len(m.suggestions) > 0 {
-				m.textarea.SetValue(m.suggestions[0] + " ")
+				idx := m.suggestionCursor
+				if idx < 0 || idx >= len(m.suggestions) {
+					idx = 0
+				}
+				m.textarea.SetValue(m.suggestions[idx] + " ")
 				m.syncTextareaHeight()
 				m.showSuggestions = false
 				return m, nil, true
@@ -104,6 +117,7 @@ func (m ChatModel) handleKeys(msg tea.KeyMsg) (ChatModel, tea.Cmd, bool) {
 		m.showSuggestions = true
 		m.suggestions = m.filterSuggestions("/")
 		m.suggestionCursor = 0
+		m.suggestionOffset = 0
 		m.textarea.InsertString("/")
 		m.syncTextareaHeight()
 		return m, nil, true
@@ -289,6 +303,7 @@ func (m ChatModel) handleKeys(msg tea.KeyMsg) (ChatModel, tea.Cmd, bool) {
 		} else {
 			m.suggestions = m.filterSuggestions(val)
 			m.suggestionCursor = 0
+			m.suggestionOffset = 0
 		}
 	}
 

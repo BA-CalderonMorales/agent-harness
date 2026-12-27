@@ -599,13 +599,7 @@ func (m ChatModel) inputAreaHeight() int {
 	// appearance shrinks the viewport instead of pushing the composer +
 	// mode line off the pane.
 	height += m.workingStatusHeight()
-	if m.showSuggestions && len(m.suggestions) > 0 {
-		visible := len(m.suggestions)
-		if visible > 6 {
-			visible = 7 // six commands plus overflow hint
-		}
-		height += visible
-	}
+	height += m.suggestionRows()
 	return height
 }
 
@@ -676,9 +670,14 @@ func (m ChatModel) GetInput() string {
 	return m.textarea.Value()
 }
 
-// ClearInput clears the input.
+// ClearInput clears the input, and folds any open slash suggestion list so
+// a cleared composer never keeps a stale dropdown on screen.
 func (m *ChatModel) ClearInput() {
 	m.textarea.SetValue("")
+	m.showSuggestions = false
+	m.suggestions = nil
+	m.suggestionCursor = 0
+	m.suggestionOffset = 0
 	m.syncTextareaHeight()
 }
 

@@ -187,9 +187,6 @@ func (m SettingsModel) View() string {
 			{Key: "Enter", Desc: "Save"},
 			{Key: "Esc", Desc: "Cancel"},
 		}
-		if m.editErr != "" {
-			footerActions = append(footerActions, ActionHint{Key: "!", Desc: m.editErr})
-		}
 	}
 	footer := strings.TrimPrefix(RenderFooter(footerActions), "\n")
 	b.WriteString("\n" + ansi.Truncate(footer, max(0, m.width), "…"))
@@ -219,15 +216,20 @@ func (m SettingsModel) renderDetail() string {
 	}
 
 	desc := s.Description
+	descStyle := HelpDimStyle
 	if m.editing {
 		desc = "Editing — Enter saves, Esc cancels."
+		if m.editErr != "" {
+			desc = m.editErr
+			descStyle = ErrorStyle
+		}
 	}
 	if desc == "" {
 		desc = "No description."
 	}
 	desc = clipLine(desc, width-4)
 
-	return rule + "\n" + title + "\n" + HelpDimStyle.Render("  "+desc)
+	return rule + "\n" + title + "\n" + descStyle.Render("  "+desc)
 }
 
 // settingActionHint names the keys that act on the focused row's type.
@@ -288,7 +290,7 @@ func (m SettingsModel) renderSetting(setting Setting, selected bool) string {
 		return ListSelectedStyle.Render(labelField) + "\n" +
 			fmt.Sprintf("    %s %s",
 				HelpDimStyle.Render("→"),
-				PromptStyle.Render(m.editBuf+"█"))
+				PromptStyle.Render(m.editDisplay()))
 	}
 
 	// For boolean settings, show checkbox

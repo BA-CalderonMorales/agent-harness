@@ -283,6 +283,21 @@ func (m ChatModel) suggestionMaxVisible() int {
 	return 6
 }
 
+// suggestionRows is how many rows the suggestion dropdown occupies right
+// now: the visible suggestions plus one overflow row when the list is
+// longer than the pane's visible window. The composer budget and the
+// dropdown renderer both read this, so they never disagree on narrow panes.
+func (m ChatModel) suggestionRows() int {
+	if !m.showSuggestions || len(m.suggestions) == 0 {
+		return 0
+	}
+	maxVisible := m.suggestionMaxVisible()
+	if len(m.suggestions) > maxVisible {
+		return maxVisible + 1
+	}
+	return len(m.suggestions)
+}
+
 // SetModel sets the model name.
 func (m *ChatModel) syncSuggestionOffset() {
 	maxVisible := m.suggestionMaxVisible()
@@ -319,6 +334,9 @@ func (m ChatModel) renderSuggestions() string {
 	start := m.suggestionOffset
 	if start < 0 {
 		start = 0
+	}
+	if maxStart := len(m.suggestions) - maxVisible; start > maxStart {
+		start = maxStart
 	}
 	end := start + maxVisible
 	if end > len(m.suggestions) {

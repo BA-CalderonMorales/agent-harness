@@ -242,6 +242,14 @@ func (m *LoginDialogModel) Update(msg tea.KeyMsg) (completed, cancelled bool, pr
 		switch msg.String() {
 		case "esc":
 			return false, true, "", "", ""
+		case "ctrl+b":
+			// Go back to the provider step. Clear the typed key so one
+			// provider's key is never carried over to another connection.
+			m.step = LoginStepProvider
+			m.apiKeyBuf = ""
+			m.errorMsg = ""
+			m.linkNotice = ""
+			return false, false, "", "", ""
 		case "enter":
 			if normalizeLoginKey(m.apiKeyBuf) == "" {
 				m.errorMsg = "API key cannot be empty."
@@ -315,7 +323,7 @@ func (m LoginDialogModel) View() string {
 		spec.title = "Connect · API key"
 		spec.items = []modalItem{modalTextItem(m.apiKeyBody())}
 		spec.cursor = -1
-		spec.footer = "Enter: continue  Esc: cancel"
+		spec.footer = "Enter: continue  Ctrl+B: back  Esc: cancel"
 
 	case LoginStepModel:
 		spec = m.modelStepSpec()
