@@ -2,8 +2,8 @@ package main
 
 import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
-	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
 	"strings"
 )
 

@@ -52,8 +52,12 @@ func run() error {
 		}
 		return ask(ctx, cwd, os.Args[2:], os.Stdin, os.Stdout)
 	}
-	if ran, err := maybeRunSettingsCLI(); ran {
-		return err
+	if rest, ok := cli.SettingsArgs(os.Args[1:]); ok {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		return cli.Settings(rest, cwd, os.Stdout)
 	}
 	var showVersion, showHelp bool
 	flag.BoolVar(&showVersion, "version", false, "Show version")

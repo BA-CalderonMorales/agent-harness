@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BA-CalderonMorales/agent-harness/internal/agents"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/subagents"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 )
@@ -31,11 +31,11 @@ func (app *App) agentDirs() []string {
 }
 
 // loadAgentDefs discovers the sub-agent definitions available here.
-func (app *App) loadAgentDefs() *agents.Registry {
-	registry, err := agents.LoadFromDirs(app.agentDirs()...)
+func (app *App) loadAgentDefs() *subagents.Registry {
+	registry, err := subagents.LoadFromDirs(app.agentDirs()...)
 	if err != nil {
 		diag.Warnf("agents.load", "%v", err)
-		return agents.NewRegistry()
+		return subagents.NewRegistry()
 	}
 	return registry
 }
@@ -43,7 +43,7 @@ func (app *App) loadAgentDefs() *agents.Registry {
 // delegatedSystemPrompt composes the child's instructions: the shared
 // harness context, the definition's own instructions when there is one,
 // and the bound that keeps a delegated worker from running away.
-func delegatedSystemPrompt(base string, definition agents.Definition, hasDefinition bool) string {
+func delegatedSystemPrompt(base string, definition subagents.Definition, hasDefinition bool) string {
 	var sb strings.Builder
 	sb.WriteString(base)
 	if hasDefinition && definition.Prompt != "" {

@@ -30,7 +30,7 @@
 | Edge cases and parity | `docs/edgecases.md`, `docs/parity.md` |
 | Security posture and accepted risks | `docs/security-review.md` |
 | Optional runtime isolation (OpenShell) | `docs/openshell.md`, `evals/examples/openshell/` |
-| Sub-agent definitions and delegation | `docs/subagents.md`, `internal/agents/` |
+| Sub-agent definitions and delegation | `docs/subagents.md`, `internal/agent/subagents/` |
 | Complexity hot spots and coverage gaps | `docs/complexity-analysis.md` |
 | Environment variables | `docs/environment-variables.md` |
 | Recent DX improvements | `docs/dx-improvements.md` |

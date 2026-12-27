@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
-	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
 )
 
 // =============================================================================

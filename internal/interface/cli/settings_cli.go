@@ -1,14 +1,14 @@
-package main
+package cli
 
 import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
+	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
 )
 
 type cliSettingRow struct {
@@ -35,7 +35,7 @@ Flags:
 
 // runSettingsCLI exposes both core settings and Labs flags on the CLI so
 // scripts and users can inspect or change configuration without opening the TUI.
-func runSettingsCLI(args []string, cwd string, out io.Writer) error {
+func Settings(args []string, cwd string, out io.Writer) error {
 	var asJSON, labsOnly, endFlags bool
 	pos := make([]string, 0, len(args))
 	for _, a := range args {
@@ -111,8 +111,8 @@ func collectCLISettings(cfg *config.LayeredConfig, labsOnly bool) []cliSettingRo
 		if effort == "" {
 			effort = config.DefaultEffort
 		}
-		execMode := effectiveExecutionMode(cfg).String()
-		permRead, permWrite, permDelete, permExecute := effectiveGranularPermissions(cfg)
+		execMode := EffectiveExecutionMode(cfg).String()
+		permRead, permWrite, permDelete, permExecute := config.EffectiveGranularPermissions(cfg)
 		tempStr := strconv.FormatFloat(cfg.Temperature, 'f', -1, 64)
 		core := []struct {
 			key, cat, val, desc string
@@ -253,7 +253,7 @@ func setSettingCLI(loader *config.LayeredLoader, cfg *config.LayeredConfig, rawK
 		// Preserve effective sibling preset switches when transitioning from
 		// preset-derived defaults to explicit granular overrides.
 		if !cfg.PermExplicit {
-			r, w, d, x := effectiveGranularPermissions(cfg)
+			r, w, d, x := config.EffectiveGranularPermissions(cfg)
 			patch["perm_read"] = r
 			patch["perm_write"] = w
 			patch["perm_delete"] = d
@@ -340,21 +340,24 @@ func updateLabCLI(loader *config.LayeredLoader, cfg *config.LayeredConfig, key s
 	return nil
 }
 
-func settingsCLIArgs(args []string) ([]string, bool) {
+func SettingsArgs(args []string) ([]string, bool) {
 	if len(args) > 0 && args[0] == "settings" {
 		return args[1:], true
 	}
 	return nil, false
 }
 
-func maybeRunSettingsCLI() (bool, error) {
-	rest, ok := settingsCLIArgs(os.Args[1:])
-	if !ok {
-		return false, nil
+// EffectiveExecutionMode resolves the effective approval mode from explicit
+// execution_mode config or falls back to the permission_mode preset.
+func EffectiveExecutionMode(cfg *config.LayeredConfig) approval.ExecutionMode {
+	if cfg.ExecutionMode != "" {
+		if mode, err := approval.ParseExecutionMode(cfg.ExecutionMode); err == nil {
+			return mode
+		}
+		return approval.ModeInteractive
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return true, err
+	if cfg.PermissionMode == config.PermissionDangerFullAccess {
+		return approval.ModeYolo
 	}
-	return true, runSettingsCLI(rest, cwd, os.Stdout)
+	return approval.ModeInteractive
 }

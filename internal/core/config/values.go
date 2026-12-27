@@ -224,3 +224,20 @@ func parseEnvDuration(value string) time.Duration {
 	}
 	return 0
 }
+
+// EffectiveGranularPermissions resolves the effective granular switches from
+// explicit config flags or the active permission_mode preset.
+func EffectiveGranularPermissions(cfg *LayeredConfig) (read, write, del, exec bool) {
+	if cfg.PermExplicit || cfg.PermRead || cfg.PermWrite || cfg.PermDelete || cfg.PermExecute {
+		return cfg.PermRead, cfg.PermWrite, cfg.PermDelete, cfg.PermExecute
+	}
+	switch cfg.PermissionMode {
+	case PermissionReadOnly:
+		return true, false, false, false
+	case PermissionWorkspaceWrite:
+		return true, true, false, false
+	case PermissionDangerFullAccess:
+		return true, true, true, true
+	}
+	return false, false, false, false
+}

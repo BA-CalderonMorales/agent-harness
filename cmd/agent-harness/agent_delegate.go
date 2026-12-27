@@ -5,7 +5,7 @@ import (
 	"fmt"
 	agentloop "github.com/BA-CalderonMorales/agent-harness/internal/agent/loop"
 	agentprompt "github.com/BA-CalderonMorales/agent-harness/internal/agent/prompt"
-	"github.com/BA-CalderonMorales/agent-harness/internal/agents"
+	"github.com/BA-CalderonMorales/agent-harness/internal/agent/subagents"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
@@ -31,7 +31,7 @@ func (app *App) runDelegatedAgent(parent context.Context, prompt string, agentTy
 	// instructions, its own tool set, its own model. An unknown name is
 	// an error rather than a silent generic worker, so the model can
 	// correct itself instead of thinking it delegated to a specialist.
-	definition, hasDefinition := agents.Definition{}, false
+	definition, hasDefinition := subagents.Definition{}, false
 	if agentType != "" {
 		registry := app.loadAgentDefs()
 		def, ok := registry.Get(agentType)

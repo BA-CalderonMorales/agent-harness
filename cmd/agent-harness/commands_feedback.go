@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
-	"github.com/BA-CalderonMorales/agent-harness/internal/feedback"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/feedback"
 )
 
 const feedbackUsage = "Usage: /feedback [bug|annoying|missing|other] <text>"
