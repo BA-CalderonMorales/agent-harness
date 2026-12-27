@@ -103,6 +103,7 @@ func (m ChatModel) View() string {
 			Title:    "Chat",
 			Subtitle: subtitle,
 			Count:    -1, // no count: internal message tallies are not user signal
+			Width:    m.width,
 		})
 		sections = append(sections, header)
 	}

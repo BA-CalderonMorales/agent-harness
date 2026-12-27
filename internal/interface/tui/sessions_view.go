@@ -43,6 +43,7 @@ func (m SessionsModel) View() string {
 		Title:    "Sessions",
 		Subtitle: "Open a session or start a new chat",
 		Count:    len(m.sessions),
+		Width:    m.width,
 	}))
 
 	// Content area height (subtract header height)
