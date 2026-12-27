@@ -10,6 +10,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 	"github.com/BA-CalderonMorales/agent-harness/pkg/types"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ask sends only the supplied prompt. No session, workspace context or tools.
@@ -59,10 +60,11 @@ func singleReply(ctx context.Context, c *config.LayeredConfig, prompt string, ou
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if strings.TrimSpace(tui.SanitizeTerminalText(answer.String())) == "" {
+	text := tui.SanitizeTerminalText(answer.String())
+	if strings.TrimSpace(ansi.Strip(text)) == "" {
 		return fmt.Errorf("no text returned · check the model and token limit")
 	}
-	_, err = fmt.Fprintln(out, tui.SanitizeTerminalText(answer.String()))
+	_, err = fmt.Fprintln(out, text)
 	return err
 }
 

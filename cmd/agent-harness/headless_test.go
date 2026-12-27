@@ -78,6 +78,7 @@ func TestLemonadeSetupRequiresAnActualReply(t *testing.T) {
 		{"missing", 0, "warning", ""},
 		{"selected", 500, "failed", `{"error":{"message":"Failed to load model 'selected': FastFlowLM failed to start"}}`},
 		{"selected", 200, "ready", "data: " + `{"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"},
+		{"selected", 200, "failed", "data: " + `{"choices":[{"delta":{"content":"\u001b[31m\u001b[0m"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			dir := t.TempDir()
