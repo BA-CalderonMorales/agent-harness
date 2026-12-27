@@ -97,3 +97,8 @@ func truncateRunes(s string, n int) string {
 }
 
 // checkDestructive determines if a command is destructive.
+
+// generateUUID generates a simple timestamp-based UUID.
+func generateUUID() string {
+	return fmt.Sprintf("%d", time.Now().UnixNano())
+}
