@@ -140,7 +140,7 @@ func (m SessionsModel) View() string {
 	}
 
 	// Two-pane layout on desktop
-	listW, detailW := TwoPaneWidths(m.width)
+	listW, detailW := sessionsPaneWidths(m.width)
 	listContent := renderListPane(listW)
 
 	// Render detail
@@ -169,11 +169,11 @@ func (m SessionsModel) renderSessionItem(session SessionInfo, selected bool, wid
 	// field that actually tells two sessions apart.
 	label := session.Title
 	if label == "" {
-		if len(session.ID) >= 8 {
-			label = fmt.Sprintf("Session %s", session.ID[:8])
-		} else {
-			label = fmt.Sprintf("Session %s", session.ID)
+		r := []rune(session.ID)
+		if len(r) > 8 {
+			r = r[:8]
 		}
+		label = fmt.Sprintf("Session %s", string(r))
 	}
 	age := RelativeTime(session.UpdatedAt)
 
@@ -236,47 +236,40 @@ func (m SessionsModel) renderSessionDetail(session SessionInfo, width int) strin
 	b.WriteString(HeaderSecondary.Render("Session Details"))
 	b.WriteString("\n\n")
 
-	// ID
-	idDisplay := session.ID
-	if len(idDisplay) > 16 {
-		idDisplay = idDisplay[:16] + "…"
-	}
-	b.WriteString(RenderField("ID", idDisplay))
-	b.WriteString("\n")
-
-	// Title
-	title := session.Title
+	// Put the decision to resume ahead of internal identifiers. Keep
+	// prompt contents private even when displaying a session list.
+	title, model := session.Title, session.Model
 	if title == "" {
 		title = "(untitled)"
 	}
-	b.WriteString(RenderField("Title", ansi.Truncate(title, valW, "…")))
-	b.WriteString("\n")
-
-	// Model
-	model := session.Model
 	if model == "" {
 		model = "(default)"
 	}
-	b.WriteString(RenderField("Model", ansi.Truncate(model, valW, "…")))
-	b.WriteString("\n\n")
-
-	// Stats
-	b.WriteString(HeaderTertiary.Render("Statistics"))
-	b.WriteString("\n")
-	b.WriteString(RenderField("Messages", fmt.Sprintf("%d", session.MessageCount)))
-	b.WriteString("\n")
-	b.WriteString(RenderField("Turns", fmt.Sprintf("%d", session.Turns)))
-	b.WriteString("\n\n")
-
-	// Timestamps
-	b.WriteString(HeaderTertiary.Render("Timestamps"))
-	b.WriteString("\n")
-	b.WriteString(RenderField("Created", session.CreatedAt.Format("2006-01-02 15:04")))
-	b.WriteString("\n")
-	b.WriteString(RenderField("Updated", session.UpdatedAt.Format("2006-01-02 15:04")))
-	b.WriteString("\n")
-
+	field := func(label, value string) {
+		b.WriteString(RenderField(label, ansi.Truncate(value, valW, "…")))
+		b.WriteByte('\n')
+	}
+	field("Title", title)
+	field("Model", model)
+	field("Activity", fmt.Sprintf("%d message%s · %d turn%s", session.MessageCount, plural(session.MessageCount), session.Turns, plural(session.Turns)))
+	if !session.UpdatedAt.IsZero() {
+		field("Updated", session.UpdatedAt.Local().Format("Jan 2, 2006 · 15:04"))
+	}
+	if !session.CreatedAt.IsZero() {
+		field("Started", session.CreatedAt.Local().Format("Jan 2, 2006 · 15:04"))
+	}
+	field("ID", session.ID)
 	return b.String()
 }
 
-// Focus focuses the sessions view.
+// sessionsPaneWidths gives the list pane room for the timestamp, short ID,
+// relative age, and active marker on desktop widths without squeezing the
+// detail pane past a full UUID.
+func sessionsPaneWidths(totalWidth int) (listWidth, detailWidth int) {
+	if totalWidth < 96 {
+		return TwoPaneWidths(totalWidth)
+	}
+	listWidth = min(44, totalWidth-58)
+	detailWidth = totalWidth - listWidth - 2
+	return listWidth, detailWidth
+}

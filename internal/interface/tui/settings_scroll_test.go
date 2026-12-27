@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // TestSettingsFitsShortPanes pins the same budget rule the Home dashboard
@@ -67,6 +68,43 @@ func TestSettingsCursorStaysVisible(t *testing.T) {
 		m = model.(SettingsModel)
 		if !strings.Contains(m.View(), settings[m.cursor].Value) {
 			t.Fatalf("cursor on %q but its row is not rendered", settings[m.cursor].Label)
+		}
+	}
+}
+
+func TestSettingsNarrowFooterFitsWithoutClipping(t *testing.T) {
+	m := NewSettingsModel()
+	m.SetSettings([]Setting{
+		{Key: "provider", Label: "Provider", Value: "lemonade", Type: "choice", Options: []string{"local", "lemonade"}},
+	})
+	m.Focus()
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 63, Height: 14})
+	view := SanitizeANSI(sized.(SettingsModel).View())
+	for _, want := range []string{"Cycle", "Reload"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("narrow settings footer missing %q:\n%s", want, view)
+		}
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if w := lipgloss.Width(line); w > 63 {
+			t.Fatalf("narrow settings line overflows width 63 (%d): %q", w, line)
+		}
+	}
+}
+
+func TestHelpOverlayKeepsBordersAndMoreHint(t *testing.T) {
+	for _, size := range [][2]int{{110, 23}, {63, 14}} {
+		h := NewHelp()
+		h.Open(size[0], size[1], "")
+		view := SanitizeANSI(h.View())
+		if !strings.Contains(view, "╭") || !strings.Contains(view, "╰") {
+			t.Fatalf("%dx%d help overlay clipped border:\n%s", size[0], size[1], view)
+		}
+		if !strings.Contains(view, "more ↓") {
+			t.Fatalf("%dx%d help overlay missing scroll cue:\n%s", size[0], size[1], view)
+		}
+		if rows := strings.Count(view, "\n") + 1; rows > size[1] {
+			t.Fatalf("%dx%d help overlay overflowed height with %d rows", size[0], size[1], rows)
 		}
 	}
 }

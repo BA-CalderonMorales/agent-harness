@@ -31,7 +31,7 @@ func (d *tuiHomeDelegate) OnNewChat() {
 		Model:          d.app.session.Model,
 		Persona:        d.app.session.Persona,
 		Sessions:       d.app.getSessionInfos(),
-		Notice:         sprintf("Started new chat %s", d.app.session.ID[:8]),
+		Notice:         sprintf("Started new chat %s", shortSessionID(d.app.session.ID)),
 		NoticeType:     "success",
 		SwitchToChat:   true,
 		PermissionMode: d.app.config.PermissionMode.String(),

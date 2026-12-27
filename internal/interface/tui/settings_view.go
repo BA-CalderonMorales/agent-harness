@@ -144,21 +144,39 @@ func (m SettingsModel) View() string {
 	b.WriteString("\n")
 
 	// Footer explains the action for the selected type.
+	narrow := m.width < 76
 	action := "Edit text"
+	if narrow {
+		action = "Edit"
+	}
 	if m.cursor >= 0 && m.cursor < len(m.settings) {
 		switch m.settings[m.cursor].Type {
 		case "bool":
 			action = "Toggle"
 		case "choice":
-			action = "Next choice"
+			if narrow {
+				action = "Next"
+			} else {
+				action = "Next choice"
+			}
 		}
 	}
 	footerActions := []ActionHint{
 		{Key: "↑/↓", Desc: "Move (wraps)"},
 		{Key: "Enter/Space", Desc: action},
 	}
+	if narrow {
+		footerActions = []ActionHint{
+			{Key: "↑/↓", Desc: "Move"},
+			{Key: "Enter", Desc: action},
+		}
+	}
 	if m.cursor >= 0 && m.cursor < len(m.settings) && m.settings[m.cursor].Type == "choice" {
-		footerActions = append(footerActions, ActionHint{Key: "←/→", Desc: "Cycle choice"})
+		desc := "Cycle choice"
+		if narrow {
+			desc = "Cycle"
+		}
+		footerActions = append(footerActions, ActionHint{Key: "←/→", Desc: desc})
 	}
 	footerActions = append(footerActions, ActionHint{Key: "r", Desc: "Reload"})
 	if m.editing {
@@ -170,7 +188,8 @@ func (m SettingsModel) View() string {
 			footerActions = append(footerActions, ActionHint{Key: "!", Desc: m.editErr})
 		}
 	}
-	b.WriteString(RenderFooter(footerActions))
+	footer := strings.TrimPrefix(RenderFooter(footerActions), "\n")
+	b.WriteString("\n" + ansi.Truncate(footer, max(0, m.width), "…"))
 
 	return b.String()
 }

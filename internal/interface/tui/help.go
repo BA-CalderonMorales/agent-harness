@@ -34,16 +34,21 @@ func NewHelp() Help {
 func (h *Help) Open(width, height int, context string) {
 	h.width = width
 	h.height = height
-	h.viewport.Width = width
+	h.viewport.Width = max(1, h.panelWidth()-4)
 	h.syncHeight()
 	h.refresh()
 }
 
 func (h *Help) syncHeight() {
-	// Panel frame (2) + title (1) + blank (1) sit above the scroller.
-	hh := h.height - 5
-	if hh < 3 {
-		hh = 3
+	// PanelStyle adds border (2) + vertical padding (2); title (1) + hint (1)
+	// sit around the scroller, leaving 1 row margin top and bottom when tall.
+	outerMargin := 4
+	if h.height <= 18 {
+		outerMargin = 0
+	}
+	hh := h.height - outerMargin - 6
+	if hh < 1 {
+		hh = 1
 	}
 	h.viewport.Height = hh
 }
@@ -116,16 +121,25 @@ func (h Help) View() string {
 		return ""
 	}
 
-	hint := HelpDimStyle.Render(`"Esc" to close · "j"/"k" to scroll`)
-	hintPad := h.panelWidth() - 8 - lipgloss.Width(hint)
+	hintText := `"Esc" to close · "j"/"k" to scroll`
+	if !h.viewport.AtBottom() && h.viewport.TotalLineCount() > h.viewport.Height {
+		hintText = `"Esc" to close · "j"/"k" scroll (more ↓)`
+	}
+	hint := HelpDimStyle.Render(hintText)
+	hintPad := h.panelWidth() - 4 - lipgloss.Width(hint)
 	if hintPad < 0 {
 		hintPad = 0
 	}
 	hintRow := strings.Repeat(" ", hintPad) + hint
 
+	outerMargin := 4
+	if h.height <= 18 {
+		outerMargin = 0
+	}
+	panelH := max(3, h.height-outerMargin-2)
 	panel := PanelStyle.
 		Width(h.panelWidth()).
-		Height(max(3, h.height-4)).
+		Height(panelH).
 		Render(h.title() + h.viewport.View() + "\n" + hintRow)
 
 	return placeOverlay(h.width, h.height, panel)
@@ -175,12 +189,16 @@ func (h *Help) renderContent() string {
 			// mid-sentence.
 			b.WriteString("  " + HelpKeyStyle.Render(e.key))
 			b.WriteString("\n")
-			b.WriteString("      " + HelpDimStyle.Render(wrapText(e.desc, h.panelWidth()-8)))
+			wrapped := strings.ReplaceAll(wrapText(e.desc, max(1, h.panelWidth()-10)), "\n", "\n      ")
+			b.WriteString("      " + HelpDimStyle.Render(wrapped))
 			b.WriteString("\n")
 			continue
 		}
+		descW := max(1, h.panelWidth()-keyCol-8)
+		indent := strings.Repeat(" ", keyCol+4)
+		wrapped := strings.ReplaceAll(wrapText(e.desc, descW), "\n", "\n"+indent)
 		b.WriteString("  " + HelpKeyStyle.Render(e.key) + strings.Repeat(" ", keyCol-lipgloss.Width(e.key)+2))
-		b.WriteString(HelpDimStyle.Render(wrapText(e.desc, h.panelWidth()-keyCol-6)))
+		b.WriteString(HelpDimStyle.Render(wrapped))
 		b.WriteString("\n")
 	}
 	return b.String()

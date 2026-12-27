@@ -30,7 +30,7 @@ func chatEmptyState(personaName string, width, height int, typing bool) string {
 		width = 1
 	}
 
-	keys := `"i" to start · "/" commands · "?" help`
+	keys := `"/" commands · "?" shortcuts`
 	if typing {
 		keys = "Enter to send · Esc to navigate"
 	}

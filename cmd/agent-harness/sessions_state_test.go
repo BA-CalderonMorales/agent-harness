@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 )
@@ -67,5 +68,15 @@ func TestEnsureCurrentSessionNilSafe(t *testing.T) {
 	empty.ID = ""
 	if got := ensureCurrentSession(existing, empty); len(got) != 1 {
 		t.Fatalf("empty-id current must not add entries, got %d", len(got))
+	}
+}
+
+func TestSessionLabelShowsLocalStartWithoutPrompt(t *testing.T) {
+	meta := state.SessionMetadata{ID: "old", CreatedAt: time.Date(2026, 12, 2, 10, 7, 0, 0, time.Local)}
+	if got := sessionLabel(meta); got != "Dec 02 10:07 · old" {
+		t.Fatal(got)
+	}
+	if got := shortSessionID("1234567界x"); got != "1234567界" {
+		t.Fatal(got)
 	}
 }

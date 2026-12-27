@@ -60,7 +60,7 @@ func convertToSessionInfos(sessions []state.SessionMetadata, current *state.Sess
 	for _, s := range sessions {
 		infos = append(infos, tui.SessionInfo{
 			ID:           s.ID,
-			Title:        sprintf("Session %s", s.ID[:8]),
+			Title:        sessionLabel(s),
 			MessageCount: s.MessageCount,
 			Turns:        s.Turns,
 			CreatedAt:    s.CreatedAt,
@@ -74,3 +74,15 @@ func convertToSessionInfos(sessions []state.SessionMetadata, current *state.Sess
 	})
 	return infos
 }
+
+// Session lists can appear on shared screens. Use the start time and
+// a short disambiguator without exposing the opening prompt.
+func sessionLabel(s state.SessionMetadata) string {
+	id := shortSessionID(s.ID)
+	if s.CreatedAt.IsZero() {
+		return "Session " + id
+	}
+	return s.CreatedAt.Local().Format("Jan 02 15:04") + " · " + id
+}
+
+func shortSessionID(id string) string { return string([]rune(id)[:min(8, len([]rune(id)))]) }

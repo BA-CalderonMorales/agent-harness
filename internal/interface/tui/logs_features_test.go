@@ -7,6 +7,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // TestLogsDeleteSelected pins the x flow: the entry under the cursor
@@ -172,5 +173,50 @@ func TestLogsDayLabelDatesOlderDays(t *testing.T) {
 	expected := time.Now().AddDate(0, 0, -3).Local().Format("Jan 02")
 	if label != expected {
 		t.Fatalf("older day label = %q, want %q", label, expected)
+	}
+}
+
+func TestLogsSelectionAlignsColumnsWithHeader(t *testing.T) {
+	app := logsKeyApp(t, 2)
+	app.logsModel.width = 110
+	app.logsModel.height = 23
+	app.logsModel.refresh()
+
+	lines := strings.Split(SanitizeANSI(app.logsModel.View()), "\n")
+	var hdrCol, selCol, unselCol = -1, -1, -1
+	for _, line := range lines {
+		if i := strings.Index(line, "TIME"); i >= 0 {
+			hdrCol = lipgloss.Width(line[:i])
+		} else if strings.Contains(line, "▸ ") {
+			selCol = lipgloss.Width(line[:strings.Index(line, ":")-2])
+		} else if strings.Contains(line, "site.01") {
+			unselCol = lipgloss.Width(line[:strings.Index(line, ":")-2])
+		}
+	}
+	if hdrCol < 0 || selCol != hdrCol || unselCol != hdrCol {
+		t.Fatalf("column mismatch: header=%d selected=%d unselected=%d\n%s", hdrCol, selCol, unselCol, strings.Join(lines, "\n"))
+	}
+}
+
+func TestLogsDetailFitsShortPaneWithBody(t *testing.T) {
+	m := NewLogsModel()
+	m.width = 63
+	m.height = 13
+	m.AppendEntry(diag.Entry{
+		Level:     diag.LevelInfo,
+		Site:      "storage.footprint",
+		Caller:    "cmd/agent-harness/storage_footprint.go:25",
+		Message:   "Storage: 0B under /tmp/ah-walk",
+		Timestamp: time.Date(2026, 12, 26, 20, 16, 59, 0, time.Local),
+	})
+	m.detail = &m.visible[0]
+	view := SanitizeANSI(m.View())
+	for _, want := range []string{"Level:", "Time:", "Site:", "Source:", "╭", "╰"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("short detail modal dropped %q:\n%s", want, view)
+		}
+	}
+	if rows := strings.Count(view, "\n") + 1; rows > m.height {
+		t.Fatalf("short detail modal overflowed height %d with %d rows:\n%s", m.height, rows, view)
 	}
 }

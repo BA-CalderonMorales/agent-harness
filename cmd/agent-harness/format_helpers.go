@@ -40,7 +40,7 @@ func formatSessionList(sessions []state.SessionMetadata, currentID string) strin
 		if s.ID == currentID {
 			active = " (active)"
 		}
-		lines = append(lines, sprintf("  %s - %d messages, %d %s%s", s.ID[:8], s.MessageCount, s.Turns, plural(s.Turns, "turn"), active))
+		lines = append(lines, sprintf("  %s - %d messages, %d %s%s", shortSessionID(s.ID), s.MessageCount, s.Turns, plural(s.Turns, "turn"), active))
 	}
 	return strings.Join(lines, "\n")
 }
