@@ -383,7 +383,7 @@ affected `x/net`.
   End-to-end tests cover both agent execution modes and approval checkpoints.
 - An opt-in REA 6.5.0 compatibility check verifies executable evidence against
   SHA-256, Go build metadata, and exact source byte ranges. See
-  [MCP evidence and lifecycle](mcp-evidence.md) for reproduction and limitations.
+  [MCP evidence and lifecycle](architecture/mcp-evidence.md) for reproduction and limitations.
 
 ## [0.3.37] - 2026-09-15
 

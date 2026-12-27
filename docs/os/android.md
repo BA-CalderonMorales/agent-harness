@@ -9,7 +9,7 @@ following tool activity, reviewing approvals, interrupting work, and
 resuming sessions. Installing and maintaining a Go toolchain on the phone
 should not be part of that experience.
 
-Native Termux builds follow the [release support policy](install.md#termux-android).
+Native Termux builds follow the [release support policy](../guides/install.md#termux-android).
 Termux package availability will not set the Go baseline for desktop releases.
 
 ## Decisions before implementation

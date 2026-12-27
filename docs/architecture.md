@@ -19,8 +19,8 @@ of features from another coding agent.
    and compaction state. Cancellation and continuation contracts are covered
    beside the implementation.
 
-See [loop architecture](loop-architecture.md) and
-[conversation flow](conversation_flow.md) for the lifecycle details.
+See [loop architecture](architecture/loop-architecture.md) and
+[conversation flow](architecture/conversation_flow.md) for the lifecycle details.
 
 ## Domain map
 
@@ -54,7 +54,7 @@ runs an autonomous self-improvement planner.
 The app combines agent mode, configured permission settings, tool-specific
 checks, approval callbacks and audit records. Manual mode asks, auto mode
 skips interactive prompts within the permission machinery, plan mode gates
-mutations, and chat mode sends no tools. See [command approval](command-approval.md)
+mutations, and chat mode sends no tools. See [command approval](architecture/command-approval.md)
 and the tests next to `tool_permissions.go` for precedence and exceptions.
 
 Tool descriptors live in `internal/runtime/tools/tool.go`; built-ins are
@@ -65,13 +65,13 @@ containment from the `internal/pkg/sandbox` name.
 
 The harness normally runs with the user's privileges. Project configuration
 and MCP commands are executable content; command warnings are not a kernel
-boundary. [Security review](security-review.md) records accepted risks, and
-[OpenShell](openshell.md) describes optional external containment.
+boundary. [Security review](architecture/security-review.md) records accepted risks, and
+[OpenShell](guides/openshell.md) describes optional external containment.
 
 ## State, credentials and context
 
 Configuration and data roots are resolved by `internal/core/config/paths.go`.
-Credentials use the encrypted store described in [credentials](credentials.md);
+Credentials use the encrypted store described in [credentials](guides/credentials.md);
 the local machine key is not a master-password prompt. Session paths and export
 behavior are implemented in `internal/core/state/`.
 
@@ -91,7 +91,7 @@ No active implementation or regression test was removed with them.
 
 Add a future capability through a tested live entry point. A registry, stub,
 or proposed extension in a historical document does not establish that the
-application supports it. [Services and features](services-features.md) separates
+application supports it. [Services and features](architecture/services-features.md) separates
 current integration boundaries from future ideas.
 
 ## Build and release

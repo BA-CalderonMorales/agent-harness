@@ -161,7 +161,7 @@ func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLoca
 	case ProviderErrModelNotFound:
 		return "[!] Model not found or unavailable.\n\n" +
 			"[>] List available models: /model (with no args)\n" +
-			"[>] Check supported models: /models or see docs/supported_models.md"
+			"[>] Check supported models: /models or see docs/guides/supported_models.md"
 	}
 	return fmt.Sprintf("[!] Error: %s\n\n"+
 		"[>] If the model isn't responding, try: /model <name>\n"+

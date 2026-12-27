@@ -9,7 +9,7 @@ harness as the sandbox workload and enforces the boundary outside the
 agent's process.
 
 That boundary is the answer to the accepted risk recorded in
-[the security review](security-review.md): `bash` can do anything the user
+[the security review](../architecture/security-review.md): `bash` can do anything the user
 can, and the in-process approval dialog cannot contain a compromised or
 prompt-injected agent. OpenShell can.
 
@@ -39,7 +39,7 @@ toolchain by design; add what your repositories need to a derived image.
 
 ## Quickstart
 
-The examples live in [`evals/examples/openshell/`](../evals/examples/openshell/).
+The examples live in [`evals/examples/openshell/`](../../evals/examples/openshell).
 They target OpenRouter because it needs one endpoint and one key. Change
 the profile and policy together for another provider.
 
@@ -129,7 +129,7 @@ the sandbox's credential file. The provider profile is the better path.
   profile files as reviewable starting points, not frozen defaults.
 - **Sentry is not part of this path.** It is a hardware reference design
   for BlueField-4 DPUs and is not downloadable; see the
-  [decision record](design/openshell-integration-decision.md).
+  [decision record](../design/openshell-integration-decision.md).
 
 ## Verifying a sandbox
 
@@ -162,4 +162,4 @@ changing them means deleting and recreating the sandbox.
 - [OpenShell documentation](https://docs.nvidia.com/openshell/latest/)
 - [Policy schema](https://docs.nvidia.com/openshell/latest/how-it-works/policies/schema)
 - [Provider profiles](https://docs.nvidia.com/openshell/latest/how-it-works/providers/profiles)
-- [Decision record](design/openshell-integration-decision.md)
+- [Decision record](../design/openshell-integration-decision.md)

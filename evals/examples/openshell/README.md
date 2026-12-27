@@ -2,7 +2,7 @@
 
 Policy and provider-profile starting points for running the agent-harness
 image under [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell). The
-walkthrough lives in [docs/openshell.md](../../docs/openshell.md).
+walkthrough lives in [docs/guides/openshell.md](../../../docs/guides/openshell.md).
 
 | File | Purpose |
 |---|---|

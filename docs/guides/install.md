@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/BA-CalderonMorales/agent-harness/ma
 ```
 
 Android: read the [Termux policy](#termux-android) and
-[dedicated app direction](android.md) before attempting a native build.
+[dedicated app direction](../os/android.md) before attempting a native build.
 
 ---
 
@@ -176,7 +176,7 @@ Earlier Agent-Harness releases retain their historical validation status;
 this policy does not promise continued maintenance or security backports
 for them. Downgrading is not the recommended workaround.
 
-The Android product goal is a [dedicated app](android.md), with no APK or
+The Android product goal is a [dedicated app](../os/android.md), with no APK or
 release date available yet. Native Termux compatibility does not block
 0.4.0 releases. Existing portability code and helper scripts remain for
 contributors, without a device-compatibility guarantee.

@@ -2,7 +2,7 @@
 
 Historical portability notes, not current support certification. From 0.4.0,
 native Termux builds are best-effort; installations below the release Go
-requirement are unsupported. See the [current policy](../../install.md#termux-android).
+requirement are unsupported. See the [current policy](../../guides/install.md#termux-android).
 The Android goal is a dedicated app. Instructions and validation claims
 below describe earlier work and may reference retired flags or interfaces.
 
@@ -121,7 +121,7 @@ TERMUX_VERSION=0.118 ./build/agent-harness
 - `internal/ui/input.go` - LineEditor with Termux support
 - `internal/ui/tui.go` - TUI model with Termux detection
 - `cmd/agent-harness/main.go` - Main entry point with Termux-aware setup
-- `docs/termux_edge_cases.md` - General Termux portability notes
+- `docs/os/termux_edge_cases.md` - General Termux portability notes
 
 ## TUI Mobile Optimizations
 

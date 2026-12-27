@@ -2,7 +2,7 @@
 
 A review of the shipping code as of 0.4.0, with the fixes that came out
 of it and the risks that remain by design. Read this with
-[credentials](credentials.md) and [command approval](command-approval.md):
+[credentials](../guides/credentials.md) and [command approval](command-approval.md):
 those describe intended behavior, this describes where it can fail.
 
 ## Scope and method
@@ -160,7 +160,7 @@ the harness starts in it:
   key reference at a local secret file.
 
 This is intentional today and documented as a feature in
-[credentials](credentials.md), so 0.3.39 documents the risk instead of
+[credentials](../guides/credentials.md), so 0.3.39 documents the risk instead of
 changing the default mid-patch. The recommended follow-up, for a minor
 release, is a per-repository trust decision:
 
@@ -234,7 +234,7 @@ pre-filter. That is a feature-sized change, not a patch.
 
 Every accepted risk above assumes the harness enforces its own boundary.
 Users who need a boundary the agent cannot prompt away can run the harness
-under [NVIDIA OpenShell](openshell.md): a kernel-enforced sandbox with
+under [NVIDIA OpenShell](../guides/openshell.md): a kernel-enforced sandbox with
 Landlock filesystem rules, seccomp and an unprivileged user, and
 default-deny egress bound to specific binaries. Provider profiles keep
 API keys outside the sandbox and inject them only at approved endpoints.
@@ -244,8 +244,8 @@ still do anything the operator's policy allows, project configuration
 still executes inside the sandbox, and the approval dialog still matters
 as a UX control. The difference is that a compromised agent can no longer
 reach the host filesystem, the user's credentials, or an arbitrary
-destination. See [Running under OpenShell](openshell.md) and the
-[decision record](design/openshell-integration-decision.md).
+destination. See [Running under OpenShell](../guides/openshell.md) and the
+[decision record](../design/openshell-integration-decision.md).
 
 ## Verifying the fixes
 

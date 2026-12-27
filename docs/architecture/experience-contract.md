@@ -74,6 +74,6 @@ stream, cancel, reopen). Color, contrast, and motion claims need terminal
 captures or recordings — plain text cannot establish them. Windows
 validation is recorded per fix as done or pending; simulation is labeled
 as simulation. From 0.4.0, native Termux validation is best-effort and is
-not a release gate; see the [support policy](install.md#termux-android).
+not a release gate; see the [support policy](../guides/install.md#termux-android).
 Phone-sized terminal fixtures remain layout checks. The planned
-[Android app](android.md) will require separate device validation.
+[Android app](../os/android.md) will require separate device validation.

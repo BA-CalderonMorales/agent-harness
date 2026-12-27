@@ -12,7 +12,7 @@ import (
 // docSlashToken matches /word tokens in the markdown docs.
 var docSlashToken = regexp.MustCompile(`/([a-z][a-z0-9-]*)`)
 
-// docProseTokens are /word tokens in docs/usage.md that are prose, paths,
+// docProseTokens are /word tokens in docs/guides/usage.md that are prose, paths,
 // or example values, not commands. Anything else must be a registered
 // slash command, so a future /vim-style phantom fails CI instead of
 // lying to users.
@@ -28,7 +28,7 @@ var docProseTokens = map[string]bool{
 }
 
 // TestDocsUsageSlashTokensMatchRegistry is the doc-lint invariant: every
-// slash token in docs/usage.md is either a registered command or a known
+// slash token in docs/guides/usage.md is either a registered command or a known
 // prose token, and every registered command is documented. The reverse
 // direction catches missing slash-table rows (registry grows, docs lag).
 func TestDocsUsageSlashTokensMatchRegistry(t *testing.T) {
@@ -40,9 +40,9 @@ func TestDocsUsageSlashTokensMatchRegistry(t *testing.T) {
 		registered[strings.TrimPrefix(info.Command, "/")] = true
 	}
 
-	raw, err := os.ReadFile("../../docs/usage.md")
+	raw, err := os.ReadFile("../../docs/guides/usage.md")
 	if err != nil {
-		t.Fatalf("read docs/usage.md: %v", err)
+		t.Fatalf("read docs/guides/usage.md: %v", err)
 	}
 
 	docTokens := make(map[string]bool)
@@ -57,7 +57,7 @@ func TestDocsUsageSlashTokensMatchRegistry(t *testing.T) {
 		}
 	}
 	if len(phantoms) > 0 {
-		t.Fatalf("docs/usage.md documents unregistered commands: %s. Remove the claim or register the command.", strings.Join(phantoms, ", "))
+		t.Fatalf("docs/guides/usage.md documents unregistered commands: %s. Remove the claim or register the command.", strings.Join(phantoms, ", "))
 	}
 
 }

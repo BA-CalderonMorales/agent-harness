@@ -2,9 +2,9 @@
 
 Your mission is to make the next release of agent-harness an exceptional,
 dependable terminal toolbox for engineers on supported desktop platforms.
-The Android goal is a dedicated app; see `docs/android.md`. From 0.4.0,
+The Android goal is a dedicated app; see `docs/os/android.md`. From 0.4.0,
 native Termux builds are best-effort, and installations below the release
-Go requirement are unsupported. See `docs/install.md#termux-android`.
+Go requirement are unsupported. See `docs/guides/install.md#termux-android`.
 
 Work in this repository. Inspect, reproduce, implement, test, and prepare
 reviewable changes. A design proposal or an audit alone does not complete
@@ -76,12 +76,12 @@ no defect, begin with the clearest evidenced interaction improvement.
 Pay particular attention to:
 
 - `docs/architecture.md`
-- `docs/loop-architecture.md`
-- `docs/conversation_flow.md`
-- `docs/command-approval.md`
-- `docs/edgecases.md` and `docs/parity.md`
-- `docs/environment-variables.md` and `docs/install.md`
-- `docs/termux_edge_cases.md`
+- `docs/architecture/loop-architecture.md`
+- `docs/architecture/conversation_flow.md`
+- `docs/architecture/command-approval.md`
+- `docs/architecture/edgecases.md` and `docs/architecture/parity.md`
+- `docs/guides/environment-variables.md` and `docs/guides/install.md`
+- `docs/os/termux_edge_cases.md`
 - `docs/os/termux/ui_ux_fixes.md`
 - `scripts/demo/` and the local vibe-loop skill
 

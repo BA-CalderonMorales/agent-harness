@@ -65,4 +65,4 @@ Run `go test -race ./...`, build/vet/static analysis, script contract checks,
 and the real-terminal eval/security suite. Preserve tests for continuation,
 compaction and resume, failed tool outcomes, approvals and cancellation.
 Independent host checks establish objective eval outcomes; observation records
-alone do not prove task completion. See [evals](../evals/README.md).
+alone do not prove task completion. See [evals](../../evals/README.md).
