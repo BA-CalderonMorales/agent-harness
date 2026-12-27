@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func main() {
@@ -64,14 +66,27 @@ func scan(root string) ([]string, error) {
 	return problems, err
 }
 
-func isTestEntry(fn *ast.FuncDecl) bool {
-	name := fn.Name.Name
-	if len(name) < 5 || name[0] != 'T' && name[0] != 'B' && name[0] != 'F' {
-		return false
+// testEntryPrefix matches Go's test-name rule: the name is the bare prefix
+// (Test, Benchmark, Fuzz) or the next rune is not lowercase.
+func testEntryPrefix(name string) (string, bool) {
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz"} {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		if len(name) == len(prefix) {
+			return prefix, true
+		}
+		r, _ := utf8.DecodeRuneInString(name[len(prefix):])
+		if !unicode.IsLower(r) {
+			return prefix, true
+		}
 	}
-	if name[0] == 'T' && !strings.HasPrefix(name, "Test") ||
-		name[0] == 'B' && !strings.HasPrefix(name, "Benchmark") ||
-		name[0] == 'F' && !strings.HasPrefix(name, "Fuzz") {
+	return "", false
+}
+
+func isTestEntry(fn *ast.FuncDecl) bool {
+	prefix, ok := testEntryPrefix(fn.Name.Name)
+	if !ok {
 		return false
 	}
 	if fn.Type.Params == nil || len(fn.Type.Params.List) != 1 {
@@ -89,6 +104,6 @@ func isTestEntry(fn *ast.FuncDecl) bool {
 	if !ok || pkg.Name != "testing" {
 		return false
 	}
-	want := map[byte]string{'T': "T", 'B': "B", 'F': "F"}[name[0]]
+	want := map[string]string{"Test": "T", "Benchmark": "B", "Fuzz": "F"}[prefix]
 	return sel.Sel.Name == want
 }
