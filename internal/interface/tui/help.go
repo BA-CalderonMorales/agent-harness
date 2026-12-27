@@ -90,7 +90,7 @@ var helpSections = []helpEntry{
 	{key: "m", desc: "Toggle mouse capture (native select-and-copy)"},
 	{key: "?", desc: "Toggle this help (from navigate mode)"},
 
-	{section: "Chat", key: "Enter", desc: "Expand the latest tool call or reasoning record"},
+	{section: "Chat", key: "Enter", desc: "Expand the latest tool record or reasoning (navigate mode)"},
 	{key: "y", desc: "Copy the expanded record — or the latest reply — to the clipboard"},
 	{key: "Y", desc: "Copy the whole conversation"},
 	{key: "s", desc: "Suggest next steps from the conversation"},
@@ -106,7 +106,7 @@ var helpSections = []helpEntry{
 	{key: "n", desc: "New chat"},
 	{key: "d", desc: "Delete the selected session (asks first)"},
 	{key: "e", desc: "Export the selected session"},
-	{key: "c", desc: "Copy the selected session"},
+	{key: "c", desc: "Copy the selected session's conversation"},
 	{key: "r", desc: "Refresh the list"},
 
 	{section: "Logs", key: "Enter", desc: "Open the full entry detail"},
@@ -114,6 +114,7 @@ var helpSections = []helpEntry{
 	{key: "d", desc: "Cycle the day filter"},
 	{key: "x", desc: "Delete the selected entry"},
 	{key: "X", desc: "Clear the diagnostics stream"},
+	{key: "G", desc: "Jump to the newest entry and follow new entries"},
 
 	{section: "Settings", key: "Enter/Space", desc: "Edit, toggle, or choose the setting"},
 	{key: "←/→", desc: "Cycle a choice value"},
@@ -127,7 +128,7 @@ var helpSections = []helpEntry{
 	{key: "/quit", desc: "Exit application"},
 
 	{section: "General", key: "Ctrl+p / :", desc: "Open the command palette (normal mode for :)"},
-	{key: "Ctrl+c", desc: "Quit application"},
+	{key: "Ctrl+c", desc: "Clear the draft, then quit"},
 }
 
 // panelWidth keeps the modal readable on huge screens and usable on
