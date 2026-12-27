@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/interface/cli"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 )
 
@@ -30,7 +31,7 @@ var (
 
 func main() {
 	if err := run(); err != nil {
-		if err == errCheckFailed {
+		if err == cli.ErrCheckFailed {
 			os.Exit(1)
 		}
 		fmt.Fprintf(os.Stderr, "\n%s\n", renderCLIError(err.Error()))
@@ -47,7 +48,7 @@ func run() error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if os.Args[1] == "setup" {
-			return setup(ctx, cwd, os.Args[2:], os.Stdout)
+			return cli.Setup(ctx, cwd, os.Args[2:], os.Stdout)
 		}
 		return ask(ctx, cwd, os.Args[2:], os.Stdin, os.Stdout)
 	}

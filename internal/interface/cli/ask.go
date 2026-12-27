@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// ask sends only the supplied prompt. No session, workspace context or tools.
-func ask(ctx context.Context, cwd string, args []string, in io.Reader, out io.Writer) error {
+// Ask sends only the supplied prompt. No session, workspace context or tools.
+func Ask(ctx context.Context, load func() (*config.LayeredConfig, error), args []string, in io.Reader, out io.Writer) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: agent-harness ask 'prompt' | agent-harness ask -")
 	}
@@ -30,14 +30,11 @@ func ask(ctx context.Context, cwd string, args []string, in io.Reader, out io.Wr
 	if len(prompt) > limit || strings.TrimSpace(prompt) == "" {
 		return fmt.Errorf("supply a nonempty prompt up to 1 MiB")
 	}
-	app := &App{cwd: cwd}
-	if err := app.initConfig(); err != nil {
+	cfg, err := load()
+	if err != nil {
 		return err
 	}
-	if app.bootNotice != "" {
-		return fmt.Errorf("provider needs setup · run agent-harness setup")
-	}
-	return singleReply(ctx, app.config, prompt, out)
+	return singleReply(ctx, cfg, prompt, out)
 }
 
 func singleReply(ctx context.Context, c *config.LayeredConfig, prompt string, out io.Writer) error {

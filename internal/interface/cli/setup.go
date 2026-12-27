@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -22,11 +22,12 @@ type setupReport struct {
 	Next     string `json:"next"`
 }
 
-var errCheckFailed = errors.New("model check failed")
+var ErrCheckFailed = errors.New("model check failed")
 
 const setupUsage = "usage: agent-harness setup [--models | --test] [--json]"
 
-func setup(ctx context.Context, cwd string, args []string, out io.Writer) error {
+// Setup reports local availability without loading credentials.
+func Setup(ctx context.Context, cwd string, args []string, out io.Writer) error {
 	var models, test, jsonOut bool
 	for _, arg := range args {
 		switch arg {
@@ -60,7 +61,7 @@ func setup(ctx context.Context, cwd string, args []string, out io.Writer) error 
 		_, err = fmt.Fprintf(out, "\n  %s  ·  %s  [%s]\n  %s\n\n  → %s\n\n", tui.SanitizeTerminalText(report.Provider), tui.SanitizeTerminalText(report.Model), report.State, tui.SanitizeTerminalText(report.Detail), report.Next)
 	}
 	if err == nil && test && report.State != "ready" {
-		return errCheckFailed
+		return ErrCheckFailed
 	}
 	return err
 }

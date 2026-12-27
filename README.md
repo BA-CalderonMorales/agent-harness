@@ -161,6 +161,7 @@ internal/
 │   ├── planning/            # tested workflow utility; not wired into the app
 │   └── state/               # session model and persistence
 ├── interface/               # the public surfaces
+│   ├── cli/                 # headless setup and single prompts
 │   ├── approval/            # command approval system
 │   ├── commands/            # slash command registry
 │   └── tui/                 # the terminal UI (Bubble Tea)

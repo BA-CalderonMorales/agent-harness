@@ -34,6 +34,7 @@ See [loop architecture](loop-architecture.md) and
 | `internal/core/config/` | Layered settings, environment overrides, credential store and configuration/data paths. |
 | `internal/core/state/` | Sessions, persistence, restoration, compaction and export. |
 | `internal/core/audit/`, `diag/`, `persona/` | Tool audit records, diagnostics and behavior/persona context. |
+| `internal/interface/cli/` | Headless model checks, selection guidance and single prompts. |
 | `internal/interface/tui/` | Bubble Tea views and interaction state; approval/question overlays and opt-in observation streams. |
 | `internal/interface/commands/`, `approval/` | Slash commands and shared approval types. |
 | `internal/runtime/llm/` | Provider requests, discovery, streaming protocol parsing and bounded error/retry handling. |
