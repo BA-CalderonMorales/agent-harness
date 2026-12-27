@@ -123,7 +123,7 @@ func (m SettingsModel) View() string {
 	// scrolled above the window, the section name stays in view there.
 	b.WriteString(strings.TrimSuffix(RenderHeader(HeaderConfig{
 		Title:    "Settings",
-		Subtitle: "Choose a row, then change its value",
+		Subtitle: "Select a setting to see its effect",
 		Count:    -1, // no count: 17 settings is noise, not signal
 	}), "\n"))
 	if m.pinnedCat != "" {
@@ -151,6 +151,8 @@ func (m SettingsModel) View() string {
 	}
 	if m.cursor >= 0 && m.cursor < len(m.settings) {
 		switch m.settings[m.cursor].Type {
+		case "connection":
+			action = "Choose"
 		case "bool":
 			action = "Toggle"
 		case "choice":
@@ -230,6 +232,8 @@ func (m SettingsModel) renderDetail() string {
 // settingActionHint names the keys that act on the focused row's type.
 func settingActionHint(s Setting) string {
 	switch s.Type {
+	case "connection":
+		return "enter to choose"
 	case "bool":
 		return "space toggles"
 	case "choice":

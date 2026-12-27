@@ -14,7 +14,7 @@ func (app *App) getSettings() []tui.Setting {
 	}
 	rows := []tui.Setting{
 		// Provider & Connection
-		{Key: "provider", Label: "Provider", Value: app.config.Provider, Category: "Provider & Connection", Description: "Hosted inference service or local runtime, including Lemonade.", Type: "choice", Options: []string{"local", "openai", "anthropic", "openrouter", "ollama", "flm", "lemonade", "fireworks", "nvidia", "omniroute"}},
+		{Key: "provider", Label: "Provider", Value: app.config.Provider, Category: "Provider & Connection", Description: "Choose a provider and model. Confirm to start a new chat.", Type: "connection"},
 		{Key: "endpoint_url", Label: "Endpoint URL", Value: app.config.EndpointURL, Category: "Provider & Connection", Description: "OpenAI-compatible API base URL (e.g. http://localhost:8080/v1 or https://openrouter.ai/api/v1).", Type: "string"},
 		{Key: "runtime", Label: "Runtime setting", Value: app.config.Runtime, Category: "Provider & Connection", Description: "Configured runtime label. The provider and endpoint determine where prompts go.", Type: "string"},
 

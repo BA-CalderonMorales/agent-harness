@@ -334,7 +334,7 @@ func (m LoginDialogModel) View() string {
 		}
 		spec.items = []modalItem{modalTextItem(m.modelBody())}
 		spec.cursor = -1
-		spec.footer = "Type: filter  ↑/↓: select  Enter: use  Ctrl+R: refresh  Ctrl+B: back  Esc: cancel"
+		spec.footer = "↑/↓ select  Enter new chat  Esc cancel  Ctrl+R refresh  Ctrl+B back  Type to filter"
 	}
 
 	return renderModal(m.width, m.height, spec)
