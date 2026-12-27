@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/lipgloss"
 )
 
 func newEmptyChatTestModel() ChatModel {
@@ -46,6 +48,20 @@ func TestChatEmptyStatePanel(t *testing.T) {
 	lines := strings.Count(got, "\n") + 1
 	if lines > 8 {
 		t.Fatalf("empty-state panel grew to %d lines (cap 8)", lines)
+	}
+}
+
+// TestChatEmptyStateTitleFitsTinyPane: HelpTitleStyle pads the title by
+// one cell per side, so the wrapped title must reserve that padding and
+// stay inside a 12- or 13-column pane.
+func TestChatEmptyStateTitleFitsTinyPane(t *testing.T) {
+	for _, width := range []int{12, 13, 24} {
+		out := SanitizeANSI(chatEmptyState("", width, 24, false))
+		for _, line := range strings.Split(out, "\n") {
+			if got := lipgloss.Width(line); got > width {
+				t.Fatalf("width %d: row is %d cells: %q", width, got, line)
+			}
+		}
 	}
 }
 

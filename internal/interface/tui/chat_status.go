@@ -360,7 +360,11 @@ func chatEmptyState(personaName string, width, height int, typing bool) string {
 	if measure > 58 {
 		measure = 58
 	}
-	lines := []string{HelpTitleStyle.Render(fitBlock(measure, "Start a conversation")), ""}
+	// HelpTitleStyle pads one cell on each side, so wrap the title two
+	// cells narrower than its measure; otherwise a 12- or 13-column
+	// pane paints a title row wider than the pane.
+	titleMeasure := max(1, measure-2)
+	lines := []string{HelpTitleStyle.Render(fitBlock(titleMeasure, "Start a conversation")), ""}
 	for _, line := range strings.Split(fitBlock(measure, p.EmptyStateHint()+"."), "\n") {
 		lines = append(lines, HelpDimStyle.Render(line))
 	}
