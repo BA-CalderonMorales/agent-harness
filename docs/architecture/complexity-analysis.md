@@ -2,7 +2,7 @@
 
 A snapshot of where the shipping code is hard to change, measured rather
 than guessed. The numbers are reproducible with `make complexity`; see
-[the report tool](../scripts/verify/complexity-report/README.md) for the
+[the report tool](../../scripts/verify/complexity-report/README.md) for the
 definitions and flags.
 
 ## Cleanup baseline: 0.4.1 preparation
@@ -30,7 +30,7 @@ The tables below are a historical snapshot taken before the 0.3.42 release
 commit, not the current package inventory. The 0.4.1 cleanup retires the
 unwired session loop and related alternate buckets; those rows remain here
 only to explain the original maintenance decision. Use `make complexity` for
-current measurements and [architecture](architecture.md) for current paths.
+current measurements and [architecture](../architecture.md) for current paths.
 
 Snapshot taken at 0.3.42, before the release commit:
 

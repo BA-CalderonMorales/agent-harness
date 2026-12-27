@@ -10,7 +10,7 @@
 > [GitHub Codespaces](https://github.com/codespaces), [Coder](https://coder.com/),
 > or [DevPod](https://devpod.sh/). For a local boundary the agent cannot prompt
 > its way out of, run the harness under
-> [NVIDIA OpenShell](docs/openshell.md) (optional, Linux/macOS/WSL 2).
+> [NVIDIA OpenShell](docs/guides/openshell.md) (optional, Linux/macOS/WSL 2).
 
 [![Go](https://img.shields.io/badge/Go-1.26-blue.svg?logo=go&style=flat-square)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
@@ -19,7 +19,7 @@
 
 <img src="docs/demo-tui.gif" alt="On-device Lemonade session showing model choice, approval to read a Go function and a temperature conversion" width="100%">
 
-[View the still](docs/demo-tui.png) · [Record this demo](docs/demo.md) · [Compare local models](evals/npu.md)
+[View the still](docs/demo-tui.png) · [Record this demo](docs/guides/demo.md) · [Compare local models](evals/npu.md)
 
 </div>
 
@@ -27,9 +27,9 @@
 
 The one-liner installs the binary into `/usr/local/bin` (override with
 `--dir` for a user-owned install). Platforms, prerequisites, and manual paths:
-[Installation](docs/install.md). To update, rerun the installer with the same
+[Installation](docs/guides/install.md). To update, rerun the installer with the same
 installation directory; your settings and sessions stay in place. See
-[Updating](docs/install.md#updating).
+[Updating](docs/guides/install.md#updating).
 
 ```bash
 # Any Linux or macOS shell
@@ -41,15 +41,15 @@ go build -o build/agent-harness ./cmd/agent-harness
 
 Android development targets a dedicated app, which is not yet available. From
 0.4.0, native Termux builds are best-effort and installations below the release
-Go requirement are unsupported. See [Android direction](docs/android.md) and
-[Termux policy](docs/install.md#termux-android).
+Go requirement are unsupported. See [Android direction](docs/os/android.md) and
+[Termux policy](docs/guides/install.md#termux-android).
 
 ## Quick Start
 
 Press `p` on Home, choose your provider and highlight a model. For Lemonade,
 the picker shows task suggestions for [six tested models](evals/npu.md).
 Start with a smaller model for fast replies and leave memory for the conversation.
-Press Enter and type your first question. See [Usage](docs/usage.md) for shortcuts.
+Press Enter and type your first question. See [Usage](docs/guides/usage.md) for shortcuts.
 
 ```bash
 # From this repository
@@ -190,18 +190,18 @@ for, and how the loop moves a turn: [Architecture](docs/architecture.md).
 
 | Document | What |
 |---|---|
-| [Usage](docs/usage.md) | Tabs, controls, compose mode, slash commands |
-| [Installation](docs/install.md) | Platforms, prerequisites, manual paths |
-| [Local models](docs/local-models.md) | llama.cpp, GGUF download, overrides |
-| [Environment variables](docs/environment-variables.md) | Every override, one table |
-| [Conversation flow](docs/conversation_flow.md) | How a turn moves through the app |
-| [Loop architecture](docs/loop-architecture.md) | The agent loop, buckets, naming |
-| [Command approval](docs/command-approval.md) | How commands get approved |
-| [OpenShell](docs/openshell.md) | Optional kernel-enforced sandbox runtime |
-| [Security review](docs/security-review.md) | Findings, accepted risks, threat model |
-| [Branch protection](docs/branch-protection.md) | Release flow and branch rules |
-| [Supported models](docs/supported_models.md) | Provider/model matrix |
-| [Demo](docs/demo.md) | The recording, the mock server, making new demos |
+| [Usage](docs/guides/usage.md) | Tabs, controls, compose mode, slash commands |
+| [Installation](docs/guides/install.md) | Platforms, prerequisites, manual paths |
+| [Local models](docs/guides/local-models.md) | llama.cpp, GGUF download, overrides |
+| [Environment variables](docs/guides/environment-variables.md) | Every override, one table |
+| [Conversation flow](docs/architecture/conversation_flow.md) | How a turn moves through the app |
+| [Loop architecture](docs/architecture/loop-architecture.md) | The agent loop, buckets, naming |
+| [Command approval](docs/architecture/command-approval.md) | How commands get approved |
+| [OpenShell](docs/guides/openshell.md) | Optional kernel-enforced sandbox runtime |
+| [Security review](docs/architecture/security-review.md) | Findings, accepted risks, threat model |
+| [Branch protection](docs/contributing/branch-protection.md) | Release flow and branch rules |
+| [Supported models](docs/guides/supported_models.md) | Provider/model matrix |
+| [Demo](docs/guides/demo.md) | The recording, the mock server, making new demos |
 
 ## License
 

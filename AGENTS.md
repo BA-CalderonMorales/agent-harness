@@ -21,23 +21,23 @@
 
 | To understand... | Read |
 |---|---|
-| The agent loop, buckets, and naming pattern | `docs/loop-architecture.md` |
-| Composer / chat behavior and conversation flow | `internal/interface/tui/`, `docs/conversation_flow.md` |
-| Desktop interaction quality, recovery, and reference workflows | `docs/desktop-interaction.md` |
+| The agent loop, buckets, and naming pattern | `docs/architecture/loop-architecture.md` |
+| Composer / chat behavior and conversation flow | `internal/interface/tui/`, `docs/architecture/conversation_flow.md` |
+| Desktop interaction quality, recovery, and reference workflows | `docs/os/desktop-interaction.md` |
 | Small live-model capability checks and baseline evidence | `evals/README.md` |
-| Command approval and permissions stacking | `docs/command-approval.md` |
-| Branch protection and release flow | `docs/branch-protection.md`, Makefile release targets |
-| Edge cases and parity | `docs/edgecases.md`, `docs/parity.md` |
-| Security posture and accepted risks | `docs/security-review.md` |
-| Optional runtime isolation (OpenShell) | `docs/openshell.md`, `evals/examples/openshell/` |
-| Sub-agent definitions and delegation | `docs/subagents.md`, `internal/agent/subagents/` |
-| Complexity hot spots and coverage gaps | `docs/complexity-analysis.md` |
-| Environment variables | `docs/environment-variables.md` |
-| Recent DX improvements | `docs/dx-improvements.md` |
+| Command approval and permissions stacking | `docs/architecture/command-approval.md` |
+| Branch protection and release flow | `docs/contributing/branch-protection.md`, Makefile release targets |
+| Edge cases and parity | `docs/architecture/edgecases.md`, `docs/architecture/parity.md` |
+| Security posture and accepted risks | `docs/architecture/security-review.md` |
+| Optional runtime isolation (OpenShell) | `docs/guides/openshell.md`, `evals/examples/openshell/` |
+| Sub-agent definitions and delegation | `docs/architecture/subagents.md`, `internal/agent/subagents/` |
+| Complexity hot spots and coverage gaps | `docs/architecture/complexity-analysis.md` |
+| Environment variables | `docs/guides/environment-variables.md` |
+| Recent DX improvements | `docs/contributing/dx-improvements.md` |
 | Everything else | `README.md`, then this file again |
 
 Lost in the woods? Start with `docs/architecture.md` for *why*, then
-`docs/conversation_flow.md` for *how* a turn moves.
+`docs/architecture/conversation_flow.md` for *how* a turn moves.
 
 ## Run
 
@@ -54,23 +54,23 @@ Lost in the woods? Start with `docs/architecture.md` for *why*, then
   `scripts/verify/sanitize-session.py`, never a hand-written one.
 - Structure check: `make verify` reports files over the line budget.
 - Complexity snapshot: `make complexity` ranks functions and packages; see
-  `docs/complexity-analysis.md` before choosing a file to refactor.
+  `docs/architecture/complexity-analysis.md` before choosing a file to refactor.
 - Terminal tests: `internal/testharness/ttui` renders the real model and
-  asserts on the frame a terminal receives (see `docs/tui-testing.md`).
+  asserts on the frame a terminal receives (see `docs/contributing/tui-testing.md`).
   Golden files regenerate with `go test ./... -update`.
 - `/persona <name>` switches behavior mode; `/audit` shows tool activity;
   `/commit <message>` stages and commits; `h`/`c` jump between Home and Chat.
 
 ## Android and Termux
 
-- The Android goal is a dedicated app; see `docs/android.md`. No app or APK
+- The Android goal is a dedicated app; see `docs/os/android.md`. No app or APK
   ships yet. Do not describe narrow-terminal tests as Android validation.
 - From 0.4.0, native Termux builds are best-effort, not a release gate.
   Installations below the selected release's `go.mod` requirement are
   unsupported. Do not lower the Go baseline for Termux package availability.
 - Keep useful portability fixes and narrow-pane tests. Historical Termux
   notes and helper scripts do not certify current device compatibility.
-- The authoritative policy is `docs/install.md#termux-android`.
+- The authoritative policy is `docs/guides/install.md#termux-android`.
 
 ## CI
 
@@ -145,7 +145,7 @@ records the invariants it rests on.
 - **OCP** - extend by adding a file or bucket, not by widening an existing
   one; defaults live in `defaults` files, never inline.
 - **ISP/DIP** - depend on the existing tool descriptors and domain interfaces;
-  extend the live path with contract tests (see `docs/loop-architecture.md`).
+  extend the live path with contract tests (see `docs/architecture/loop-architecture.md`).
 - **DRY** - one authoritative home per piece of knowledge: one defaults
   store, one model per concept, tests mirror sources.
 - **KISS** - boring beats novel; delete before adding.

@@ -1,7 +1,7 @@
 # A real local session
 
-The [README recording](demo-tui.gif) runs Agent Harness against Lemonade with
-Qwen 3.5 DFlash2 4B. The [still](demo-tui.png) comes from the same run.
+The [README recording](../demo-tui.gif) runs Agent Harness against Lemonade with
+Qwen 3.5 DFlash2 4B. The [still](../demo-tui.png) comes from the same run.
 
 The tour opens on Home. Press `p` to compare two models, choose DFlash2 and
 ask what `convert.go` does. Approve one file read. The follow-up asks for
@@ -20,9 +20,9 @@ vhs scripts/demo/tui.tape
 ffmpeg -ss 25 -i docs/demo-tui.gif -frames:v 1 -update 1 -y docs/demo-tui.png
 ```
 
-The [wrapper](../scripts/demo/demo-boot-live.sh) creates a temporary Go project,
+The [wrapper](../../scripts/demo/demo-boot-live.sh) creates a temporary Go project,
 isolates settings and sessions, and requests read-only permissions. It uses live
-inference. The [tape](../scripts/demo/tui.tape) sends a single approval key on
+inference. The [tape](../../scripts/demo/tui.tape) sends a single approval key on
 a timer. Review the result before publishing. Adjust the waits and still time
 if your machine loads more slowly. Check that the approval targets only the
 sample file, the answer is visible and no personal data appears.

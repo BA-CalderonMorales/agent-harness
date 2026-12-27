@@ -2,7 +2,7 @@
 #
 # PRs build the image but never push it; main and release tags publish to
 # GHCR. Release tags additionally move the "latest" tag. The image is the
-# runtime unit documented in docs/openshell.md.
+# runtime unit documented in docs/guides/openshell.md.
 
 name: Container
 

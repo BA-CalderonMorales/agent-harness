@@ -3,7 +3,7 @@
 ## Current policy (0.4.0 onward)
 
 The Android goal is a dedicated app, currently planned, not shipped. Read
-`docs/android.md` and `docs/install.md#termux-android` before using the
+`docs/os/android.md` and `docs/guides/install.md#termux-android` before using the
 historical notes below. Native Termux builds are best-effort, not a release
 gate. Installations below the selected release's `go.mod` requirement are
 unsupported; do not lower that requirement for Termux packages. The current

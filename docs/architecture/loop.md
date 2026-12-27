@@ -5,8 +5,8 @@ hypothesis here became a feature you can use in the released version. This
 ledger describes the state of the loop as of **v0.3.7** — all 21 experiments
 below are validated and live in the shipped harness. For how the loop moves a
 turn today, see [Loop architecture](loop-architecture.md); for what landed in
-which release, see [Changelog](changelog.md) and the
-[release ledger](releases/).
+which release, see [Changelog](../changelog.md) and the
+[release ledger](../releases).
 
 ## Method
 

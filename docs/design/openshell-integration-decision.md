@@ -2,7 +2,7 @@
 
 **Status:** accepted for 0.3.40.
 **Date:** 2026-10-21.
-**Supersedes:** the accepted-risk note in [security review](../security-review.md)
+**Supersedes:** the accepted-risk note in [security review](../architecture/security-review.md)
 that `bash` can do anything the user can, for users who choose this path.
 
 ## Context
@@ -28,7 +28,7 @@ Two NVIDIA projects are relevant:
   as available for experimentation "ahead of NVIDIA Sentry's planned
   availability early next year."
 
-The harness also had a documentation gap: `docs/install.md` promised
+The harness also had a documentation gap: `docs/guides/install.md` promised
 Docker images and `docs/architecture.md` described a `Dockerfile` that did
 not exist. OpenShell needs an OCI image containing the harness, so fixing
 that gap is a prerequisite either way.
