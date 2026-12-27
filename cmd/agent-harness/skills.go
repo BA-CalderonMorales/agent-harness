@@ -8,7 +8,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
-	"github.com/BA-CalderonMorales/agent-harness/internal/skills"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 )
 
 // skillDirs returns the skill roots in precedence order.

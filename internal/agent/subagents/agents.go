@@ -1,4 +1,4 @@
-// Package agents loads user-authored sub-agent definitions.
+// Package subagents loads user-authored sub-agent definitions.
 //
 // A definition is a Markdown file with YAML frontmatter: the body is the
 // sub-agent's instructions, and the frontmatter names it and bounds it.
@@ -14,7 +14,7 @@
 // The agent tool's agent_type picks one of these, so a delegation can
 // have its own instructions, its own tool set, and its own model
 // instead of being a generic worker every time.
-package agents
+package subagents
 
 import (
 	"fmt"

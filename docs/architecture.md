@@ -30,7 +30,7 @@ See [loop architecture](loop-architecture.md) and
 |---|---|
 | `cmd/agent-harness/` | Boot, command wiring, provider/settings changes, approval callbacks, session/TUI integration. |
 | `internal/agent/` | Live request/continuation loop, streaming executor, recovery, compaction, token and cost accounting, tool-result receipts. |
-| `internal/agents/`, `internal/skills/` | Agent definitions and dynamically discovered skill content. |
+| `internal/agent/subagents/`, `internal/core/skills/` | Agent definitions and dynamically discovered skill content. |
 | `internal/core/config/` | Layered settings, environment overrides, credential store and configuration/data paths. |
 | `internal/core/state/` | Sessions, persistence, restoration, compaction and export. |
 | `internal/core/audit/`, `diag/`, `persona/` | Tool audit records, diagnostics and behavior/persona context. |

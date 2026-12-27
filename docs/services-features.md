@@ -15,7 +15,7 @@ exists in the current app.
 | Git context and commands | `internal/pkg/git/` and app/command wiring; shell execution still follows tool approvals. |
 | Credentials | `internal/core/config/`: encrypted local store and explicit secret references. See [credentials](credentials.md) and its trust limits. |
 | Sessions and audit | `internal/core/state/`, `audit/` and `diag/`; local persistence, tool outcomes, export and diagnostics. |
-| Named agents and skills | `internal/agents/`, `internal/skills/`, and the registered agent tool. See [sub-agents](subagents.md) for actual definition/loading behavior. |
+| Named agents and skills | `internal/agent/subagents/`, `internal/core/skills/`, and the registered agent tool. See [sub-agents](subagents.md) for actual definition/loading behavior. |
 | Evaluation campaigns | `evals/`: bounded real-terminal comparisons, retained failures and independent host checks. They screen changes and do not deploy them automatically. |
 | External containment | Optional [OpenShell](openshell.md) configuration and examples; not an in-process security boundary. |
 

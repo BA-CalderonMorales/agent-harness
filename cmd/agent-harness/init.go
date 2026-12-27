@@ -5,7 +5,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/persona"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
-	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
+	"github.com/BA-CalderonMorales/agent-harness/internal/interface/cli"
 )
 
 // initConfig loads configuration from all sources.
@@ -117,24 +117,9 @@ func appendBootNotice(existing, notice string) string {
 	return existing + "\n" + notice
 }
 
-// effectiveExecutionMode resolves the effective approval mode from explicit
-// execution_mode or permission_mode fallback.
-func effectiveExecutionMode(cfg *config.LayeredConfig) approval.ExecutionMode {
-	if cfg.ExecutionMode != "" {
-		if mode, err := approval.ParseExecutionMode(cfg.ExecutionMode); err == nil {
-			return mode
-		}
-		return approval.ModeInteractive
-	}
-	if cfg.PermissionMode == config.PermissionDangerFullAccess {
-		return approval.ModeYolo
-	}
-	return approval.ModeInteractive
-}
-
 // initExecutionMode sets up the execution mode from config.
 func (app *App) initExecutionMode() {
-	app.executionMode = effectiveExecutionMode(app.config)
+	app.executionMode = cli.EffectiveExecutionMode(app.config)
 }
 func (app *App) initCommands() {
 	app.initCommandsCore()
