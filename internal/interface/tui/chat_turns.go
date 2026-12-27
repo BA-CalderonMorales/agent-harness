@@ -384,19 +384,26 @@ func (m ChatModel) renderTurnBlock(msgs []ChatMessage, i, j int, collapsed bool)
 			for q := k; q < end; q++ {
 				rendersOnce[msgs[q].ID] = true
 			}
-			if end-k == 1 {
-				row := m.renderMessageAt(msgs[k], innerWidth)
-				return indentBlock(row), true
-			}
-			// Expanding any member of the run unfolds it message-by-
-			// message (the run-head contract from renderCollapsedMessageAt):
-			// a group rendered with an expanded member would hide the
-			// record inside the collapsed rows.
-			for q := k; q < end; q++ {
-				if m.expandedMessageID == msgs[q].ID {
-					row := m.renderMessageAt(msgs[k], innerWidth)
-					return indentBlock(row), true
+			// A single call renders on its own. A run unfolds message-by-
+			// message when folding is off (the 't' toggle) or when any
+			// member is expanded: every call keeps its row and the
+			// expanded member carries its full record. Otherwise the run
+			// renders as the compact collapsed group.
+			unfolded := !collapsed
+			if !unfolded {
+				for q := k; q < end; q++ {
+					if m.expandedMessageID == msgs[q].ID {
+						unfolded = true
+						break
+					}
 				}
+			}
+			if end-k == 1 || unfolded {
+				rows := make([]string, 0, end-k)
+				for q := k; q < end; q++ {
+					rows = append(rows, indentBlock(m.renderMessageAt(msgs[q], innerWidth)))
+				}
+				return strings.Join(rows, "\n"), true
 			}
 			row := m.renderToolRunAt(msgs[k:end], innerWidth)
 			return indentBlock(row), true

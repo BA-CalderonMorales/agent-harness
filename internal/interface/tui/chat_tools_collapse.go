@@ -47,6 +47,68 @@ func (m ChatModel) ToolsCollapsed() bool {
 // the call's detail). Timestamps stay on the header; each sub-row
 // carries its status glyph; the run's duration is right-aligned on the
 // header (goal 0.3.28 Task 4.1/4.5/4.6).
+// collapsedRunPreviewRows is how many successful calls a collapsed group
+// lists below its header. Longer runs end with a "… N more calls" row;
+// clicking the run or pressing 't' unfolds every call. Error and running
+// calls are never hidden by the preview.
+const collapsedRunPreviewRows = 3
+
+// toolRunHeaderGlyph picks a group header glyph from member status: one
+// error marks the group failed, one running call marks it active, else
+// the group is done. A pending call renders the empty circle.
+func toolRunHeaderGlyph(msgs []ChatMessage) (string, lipgloss.Style) {
+	glyph, style := "✓", ToolDoneStyle
+	for _, msg := range msgs {
+		switch msg.ToolStatus {
+		case ToolStatusError:
+			return "✗", ToolErrorStyle
+		case ToolStatusRunning:
+			glyph, style = "→", ToolRunningStyle
+		case ToolStatusPending:
+			glyph, style = "○", ToolCallStyle
+		}
+	}
+	return glyph, style
+}
+
+// toolRunPreviewAt renders one group's sub-rows in a collapsed run: up
+// to collapsedRunPreviewRows successful calls, every error or running
+// call, and a count of hidden calls. With folding off it returns every
+// call's rows.
+func (m ChatModel) toolRunPreviewAt(msgs []ChatMessage, width int) ([]string, int) {
+	var rows []string
+	hidden := 0
+	shownSuccess := 0
+	for _, msg := range msgs {
+		glyph, style := toolRunRowGlyph(msg.ToolStatus)
+		if m.toolsCollapsed && toolRunIsCollapsible(msg) {
+			if shownSuccess >= collapsedRunPreviewRows {
+				hidden++
+				continue
+			}
+			shownSuccess++
+		}
+		for _, line := range m.toolGroupRowsAt(msg, width) {
+			rows = append(rows, style.Render(glyph)+" "+line)
+		}
+	}
+	return rows, hidden
+}
+
+// toolRunRowGlyph maps one call's status to its sub-row glyph and style.
+func toolRunRowGlyph(status ToolStatus) (string, lipgloss.Style) {
+	switch status {
+	case ToolStatusRunning:
+		return "→", ToolRunningStyle
+	case ToolStatusError:
+		return "✗", ToolErrorStyle
+	case ToolStatusPending:
+		return "○", ToolCallStyle
+	default:
+		return "✓", ToolDoneStyle
+	}
+}
+
 // renderToolRunAt renders the collapsed run for a width budget —
 // nested runs live inside the response bubble.
 func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
@@ -56,7 +118,7 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 	type group struct {
 		name  string
 		start time.Time
-		rows  []string
+		msgs  []ChatMessage
 	}
 	compactWeb := m.toolsCollapsed && len(run) > 1
 	var groups []*group
@@ -75,18 +137,7 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 			}
 			groups = append(groups, current)
 		}
-		glyph := "✓"
-		style := ToolDoneStyle
-		switch msg.ToolStatus {
-		case ToolStatusRunning:
-			glyph, style = "→", ToolRunningStyle
-		case ToolStatusError:
-			glyph, style = "✗", ToolErrorStyle
-		}
-		rows := m.toolGroupRowsAt(msg, width)
-		for _, r := range rows {
-			current.rows = append(current.rows, style.Render(glyph)+" "+r)
-		}
+		current.msgs = append(current.msgs, msg)
 	}
 
 	first := run[0]
@@ -121,11 +172,15 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 			}
 			return ansi.Truncate(summary, width, "…")
 		}
+		glyph, style := toolRunHeaderGlyph(g.msgs)
 		left := fmt.Sprintf("%s %s %s",
 			ToolTimeStyle.Render(g.start.Format("15:04:05")),
-			ToolDoneStyle.Render("✓"),
+			style.Render(glyph),
 			g.name,
 		)
+		if len(g.msgs) > 1 && width >= 36 {
+			left += ToolTimeStyle.Render(fmt.Sprintf(" · %d calls", len(g.msgs)))
+		}
 		// The caret is the affordance, not the record: muted, like the
 		// single-row path. The short tag is not here — it rides on the
 		// expanded record (renderToolExpansion), where the join key into
@@ -140,13 +195,17 @@ func (m ChatModel) renderToolRunAt(run []ChatMessage, width int) string {
 		} else {
 			b.WriteString(left)
 		}
-		// Indented sub-list of each call beneath the group header. Rows
-		// stay compact: the status glyph already separates calls, and a
-		// blank row between them doubles the block, so a 15-call burst
-		// eats half the pane and pushes the answer out of view.
-		for _, row := range g.rows {
+		// Indented preview of the calls beneath the header. Rows stay
+		// compact, and a long burst ends with a count instead of filling
+		// the pane; unfolding (click or 't') shows every call.
+		rows, hidden := m.toolRunPreviewAt(g.msgs, width)
+		for _, row := range rows {
 			b.WriteString("\n")
 			b.WriteString(" " + indentBlock(row))
+		}
+		if hidden > 0 {
+			hint := fmt.Sprintf("… %d more call%s", hidden, plural(hidden))
+			b.WriteString("\n  " + HelpDimStyle.Render(ansi.Truncate(hint, max(1, width-4), "…")))
 		}
 	}
 	return b.String()
