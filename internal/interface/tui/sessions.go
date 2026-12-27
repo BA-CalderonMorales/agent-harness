@@ -146,7 +146,7 @@ func (m SessionsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.confirmingDelete {
 			switch msg.String() {
-			case "y", "enter":
+			case "y":
 				m.confirmingDelete = false
 				if m.deleteTargetIdx >= 0 && m.deleteTargetIdx < len(m.sessions) && m.delegate != nil {
 					m.delegate.OnSessionDelete(m.sessions[m.deleteTargetIdx].ID)
