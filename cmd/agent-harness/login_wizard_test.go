@@ -209,6 +209,9 @@ func TestCompleteLoginGreetsWithFreshSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("previous session was not retained by login: %v", err)
 	}
+	if old.Model != "old-model" {
+		t.Fatalf("login rewrote the previous session model to %q", old.Model)
+	}
 	if len(old.Messages) != 1 {
 		t.Fatalf("previous session has %d messages, want 1", len(old.Messages))
 	}

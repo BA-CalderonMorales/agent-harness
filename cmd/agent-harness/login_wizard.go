@@ -93,9 +93,7 @@ func (app *App) completeLogin(provider, apiKey, model string, tuiApp *tui.App) {
 		model = getDefaultModel(provider)
 	}
 	app.config.Model = model
-	if app.session != nil {
-		app.session.Model = model
-	}
+	// startFreshSession saves the prior history with its original model.
 	if app.costTracker != nil {
 		app.costTracker.SetModel(model)
 	}

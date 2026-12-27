@@ -119,3 +119,38 @@ func TestResumeEmptySessionAdoptsConfiguredModel(t *testing.T) {
 		t.Fatalf("empty resumed session model = %q, want the configured %q", app.session.Model, "chosen")
 	}
 }
+
+func TestManualResumeUsesSameModelPolicyAsBoot(t *testing.T) {
+	for _, entry := range []string{"home", "sessions"} {
+		for _, tc := range []struct {
+			name          string
+			pinned, empty bool
+			want          string
+		}{
+			{"history", false, false, "historical"}, {"empty", false, true, "chosen"}, {"pinned", true, false, "chosen"},
+		} {
+			t.Run(entry+"/"+tc.name, func(t *testing.T) {
+				app := newHandlerTestApp(t, &config.LayeredConfig{Provider: "local", Model: "chosen", ModelPinned: tc.pinned}, "historical")
+				if !tc.empty {
+					app.session.AddMessage(types.Message{Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: "hello"}}})
+				}
+				id := app.session.ID
+				if _, err := app.sessionManager.SaveCurrent(); err != nil {
+					t.Fatal(err)
+				}
+				if err := app.startFreshSession("chosen"); err != nil {
+					t.Fatal(err)
+				}
+				ta := tui.NewApp()
+				if entry == "home" {
+					(&tuiHomeDelegate{app: app, tuiApp: ta}).OnLoadSession(id)
+				} else {
+					(&tuiSessionsDelegate{app: app, tuiApp: ta}).OnSessionSelect(id)
+				}
+				if app.session.ID != id || app.session.Model != tc.want || app.config.Model != "chosen" {
+					t.Fatalf("got %q model %q, want %q model %q", app.session.ID, app.session.Model, id, tc.want)
+				}
+			})
+		}
+	}
+}

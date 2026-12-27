@@ -17,30 +17,35 @@ type tuiSessionsDelegate struct {
 }
 
 func (d *tuiSessionsDelegate) OnSessionSelect(id string) {
-	if d.app.session != nil && d.app.session.ID != id {
-		if _, err := d.app.sessionManager.SaveCurrent(); err != nil {
-			d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Failed to save session: %v", err), Type: "error"})
+	d.app.loadSession(id, d.tuiApp)
+}
+
+func (app *App) loadSession(id string, ta *tui.App) {
+	if app.session != nil && app.session.ID != id {
+		if _, err := app.sessionManager.SaveCurrent(); err != nil {
+			ta.Send(tui.StatusMsg{Text: sprintf("Failed to save session: %v", err), Type: "error"})
 			return
 		}
 	}
-	session, err := d.app.sessionManager.LoadSession(id)
+	session, err := app.sessionManager.LoadSession(id)
 	if err != nil {
-		d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Failed to load session: %v", err), Type: "error"})
+		ta.Send(tui.StatusMsg{Text: sprintf("Failed to load session: %v", err), Type: "error"})
 		return
 	}
-	d.app.session = session
+	app.session = session
 	rebuildRecord(session)
-	d.app.costTracker.SetModel(session.Model)
-	d.tuiApp.Send(tui.SessionActivatedMsg{
+	app.applyResumeModel(session, app.config.Model)
+	app.costTracker.SetModel(session.Model)
+	ta.Send(tui.SessionActivatedMsg{
 		SessionID:      session.ID,
 		Transcript:     session.Messages,
 		Model:          session.Model,
 		Persona:        session.Persona,
-		Sessions:       d.app.getSessionInfos(),
+		Sessions:       app.getSessionInfos(),
 		Notice:         sprintf("Loaded session %s", shortID(id)),
 		NoticeType:     "success",
 		SwitchToChat:   true,
-		PermissionMode: d.app.config.PermissionMode.String(),
+		PermissionMode: app.config.PermissionMode.String(),
 		EstTokens:      session.EstimateTokens(),
 	})
 }
