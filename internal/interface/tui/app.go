@@ -97,6 +97,9 @@ type App struct {
 
 	// Provider readiness
 	localReply           string
+	probeEndpoint        string
+	probeProvider        string
+	probeModel           string
 	providerReadiness    int // 0=checking, 1=ready, 2=warning, 3=unavailable, 4=misconfigured
 	providerReadinessMsg string
 	providerReadinessGen int // generation counter to discard stale results
@@ -358,7 +361,12 @@ func (a *App) Send(msg tea.Msg) {
 // StartProviderProbe starts an async provider readiness probe.
 // It returns a generation counter that can be used to discard stale results.
 func (a *App) StartProviderProbe(prober llm.ProviderProber) int {
-	a.localReply = ""
+	if p, ok := prober.(*llm.HTTPProber); ok {
+		if a.probeEndpoint != p.BaseURL || a.probeProvider != p.Provider || a.probeModel != p.Model {
+			a.localReply = ""
+		}
+		a.probeEndpoint, a.probeProvider, a.probeModel = p.BaseURL, p.Provider, p.Model
+	}
 	a.providerReadinessGen++
 	gen := a.providerReadinessGen
 	a.providerReadiness = 0 // ProviderChecking

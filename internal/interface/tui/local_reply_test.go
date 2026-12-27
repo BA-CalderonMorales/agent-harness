@@ -2,6 +2,9 @@ package tui
 
 import (
 	"errors"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -59,5 +62,29 @@ func TestStaleProbeContinuesListening(t *testing.T) {
 	a.Update(next())
 	if a.providerReadiness != 2 {
 		t.Fatal("lost current result")
+	}
+}
+
+func TestReprobeKeepsReplyForSameTarget(t *testing.T) {
+	a := NewApp()
+	a.SetRuntimeContext("lemonade", "low", "")
+	a.SetChatModel("a")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[{"id":"a"}]}`)) }))
+	defer server.Close()
+	p := llm.NewHTTPProber("lemonade", "", server.URL)
+	p.Model = "a"
+	probe := func(p *llm.HTTPProber) { a.StartProviderProbe(p); a.Update(<-a.msgChan) }
+	probe(p)
+	a.localReply = "failed"
+	a.SetRuntimeContext("lemonade", "high", "")
+	probe(p)
+	if state, _ := a.ProviderState(); state != "load failed" {
+		t.Fatal(state)
+	}
+	other := *p
+	other.BaseURL += "/different"
+	probe(&other)
+	if state, _ := a.ProviderState(); state != "listed" {
+		t.Fatal(state)
 	}
 }
