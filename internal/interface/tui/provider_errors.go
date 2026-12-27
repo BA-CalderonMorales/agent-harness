@@ -62,15 +62,31 @@ func (c ProviderErrorCategory) String() string {
 func ClassifyProviderError(errStr string) ProviderErrorCategory {
 	s := strings.ToLower(errStr)
 	// Only interpret a status in HTTP context. Token counts can contain
-	// the same digits (for example, "4014 new prompt tokens").
+	// the same digits (for example, "4014 new prompt tokens"). A status
+	// marker may sit inside a loop recovery wrapper, so scan for a
+	// delimited marker anywhere instead of only at the start.
 	status := func(n int) bool {
 		code := strconv.Itoa(n)
+		if s == code || strings.HasPrefix(s, code+":") || strings.HasPrefix(s, code+" "+strings.ToLower(http.StatusText(n))) {
+			return true
+		}
 		for _, prefix := range []string{"http ", "http status ", "llm api error ", "status code "} {
-			if tail, ok := strings.CutPrefix(s, prefix+code); ok && (tail == "" || tail[0] == ':' || tail[0] == ' ') {
-				return true
+			marker := prefix + code
+			for start := 0; start < len(s); {
+				i := strings.Index(s[start:], marker)
+				if i < 0 {
+					break
+				}
+				i += start
+				tail := s[i+len(marker):]
+				beforeOK := i == 0 || !isASCIIAlphaNum(s[i-1])
+				if beforeOK && (tail == "" || tail[0] == ':' || tail[0] == ' ') {
+					return true
+				}
+				start = i + 1
 			}
 		}
-		return s == code || strings.HasPrefix(s, code+":") || strings.HasPrefix(s, code+" "+strings.ToLower(http.StatusText(n)))
+		return false
 	}
 	switch {
 	case strings.Contains(s, "no user query found"), strings.Contains(s, "context window"), strings.Contains(s, "exceed the context length"), strings.Contains(s, "context_length_exceeded"), strings.Contains(s, "prompt too long"):
@@ -95,6 +111,10 @@ func ClassifyProviderError(errStr string) ProviderErrorCategory {
 		return ProviderErrModelNotFound
 	}
 	return ProviderErrUnknown
+}
+
+func isASCIIAlphaNum(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
 }
 
 // isCreditsError distinguishes a credit/budget rejection (HTTP 402 or

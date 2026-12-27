@@ -156,3 +156,23 @@ func TestTokenCountsAreNotHTTPStatuses(t *testing.T) {
 		t.Fatal(feedback)
 	}
 }
+
+// TestWrappedRecoveryStatusIsClassified: the loop prefixes retry failures
+// with "recovery failed after N attempts:", so HTTP-status markers must be
+// recognized inside the wrapper, not only at the start of the string.
+func TestWrappedRecoveryStatusIsClassified(t *testing.T) {
+	cases := []struct {
+		err  string
+		want ProviderErrorCategory
+	}{
+		{"recovery failed after 1 attempts: LLM API error 401: access rejected (original: max_output_tokens exceeded)", ProviderErrAuth},
+		{"recovery failed after 1 attempts: LLM API error 404: missing (original: max_output_tokens exceeded)", ProviderErrModelNotFound},
+		{"recovery failed after 1 attempts: LLM API error 429: slow down (original: max_output_tokens exceeded)", ProviderErrRateLimit},
+		{"recovery failed after 1 attempts: 4014 new prompt tokens", ProviderErrUnknown},
+	}
+	for _, tc := range cases {
+		if got := ClassifyProviderError(tc.err); got != tc.want {
+			t.Errorf("ClassifyProviderError(%q) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
