@@ -1,6 +1,6 @@
 //go:build !windows
 
-package builtin
+package fs
 
 import (
 	"os"
@@ -18,8 +18,8 @@ func TestWriteFileAtomicHonorsUmask(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret.txt")
-	if err := writeFileAtomic(path, []byte("content"), 0o644); err != nil {
-		t.Fatalf("writeFileAtomic() error = %v", err)
+	if err := WriteFileAtomic(path, []byte("content"), 0o644); err != nil {
+		t.Fatalf("WriteFileAtomic() error = %v", err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {

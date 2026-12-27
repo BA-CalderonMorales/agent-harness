@@ -2,12 +2,12 @@ package builtin
 
 import (
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 	"os"
 	"strings"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
-	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 )
 
 // FileWriteTool creates or overwrites a file with stale-write protection.
@@ -64,7 +64,7 @@ var FileWriteTool = tools.NewTool(tools.Tool{
 		}
 
 		// Atomic write: unique temp file then rename
-		if err := writeFileAtomic(path, []byte(content), 0644); err != nil {
+		if err := fs.WriteFileAtomic(path, []byte(content), 0644); err != nil {
 			return tools.ToolResult{}, fmt.Errorf("failed to write file: %w", err)
 		}
 

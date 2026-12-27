@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"fmt"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,7 +62,7 @@ var FindTool = tools.NewTool(tools.Tool{
 
 			// Skip common ignored directories for performance, except when
 			// the caller explicitly asked to search that directory as root.
-			if info.IsDir() && filepath.Clean(path) != cleanRoot && isCommonIgnoredDir(info.Name()) {
+			if info.IsDir() && filepath.Clean(path) != cleanRoot && fs.IsCommonIgnoredDir(info.Name()) {
 				return filepath.SkipDir
 			}
 

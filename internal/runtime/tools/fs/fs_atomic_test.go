@@ -1,4 +1,4 @@
-package builtin
+package fs
 
 import (
 	"os"
@@ -13,11 +13,11 @@ func TestWriteFileAtomicReplacesContent(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "note.txt")
 
-	if err := writeFileAtomic(path, []byte("first"), 0644); err != nil {
-		t.Fatalf("writeFileAtomic() error = %v", err)
+	if err := WriteFileAtomic(path, []byte("first"), 0644); err != nil {
+		t.Fatalf("WriteFileAtomic() error = %v", err)
 	}
-	if err := writeFileAtomic(path, []byte("second"), 0644); err != nil {
-		t.Fatalf("writeFileAtomic() second error = %v", err)
+	if err := WriteFileAtomic(path, []byte("second"), 0644); err != nil {
+		t.Fatalf("WriteFileAtomic() second error = %v", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -62,8 +62,8 @@ func TestWriteFileAtomicDoesNotFollowDestinationSymlink(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	if err := writeFileAtomic(link, []byte("replacement"), 0644); err != nil {
-		t.Fatalf("writeFileAtomic(symlink) error = %v", err)
+	if err := WriteFileAtomic(link, []byte("replacement"), 0644); err != nil {
+		t.Fatalf("WriteFileAtomic(symlink) error = %v", err)
 	}
 
 	if data, err := os.ReadFile(target); err != nil || string(data) != "do not touch" {
@@ -91,8 +91,8 @@ func TestWriteFileAtomicConcurrentWritesLeaveNoDebris(t *testing.T) {
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
-			if err := writeFileAtomic(path, []byte(strings.Repeat("x", 1024)), 0644); err != nil {
-				t.Errorf("concurrent writeFileAtomic() error = %v", err)
+			if err := WriteFileAtomic(path, []byte(strings.Repeat("x", 1024)), 0644); err != nil {
+				t.Errorf("concurrent WriteFileAtomic() error = %v", err)
 			}
 		}(i)
 	}
