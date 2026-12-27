@@ -1,11 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"sort"
-	"time"
 )
 
 // getSessionInfos returns session info for TUI. Empty sessions are
@@ -76,34 +74,3 @@ func convertToSessionInfos(sessions []state.SessionMetadata, current *state.Sess
 	})
 	return infos
 }
-
-// getSettings returns current settings for TUI grouped by logical section.
-
-// isReadOnlyTool checks if a tool is read-only.
-func isReadOnlyTool(name string) bool {
-	readOnly := []string{"read", "glob", "grep", "search", "web_fetch", "web_search"}
-	return stringSliceContains(readOnly, name)
-}
-
-// isDangerousTool checks if a tool is potentially dangerous.
-func isDangerousTool(name string) bool {
-	dangerous := []string{"bash", "write", "edit"}
-	return stringSliceContains(dangerous, name)
-}
-
-// stringSliceContains checks if string slice contains value.
-func stringSliceContains(slice []string, val string) bool {
-	for _, s := range slice {
-		if s == val {
-			return true
-		}
-	}
-	return false
-}
-
-// generateUUID generates a simple timestamp-based UUID.
-func generateUUID() string {
-	return fmt.Sprintf("%d", time.Now().UnixNano())
-}
-
-// buildCommandPreview generates a preview of what a tool will do.
