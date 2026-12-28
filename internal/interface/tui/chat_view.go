@@ -337,6 +337,12 @@ func (m ChatModel) renderAssistantHeader(msg ChatMessage) string {
 	if msg.Thinking {
 		tick := int(m.elapsed.Milliseconds() / 250)
 		header += HelpDimStyle.Render(" · ") + m.liveHeaderStatus(tick)
+	} else if msg.Stopped {
+		label := "stopped"
+		if msg.ResponseTime > 0 {
+			label = formatElapsed(msg.ResponseTime) + " · stopped"
+		}
+		header += WarningStyle.Render(" (" + label + ")")
 	} else if msg.ResponseTime > 0 {
 		header += SuccessStyle.Render(fmt.Sprintf(" (%s)", formatElapsed(msg.ResponseTime)))
 	}
@@ -418,6 +424,32 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 		b.WriteString("\n")
 		rows++
 	}
+	// Folded reasoning indicator: after the turn settles, the model's
+	// plan stays one click (or Enter) away instead of vanishing with the
+	// live preview. It sits above the answer, matching the expanded frame.
+	if m.expandedMessageID != msg.ID && !msg.Thinking && strings.TrimSpace(msg.ReasoningText) != "" {
+		b.WriteString(HelpDimStyle.Render(expandCaret(false) + " reasoning"))
+		b.WriteString("\n")
+		refs = append(refs, clickRef{start: rows, lines: 1, msgID: msg.ID})
+		rows++
+	}
+	// appendLivePreview shows the current reasoning tail at the bottom of
+	// the live bubble. Without it, the preview disappeared as soon as the
+	// first prose or tool row arrived, leaving every later model step with
+	// only a spinner and no clue what it was working on.
+	appendLivePreview := func() {
+		if !msg.Thinking || m.writing || m.thinkingIsStatus || m.expandedMessageID == msg.ID {
+			return
+		}
+		preview := reasoningPreview(m.thinkingText)
+		if preview == "" {
+			return
+		}
+		b.WriteString(HelpDimStyle.Render(expandCaret(false) + " " + preview))
+		b.WriteString("\n")
+		refs = append(refs, clickRef{start: rows, lines: 1, msgID: msg.ID})
+		rows++
+	}
 	// The response renders part by part: prose as markdown, and each
 	// tool call's row where it actually happened. Legacy messages
 	// (no Parts) render Content whole.
@@ -440,6 +472,7 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 			b.WriteString("\n")
 			rows += strings.Count(rendered, "\n") + 1
 		}
+		appendLivePreview()
 		return strings.TrimRight(b.String(), "\n"), refs
 	}
 	// The caret marks the live writing edge: the answer is arriving,
@@ -452,6 +485,9 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 	}
 	renderedContent := strings.Trim(renderMarkdown(content, width-2), "\n")
 	b.WriteString(renderedContent)
+	b.WriteString("\n")
+	rows += strings.Count(renderedContent, "\n") + 1
+	appendLivePreview()
 
 	return strings.TrimRight(b.String(), "\n"), refs
 }
@@ -509,7 +545,8 @@ func (m ChatModel) renderToolMessageAt(msg ChatMessage, width int) string {
 }
 
 // renderToolExpansion renders the full call record for an expanded tool
-// message: name, status, the untruncated detail, and the raw input JSON.
+// message: name, status, the command or target, input JSON only when it
+// adds fields beyond that target, and the tail of the result output.
 //
 // This is where the short tag belongs (Task 3c): it is the pointer into
 // the Logs tab, so it rides on the record rather than on the summary row
@@ -527,14 +564,20 @@ func (m ChatModel) renderToolExpansion(msg ChatMessage) string {
 		head += " · " + tag
 	}
 	b.WriteString(ToolTimeStyle.Render(head))
-	if msg.ToolDetail != "" {
-		b.WriteString("\n" + ToolTimeStyle.Render("  │  detail: ") + msg.ToolDetail)
+	detail := cleanToolDetail(msg.ToolDetail)
+	if detail != "" {
+		label := "  │  detail: "
+		if msg.ToolName == "bash" || msg.ToolName == "BashTool" {
+			label = "  │  $ "
+		}
+		b.WriteString("\n" + ToolTimeStyle.Render(label) + detail)
 	}
-	if msg.ToolInputJSON != "" {
-		for _, line := range prettyInputJSON(msg.ToolInputJSON) {
+	if msg.ToolInputJSON != "" && !toolInputRepeatsDetail(msg, detail) {
+		for _, line := range prettyInputJSON(cleanToolInputJSON(msg.ToolInputJSON)) {
 			b.WriteString("\n" + ToolTimeStyle.Render("  │  "+line))
 		}
 	}
+	b.WriteString(renderToolOutputBlock(msg))
 	b.WriteString("\n" + ToolTimeStyle.Render("  └─ esc to close"))
 	return b.String()
 }

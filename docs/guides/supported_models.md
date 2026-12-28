@@ -26,6 +26,16 @@ agent-harness
 See [Local Model Setup](local-models.md) for model download, root YAML, and
 environment override details.
 
+### Lemonade
+
+Lemonade's OpenAI-compatible API documents the model-native
+`reasoning_effort` key (`low`, `medium`, `high`). Agent Harness sends the
+selected `/effort` level there and omits the key when effort is off.
+FastFlowLM models such as `qwen3.5-dflash2-4b-FLM` stream their plan as
+`reasoning_content` when this key is set. Without it, the same plan stays
+in visible `content`, so the transcript fills with "Let me check..."
+narration. See [Lemonade on the ZBook](lemonade.md) for local setup.
+
 ---
 
 ## NVIDIA
@@ -46,8 +56,9 @@ generous free tier for learning and demo work. Set the provider to
 Reasoning effort profiles (`/effort`) map to NVIDIA's top-level
 `reasoning_budget` plus `chat_template_kwargs.enable_thinking` (the
 hosted API rejects unknown body keys, so `extra_body` is never sent).
-`reasoning_content` deltas stream into the live thinking badge; they are
-wait-state feedback and are not written to the durable transcript.
+`reasoning_content` deltas stream into the live thinking record with a
+preview between steps. After the turn, the record folds to a `▸ reasoning`
+row in the current TUI session; it is not written to the durable transcript.
 
 ### Demo
 

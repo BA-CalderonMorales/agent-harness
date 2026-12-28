@@ -84,10 +84,14 @@ func (c *HTTPClient) applyReasoningParams(payload map[string]any, req Request) {
 				"budget_tokens": anthropicReasoningBudget(req.ReasoningEffort),
 			}
 		}
-	case "openai", "omniroute":
+	case "openai", "omniroute", "lemonade":
 		// OpenAI-documented reasoning_effort (o-series and reasoning
 		// models); Omniroute passes it through to models that support
-		// it. Ignored when unset or off.
+		// it. Lemonade's OpenAI-compatible API documents the same
+		// model-native key: omitted, FLM models think inline in visible
+		// content ("Let me check..." narration); sent, their plan streams
+		// as reasoning_content and stays in the thinking layer. Ignored
+		// when unset or off.
 		switch req.ReasoningEffort {
 		case "low", "medium", "high":
 			payload["reasoning_effort"] = req.ReasoningEffort

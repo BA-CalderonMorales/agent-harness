@@ -171,8 +171,9 @@ func (m *ChatModel) formatToolContentAt(width int, toolDisplayName, command stri
 	}
 
 	// A summary occupies one row even when the underlying command is
-	// multiline. The expanded record retains the original input.
-	detail := strings.Join(strings.Fields(command), " ")
+	// multiline, and leaked tool-call markup never reaches the row.
+	// The expanded record retains the original input.
+	detail := cleanToolDetail(command)
 	if width < 12 {
 		return ansi.Truncate(glyph+" "+detail, max(0, width), "…")
 	}

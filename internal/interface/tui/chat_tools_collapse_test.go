@@ -233,13 +233,108 @@ func TestToolRunTwentyBashCallsCollapseToOneHeader(t *testing.T) {
 	}
 	m.refreshViewportWithFollow(true)
 	content := m.viewport.View()
-	// With no clipping, assert the full structure: one header for the
-	// whole run, every call as an indented sub-list row.
+	// Collapsed default: one header with the run count, three preview
+	// rows, and a summary of the rest — not a 20-row wall.
 	if n := strings.Count(content, "✓ Shell"); n != 1 {
 		t.Fatalf("expected exactly one Shell header, got %d:\n%s", n, content)
 	}
-	if n := strings.Count(content, "$ echo"); n != 20 {
-		t.Fatalf("expected 20 sub-list rows, got %d:\n%s", n, content)
+	if !strings.Contains(content, "· 20 calls") {
+		t.Fatalf("run header missing the call count:\n%s", content)
+	}
+	if n := strings.Count(content, "$ echo"); n != 3 {
+		t.Fatalf("expected 3 preview rows, got %d:\n%s", n, content)
+	}
+	if !strings.Contains(content, "… 17 more calls") {
+		t.Fatalf("collapsed run missing the hidden-call summary:\n%s", content)
+	}
+
+	// Folding off unfolds every call in the run.
+	m.ToggleToolsCollapsed()
+	unfolded := m.viewport.View()
+	if strings.Contains(unfolded, "more calls") || strings.Contains(unfolded, "✓ Shell") {
+		t.Fatalf("unfolded run still renders collapsed:\n%s", unfolded)
+	}
+	for i := 0; i < 20; i++ {
+		if !strings.Contains(unfolded, fmt.Sprintf("echo %d", i)) {
+			t.Fatalf("unfolded run missing call %d:\n%s", i, unfolded)
+		}
+	}
+}
+
+// TestCollapsedToolRunShowsCompactPreview pins the long-horizon shape:
+// an eight-call shell burst shows its count, three rows, and a hidden
+// summary; a click on the run unfolds all eight.
+func TestCollapsedToolRunShowsCompactPreview(t *testing.T) {
+	m := NewChatModel()
+	m.width = 120
+	m.resize(120, 40)
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	for i := 0; i < 8; i++ {
+		id := fmt.Sprintf("t%d", i)
+		model, _ = m.Update(AgentToolStartMsg{
+			ToolID: id, ToolName: "bash", DisplayName: "bash",
+			Input: map[string]any{"command": fmt.Sprintf("go test ./pkg/%d", i)},
+		})
+		m = model.(ChatModel)
+		model, _ = m.Update(AgentToolDoneMsg{ToolID: id, Success: true})
+		m = model.(ChatModel)
+	}
+	m.refreshViewportWithFollow(true)
+	content := m.viewport.View()
+	for _, want := range []string{"✓ Shell · 8 calls", "$ go test ./pkg/0", "$ go test ./pkg/1", "$ go test ./pkg/2", "… 5 more calls"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("collapsed run missing %q:\n%s", want, content)
+		}
+	}
+	if strings.Contains(content, "$ go test ./pkg/3") {
+		t.Fatalf("collapsed preview showed a hidden call:\n%s", content)
+	}
+
+	m = mouseClickAt(m, 1)
+	if m.expandedMessageID == "" {
+		t.Fatal("click on the run header did not unfold it")
+	}
+	unfolded := m.viewport.View()
+	if strings.Contains(unfolded, "more calls") {
+		t.Fatalf("unfolded run kept the hidden-call summary:\n%s", unfolded)
+	}
+	for i := 0; i < 8; i++ {
+		if !strings.Contains(unfolded, fmt.Sprintf("go test ./pkg/%d", i)) {
+			t.Fatalf("unfolded run missing call %d:\n%s", i, unfolded)
+		}
+	}
+}
+
+// TestCollapsedToolRunNeverHidesErrors pins the safety rule: the
+// preview cap only drops successful calls. Errors still show, and the
+// header reports the failure rather than a green check.
+func TestCollapsedToolRunNeverHidesErrors(t *testing.T) {
+	m := NewChatModel()
+	m.width = 120
+	m.resize(120, 40)
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	for i := 0; i < 5; i++ {
+		id := fmt.Sprintf("t%d", i)
+		model, _ = m.Update(AgentToolStartMsg{
+			ToolID: id, ToolName: "bash", DisplayName: "bash",
+			Input: map[string]any{"command": fmt.Sprintf("step %d", i)},
+		})
+		m = model.(ChatModel)
+		model, _ = m.Update(AgentToolDoneMsg{ToolID: id, Success: i != 3})
+		m = model.(ChatModel)
+	}
+	m.refreshViewportWithFollow(true)
+	content := m.viewport.View()
+	if !strings.Contains(content, "✗ Shell · 5 calls") {
+		t.Fatalf("group header did not report the failed call:\n%s", content)
+	}
+	if !strings.Contains(content, "✗ $ step 3") {
+		t.Fatalf("collapsed preview hid the failed call:\n%s", content)
+	}
+	if !strings.Contains(content, "… 1 more call") {
+		t.Fatalf("collapsed preview hid the wrong number of calls:\n%s", content)
 	}
 }
 
@@ -270,8 +365,8 @@ func TestToolRunCollapseToggles(t *testing.T) {
 	if m.ToolsCollapsed() {
 		t.Fatal("toggle did not expand")
 	}
-	if n := len(renderedLines(m.viewport.View())); n != 5 {
-		t.Fatalf("expanded render = %d lines, want Agent + header + 3 sub-rows", n)
+	if n := len(renderedLines(m.viewport.View())); n != 4 {
+		t.Fatalf("expanded render = %d lines, want Agent + 3 individual rows", n)
 	}
 
 	m.ToggleToolsCollapsed()

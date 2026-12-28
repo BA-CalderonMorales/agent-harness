@@ -165,7 +165,7 @@ func ProviderErrorFeedback(category ProviderErrorCategory, errStr string, isLoca
 	case ProviderErrLoad:
 		return "[!] " + errStr + "\n" + LoadRecovery(errStr) + "\nUse /login to change provider or model."
 	case ProviderErrToolLoop:
-		return "[!] " + errStr + "\n\n[>] Review the last tool error and send a corrected path or approach to continue in this session."
+		return "[!] Turn stopped: the model asked for the same tool call again. The repeat did not run.\n\n[>] Your conversation is kept. Send \"continue\" to resume from here."
 	case ProviderErrAgentLimit:
 		return "[!] The agent reached a work limit. Your conversation is preserved.\n\n[>] Review the limit notice above, then send a follow-up to continue. Use /limit only when the notice identifies a tool-call budget."
 	case ProviderErrTimeout:

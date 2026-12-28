@@ -95,6 +95,7 @@ func TestReasoningParamsProviderMatrix(t *testing.T) {
 		absentKeys []string
 	}{
 		{"openai", "test-model", []string{"reasoning_effort"}, []string{"thinking", "reasoning_budget", "chat_template_kwargs", "reasoning"}},
+		{"lemonade", "qwen3.5-dflash2-4b-FLM", []string{"reasoning_effort"}, []string{"thinking", "reasoning_budget", "chat_template_kwargs", "reasoning"}},
 		{"openrouter", "test-model", []string{"reasoning"}, []string{"reasoning_effort", "thinking", "reasoning_budget", "chat_template_kwargs"}},
 		{"nvidia", "nvidia/nemotron-3-super", []string{"reasoning_budget", "chat_template_kwargs"}, []string{"reasoning_effort", "thinking"}},
 		{"nvidia", "deepseek-ai/deepseek-v4-flash", []string{"chat_template_kwargs"}, []string{"reasoning_effort", "reasoning_budget"}},

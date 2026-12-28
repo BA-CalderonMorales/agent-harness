@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestClassifyProviderError pins the taxonomy: every provider dialect
@@ -48,6 +49,64 @@ func TestAgentLoopFailureDoesNotSuggestChangingProviders(t *testing.T) {
 		if !strings.Contains(feedback, "continue") {
 			t.Fatalf("missing continuation guidance: %s", feedback)
 		}
+	}
+}
+
+// TestToolLoopStopShowsOneCalmNotice pins the end-of-turn UX for the
+// repetition guard: the inline loop note and the terminal error used to
+// print the same stop twice in technical wording. The transcript now
+// carries one plain notice, and the answer header reads "stopped".
+func TestToolLoopStopShowsOneCalmNotice(t *testing.T) {
+	m := NewChatModel()
+	m.width = 120
+	m.height = 40
+	m.viewport.Width = 120
+	m.provider = "lemonade"
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentConnectingMsg{Endpoint: "lemonade"})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentChunkMsg{Text: "Let me look for patterns."})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolStartMsg{ToolID: "t1", ToolName: "bash", DisplayName: "Shell", Input: map[string]any{"command": "grep -r Update ."}})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolDoneMsg{ToolID: "t1", Success: false, Output: "The repetition guard stopped this batch."})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentSystemNoteMsg{Text: "[Tool loop detected: bash was called 2 times with identical input. The repeated call was not executed.]"})
+	m = model.(ChatModel)
+	m.elapsed = 2 * time.Second
+	model, _ = m.Update(AgentErrorMsg{Error: errors.New("tool repetition limit: bash requested the same input 2 times; the repeated call was not executed")})
+	m = model.(ChatModel)
+
+	notices := 0
+	var notice string
+	for _, msg := range m.messages {
+		if strings.Contains(msg.Content, "[Tool loop detected") || strings.Contains(msg.Content, "tool repetition limit") {
+			t.Fatalf("raw loop jargon left in transcript: %q", msg.Content)
+		}
+		if msg.Role == "system" && strings.Contains(msg.Content, "Turn stopped") {
+			notices++
+			notice = msg.Content
+		}
+	}
+	if notices != 1 {
+		t.Fatalf("turn-stop notices = %d, want 1", notices)
+	}
+	if !strings.Contains(notice, "continue") {
+		t.Fatalf("stop notice has no resume step: %q", notice)
+	}
+	stopped := false
+	for _, msg := range m.messages {
+		if msg.Role == "assistant" && msg.Stopped {
+			stopped = true
+			if header := m.renderAssistantHeader(msg); !strings.Contains(header, "stopped") {
+				t.Fatalf("stopped turn header = %q, want a stopped marker", header)
+			}
+			break
+		}
+	}
+	if !stopped {
+		t.Fatal("assistant message did not record that the turn stopped")
 	}
 }
 

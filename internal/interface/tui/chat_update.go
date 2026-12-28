@@ -52,6 +52,29 @@ func (m *ChatModel) settleCurrentTool(status ToolStatus) {
 	}
 }
 
+// clearConnectingStatus retires the pre-flight label once the turn has
+// produced output, so later waits read "Thinking" instead of "Connecting".
+func (m *ChatModel) clearConnectingStatus() {
+	if m.thinkingIsStatus && strings.HasPrefix(m.thinkingText, "Connecting") {
+		m.thinkingText = "Thinking..."
+	}
+}
+
+// dropTurnSystemNotes removes this turn's system notes that start with
+// prefix, so a terminal notice can replace an inline note that repeated
+// the same fact.
+func (m *ChatModel) dropTurnSystemNotes(prefix string) {
+	kept := make([]ChatMessage, 0, len(m.messages))
+	for _, msg := range m.messages {
+		if msg.Role == "system" && msg.Turn == m.turnCounter &&
+			strings.HasPrefix(strings.TrimSpace(msg.Content), prefix) {
+			continue
+		}
+		kept = append(kept, msg)
+	}
+	m.messages = kept
+}
+
 // Update handles messages.
 // viewportTopOffset counts the screen rows above the message viewport in
 // the chat view: the app frame's top border (1), the tab bar (padding
@@ -220,9 +243,17 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case AgentThinkingMsg:
 		// Reasoning preview from the agent goroutine: update the badge
-		// text without touching the thinking timer.
+		// text without touching the thinking timer. Keep the streaming
+		// message's reasoning record current so expanding it mid-turn (or
+		// after the turn settles) shows the latest step's thinking.
 		m.writing = false
 		m.SetThinkingText(msg.Text)
+		if !m.thinkingIsStatus {
+			if smsg := m.streamingAssistant(); smsg != nil {
+				smsg.ReasoningText = m.currentReasoningText()
+				smsg.bumpRev()
+			}
+		}
 		return m, nil
 
 	case AgentSystemNoteMsg:
@@ -240,6 +271,7 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case AgentChunkMsg:
 		if m.streaming && !m.turnInterrupted {
+			m.clearConnectingStatus()
 			m.streamBuffer += msg.Text
 			m.chunkCount++
 			m.writing = true
@@ -256,6 +288,7 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		if m.turnInterrupted {
 			return m, nil
 		}
+		m.clearConnectingStatus()
 		m.writing = false
 
 		// Materialize the streaming assistant before the tool lands:
@@ -391,6 +424,7 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				m.messages[i].ToolElapsed = time.Since(m.messages[i].ToolStartedAt)
 				m.messages[i].Content = m.formatToolContent(m.messages[i].ToolDisplayName, detail, status, m.messages[i].ToolStartedAt, m.messages[i].ToolElapsed)
 				m.messages[i].ToolStatus = status
+				m.messages[i].ToolOutput = toolOutputTail(msg.Output)
 				m.messages[i].bumpRev()
 				break
 			}
@@ -529,6 +563,15 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		} else {
 			m.finalizeStreamingMessage(m.streamBuffer)
 		}
+		// Mark the turn's answer as stopped so its header does not read
+		// as a clean finish above the failure notice.
+		for i := len(m.messages) - 1; i >= 0; i-- {
+			if m.messages[i].Role == "assistant" && m.messages[i].Turn == m.turnCounter {
+				m.messages[i].Stopped = true
+				m.messages[i].bumpRev()
+				break
+			}
+		}
 
 		// Build informative error message with action hints. The provider's
 		// own sentence rides along: "Rate limit exceeded" alone cannot
@@ -537,6 +580,11 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		errStr := fmt.Sprintf("%v", msg.Error)
 		isLocal := config.IsLocalProvider(m.provider)
 		category := ClassifyProviderError(errStr)
+		if category == ProviderErrToolLoop {
+			// The loop note and the terminal notice say the same thing:
+			// keep one calm message in the transcript.
+			m.dropTurnSystemNotes("[Tool loop detected")
+		}
 		feedback := ProviderErrorFeedback(category, SanitizeTerminalText(errStr), isLocal)
 		if m.provider == "openrouter" {
 			switch category {

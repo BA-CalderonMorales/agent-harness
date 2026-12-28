@@ -131,6 +131,100 @@ func TestSessionReloadTextMessageUntouched(t *testing.T) {
 	}
 }
 
+// TestSessionReloadRebuildsLiveTurnShape pins the reopened-chat layout:
+// persisted assistant steps and tool results must rebuild the same
+// single Agent turn block the live transcript showed — prose as prose,
+// tool calls as nested rows with their results attached, and no empty
+// row for each separate tool-result message.
+func TestSessionReloadRebuildsLiveTurnShape(t *testing.T) {
+	m := NewChatModel()
+	m.resize(120, 30)
+	t0 := time.Date(2026, 12, 27, 17, 40, 0, 0, time.Local)
+	m.SetMessages([]types.Message{
+		{UUID: "u1", Role: types.RoleUser, Content: []types.ContentBlock{
+			types.TextBlock{Text: "find an improvement"},
+		}, Timestamp: t0},
+		{UUID: "a1", Role: types.RoleAssistant, Content: []types.ContentBlock{
+			types.TextBlock{Text: "I will inspect the repo."},
+			types.ToolUseBlock{ID: "call-1", Name: "bash", Input: map[string]any{"command": "git status"}},
+		}, Timestamp: t0.Add(5 * time.Second)},
+		{Role: types.RoleUser, Content: []types.ContentBlock{
+			types.ToolResultBlock{ToolUseID: "call-1", Content: "clean\nbranch main"},
+		}},
+		{UUID: "a2", Role: types.RoleAssistant, Content: []types.ContentBlock{
+			types.TextBlock{Text: "The tree is clean."},
+		}, Timestamp: t0.Add(12 * time.Second)},
+	})
+
+	if len(m.messages) != 3 {
+		t.Fatalf("reload built %d messages, want user + tool + assistant: %+v", len(m.messages), m.messages)
+	}
+	if m.messages[0].Role != "user" || m.messages[1].Role != "tool" || m.messages[2].Role != "assistant" {
+		t.Fatalf("roles = %q/%q/%q, want user/tool/assistant", m.messages[0].Role, m.messages[1].Role, m.messages[2].Role)
+	}
+	toolMsg := m.messages[1]
+	if toolMsg.ID != "call-1" || !toolMsg.IsTool || toolMsg.ToolDisplayName != "Shell" || toolMsg.ToolDetail != "git status" {
+		t.Fatalf("tool row = %+v, want call-1 Shell git status", toolMsg)
+	}
+	if toolMsg.ToolStatus != ToolStatusSuccess || !strings.Contains(toolMsg.ToolOutput, "branch main") {
+		t.Fatalf("tool row result = status %s output %q, want success with the result attached", toolMsg.ToolStatus, toolMsg.ToolOutput)
+	}
+	assistant := m.messages[2]
+	wantParts := []TurnPart{{Text: "I will inspect the repo."}, {ToolID: "call-1"}, {Text: "The tree is clean."}}
+	if len(assistant.Parts) != len(wantParts) {
+		t.Fatalf("assistant parts = %+v, want %+v", assistant.Parts, wantParts)
+	}
+	for i, want := range wantParts {
+		if assistant.Parts[i] != want {
+			t.Fatalf("assistant part %d = %+v, want %+v", i, assistant.Parts[i], want)
+		}
+	}
+	if assistant.Turn == 0 || assistant.Turn != toolMsg.Turn {
+		t.Fatalf("turn stamps = assistant %d tool %d, want one shared non-zero turn", assistant.Turn, toolMsg.Turn)
+	}
+	if !assistant.Timestamp.Equal(t0.Add(12 * time.Second)) {
+		t.Fatalf("assistant stamp = %v, want the last step's stamp", assistant.Timestamp)
+	}
+
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"Agent", "I will inspect the repo.", "Shell", "git status", "The tree is clean."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("reopened view is missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "00:00:00") {
+		t.Fatalf("reopened view kept an empty tool-result row:\n%s", view)
+	}
+}
+
+// TestSessionReloadSkipsCompactedSummary keeps model-only compaction state
+// out of the reopened chat while visible system notes survive.
+func TestSessionReloadSkipsCompactedSummary(t *testing.T) {
+	m := NewChatModel()
+	m.resize(100, 24)
+	now := time.Now()
+	m.SetMessages([]types.Message{
+		{Role: types.RoleSystem, Content: []types.ContentBlock{
+			types.TextBlock{Text: "[Earlier conversation summarized]: # Durable Handoff Record\nsecret planning context"},
+		}, Timestamp: now},
+		{Role: types.RoleUser, Content: []types.ContentBlock{types.TextBlock{Text: "continue"}}, Timestamp: now},
+		{UUID: "a1", Role: types.RoleAssistant, Content: []types.ContentBlock{types.TextBlock{Text: "Here is the answer."}}, Timestamp: now},
+		{Role: types.RoleSystem, Content: []types.ContentBlock{
+			types.TextBlock{Text: "[Tool loop detected: bash repeated.]"},
+		}, Timestamp: now},
+	})
+	view := ansi.Strip(m.View())
+	if strings.Contains(view, "Durable Handoff Record") || strings.Contains(view, "secret planning context") {
+		t.Fatalf("reopened view leaked compacted model context:\n%s", view)
+	}
+	if !strings.Contains(view, "Here is the answer.") {
+		t.Fatalf("reopened view lost the answer:\n%s", view)
+	}
+	if !strings.Contains(view, "Tool loop detected") {
+		t.Fatalf("reopened view dropped a visible system note:\n%s", view)
+	}
+}
+
 func indexTool(messages []ChatMessage) int {
 	for i := range messages {
 		if messages[i].IsTool {
