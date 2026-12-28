@@ -19,6 +19,9 @@ func TestSystemPromptOpensWithAcknowledgment(t *testing.T) {
 	if !strings.Contains(prompt, "BEFORE the first tool call") {
 		t.Fatal("system prompt missing the before-first-tool-call clause")
 	}
+	if !strings.Contains(prompt, "not before every tool call") {
+		t.Fatal("system prompt must place the acknowledgment at the turn start, not before every tool call")
+	}
 }
 
 // TestSystemPromptAgreesOnTheGoalBeforeActing pins the steering the user
