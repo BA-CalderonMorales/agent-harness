@@ -243,9 +243,17 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case AgentThinkingMsg:
 		// Reasoning preview from the agent goroutine: update the badge
-		// text without touching the thinking timer.
+		// text without touching the thinking timer. Keep the streaming
+		// message's reasoning record current so expanding it mid-turn (or
+		// after the turn settles) shows the latest step's thinking.
 		m.writing = false
 		m.SetThinkingText(msg.Text)
+		if !m.thinkingIsStatus {
+			if smsg := m.streamingAssistant(); smsg != nil {
+				smsg.ReasoningText = m.currentReasoningText()
+				smsg.bumpRev()
+			}
+		}
 		return m, nil
 
 	case AgentSystemNoteMsg:

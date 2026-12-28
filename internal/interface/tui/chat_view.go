@@ -424,6 +424,32 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 		b.WriteString("\n")
 		rows++
 	}
+	// Folded reasoning indicator: after the turn settles, the model's
+	// plan stays one click (or Enter) away instead of vanishing with the
+	// live preview. It sits above the answer, matching the expanded frame.
+	if m.expandedMessageID != msg.ID && !msg.Thinking && strings.TrimSpace(msg.ReasoningText) != "" {
+		b.WriteString(HelpDimStyle.Render(expandCaret(false) + " reasoning"))
+		b.WriteString("\n")
+		refs = append(refs, clickRef{start: rows, lines: 1, msgID: msg.ID})
+		rows++
+	}
+	// appendLivePreview shows the current reasoning tail at the bottom of
+	// the live bubble. Without it, the preview disappeared as soon as the
+	// first prose or tool row arrived, leaving every later model step with
+	// only a spinner and no clue what it was working on.
+	appendLivePreview := func() {
+		if !msg.Thinking || m.writing || m.thinkingIsStatus || m.expandedMessageID == msg.ID {
+			return
+		}
+		preview := reasoningPreview(m.thinkingText)
+		if preview == "" {
+			return
+		}
+		b.WriteString(HelpDimStyle.Render(expandCaret(false) + " " + preview))
+		b.WriteString("\n")
+		refs = append(refs, clickRef{start: rows, lines: 1, msgID: msg.ID})
+		rows++
+	}
 	// The response renders part by part: prose as markdown, and each
 	// tool call's row where it actually happened. Legacy messages
 	// (no Parts) render Content whole.
@@ -446,6 +472,7 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 			b.WriteString("\n")
 			rows += strings.Count(rendered, "\n") + 1
 		}
+		appendLivePreview()
 		return strings.TrimRight(b.String(), "\n"), refs
 	}
 	// The caret marks the live writing edge: the answer is arriving,
@@ -458,6 +485,9 @@ func (m ChatModel) assistantInnerContent(msg ChatMessage, parts []TurnPart, tool
 	}
 	renderedContent := strings.Trim(renderMarkdown(content, width-2), "\n")
 	b.WriteString(renderedContent)
+	b.WriteString("\n")
+	rows += strings.Count(renderedContent, "\n") + 1
+	appendLivePreview()
 
 	return strings.TrimRight(b.String(), "\n"), refs
 }

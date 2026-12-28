@@ -121,6 +121,65 @@ func TestReasoningPreviewRendersBeforeProse(t *testing.T) {
 	}
 }
 
+// TestReasoningStaysVisibleAsThinking: reasoning stays in the thinking
+// layer while steps after the first are running (a live preview at the
+// bottom of the turn), and after the turn settles it folds to a
+// clickable "reasoning" row instead of vanishing or leaking into prose.
+func TestReasoningStaysVisibleAsThinking(t *testing.T) {
+	m := NewChatModel()
+	m.width, m.height = 100, 30
+	m.resize(100, 30)
+
+	model, _ := m.Update(AgentStartMsg{Timestamp: time.Now()})
+	m = model.(ChatModel)
+	m.startTime = time.Now().Add(-2 * time.Second)
+	model, _ = m.Update(timerTickMsg{time: time.Now()})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentChunkMsg{Text: "I will inspect the repo.", Timestamp: time.Now()})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolStartMsg{ToolID: "t1", ToolName: "bash", DisplayName: "Shell", Input: map[string]any{"command": "ls"}})
+	m = model.(ChatModel)
+	model, _ = m.Update(AgentToolDoneMsg{ToolID: "t1", Success: true})
+	m = model.(ChatModel)
+
+	// A later model step reasons while prose and a tool row already
+	// exist: the live preview belongs at the bottom of the turn.
+	model, _ = m.Update(AgentThinkingMsg{Text: "Checking which package owns the config loader."})
+	m = model.(ChatModel)
+	m.refreshViewport()
+	live := SanitizeANSI(m.View())
+	if !strings.Contains(live, "package owns the config loader") {
+		t.Fatalf("live step two reasoning preview missing:\n%s", live)
+	}
+
+	// The next prose delta yields the preview to the written answer.
+	model, _ = m.Update(AgentChunkMsg{Text: " Found it.", Timestamp: time.Now()})
+	m = model.(ChatModel)
+	m.refreshViewport()
+	if view := SanitizeANSI(m.View()); strings.Contains(view, "package owns the config loader") {
+		t.Fatalf("writing frame kept the reasoning preview:\n%s", view)
+	}
+
+	// Finalizing folds the thinking to a single expandable row; the full
+	// plan is one click/Enter away and never mixed into the answer.
+	model, _ = m.Update(AgentDoneMsg{FullResponse: "I will inspect the repo. Found it.", Timestamp: time.Now()})
+	m = model.(ChatModel)
+	m.refreshViewport()
+	done := SanitizeANSI(m.View())
+	if !strings.Contains(done, "▸ reasoning") {
+		t.Fatalf("settled turn lost its folded reasoning row:\n%s", done)
+	}
+	if strings.Contains(done, "package owns the config loader") {
+		t.Fatalf("settled turn leaked reasoning into the transcript:\n%s", done)
+	}
+	m.ExpandLatestRecord()
+	m.refreshViewport()
+	expanded := SanitizeANSI(m.View())
+	if !strings.Contains(expanded, "package owns the config loader") {
+		t.Fatalf("expanded reasoning frame did not show the plan:\n%s", expanded)
+	}
+}
+
 // TestLiveTurnIndicatorSitsOnTheAgentHeader pins the placement: while
 // a turn cooks, the spinner and phase belong to the Agent header at the
 // response bubble, not the chrome band after the loop track.
