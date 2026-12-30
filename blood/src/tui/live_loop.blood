@@ -1,49 +1,5 @@
 namespace agent_harness.tui
 
-// Pure key reducer for the Approval Dialog (Review beat).
-// Returns .Some((decision, suggest_note)) when the user finishes choosing.
-pub fn step_approval_key(
-    mut st: ApprovalDialogState,
-    key: Key,
-) -> Option<(agent_harness.contracts.ApprovalDecision, str)> {
-    if st.suggest_mode {
-        match key {
-            .Enter => return .Some((.Reject, st.suggest_buf.trim())),
-            .Esc => { st.suggest_mode = false; st.suggest_buf = ""; return .None },
-            .Backspace => {
-                if !st.suggest_buf.is_empty() {
-                    let cut = st.suggest_buf.floor_char_boundary(st.suggest_buf.len() - 1u64)
-                    st.suggest_buf = st.suggest_buf[0..cut].clone()
-                }
-                return .None
-            },
-            .Char { text } => { st.suggest_buf = "${st.suggest_buf}${text}"; return .None },
-            _ => return .None,
-        }
-    }
-    match key {
-        .Esc => .Some((.Reject, "")),
-        .Up | .Left => { st.selected = if st.selected == 0u64 { 3u64 } else { st.selected - 1u64 }; .None },
-        .Down | .Right => { st.selected = (st.selected + 1u64) % 4u64; .None },
-        .Enter => match st.selected {
-            0u64 => .Some((.Approve, "")),
-            1u64 => .Some((.ApproveAll, "")),
-            2u64 => .Some((.Reject, "")),
-            _ => { st.suggest_mode = true; .None },
-        },
-        .Char { text } => match text {
-            "j" => { st.scroll = st.scroll + 1u64; .None },
-            "k" => { if st.scroll > 0u64 { st.scroll = st.scroll - 1u64 }; .None },
-            "a" | "1" => .Some((.Approve, "")),
-            "A" | "2" => .Some((.ApproveAll, "")),
-            "r" | "3" => .Some((.Reject, "")),
-            "R" | "4" => { st.suggest_mode = true; .None },
-            _ => .None,
-        },
-        _ => .None,
-    }
-}
-
 pub fn build_live_permission_context(state: TuiState) -> agent_harness.permissions.PermissionContext {
     let pctx = agent_harness.permissions.empty_context()
     for pat in state.cfg.always_allow {
@@ -235,6 +191,9 @@ layer InteractiveApprovalGate(
             if step_approval_key(mut dialog, key) is .Some((dec, note)) {
                 note_buf.with_mutex { mut s => s = note.clone() }
                 snap.with_mutex { mut s =>
+                    if dec == .ApproveSession {
+                        activate_session_approval(mut s.state)
+                    }
                     s.state.beat = .Try
                     s.state.live_phase = "Thinking"
                     paint_live_snap(mut s, true)
@@ -252,7 +211,6 @@ layer InteractiveApprovalGate(
 pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     let active_prompt = prompt.clone()
     let steer_rounds: u64 = 0u64
-    let perm = build_live_permission_context(state)
     let base_url = state.cfg.endpoint_url.clone()
     let api_key = state.cfg.api_key.clone()
     let timeout = state.cfg.http_timeout_secs
@@ -264,6 +222,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     state.expanded_item_idx = .None
 
     loop {
+        let perm = build_live_permission_context(state)
         state.beat = .Ask
         state.turn_active = true
         state.steer_interrupt = false
@@ -338,6 +297,8 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         state.input_history = final_snap.input_history
         state.steer_queue = final_snap.steer_queue
         state.steer_interrupt = final_snap.steer_interrupt
+        state.session_auto_approved = final_snap.session_auto_approved
+        state.agent_mode = final_snap.agent_mode
         state.live_text = final_snap.live_text
         state.live_reasoning = final_snap.live_reasoning
         state.turn_elapsed_ms = final_snap.turn_elapsed_ms

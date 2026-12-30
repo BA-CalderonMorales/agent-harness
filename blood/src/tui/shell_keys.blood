@@ -86,8 +86,12 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             if step_approval_key(mut ast, key) is .Some((dec, note)) {
                 state.overlay = .None
                 state.beat = .Idle
-                let msg = if note.is_empty() { "approval: ${dec.as_str()}" } else { "approval: ${dec.as_str()} (${note})" }
-                flash(mut state, msg, "info")
+                if dec == .ApproveSession {
+                    activate_session_approval(mut state)
+                } else {
+                    let msg = if note.is_empty() { "approval: ${dec.as_str()}" } else { "approval: ${dec.as_str()} (${note})" }
+                    flash(mut state, msg, "info")
+                }
             } else {
                 state.overlay = .Approval { state: ast }
             }

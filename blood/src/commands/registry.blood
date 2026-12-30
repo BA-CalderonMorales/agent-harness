@@ -30,6 +30,8 @@ pub fn all_commands() -> Vec<CommandDef> {
     out.push(cmd("/modes", "Settings", "/modes", "List agent modes"))
     out.push(cmd("/permissions", "Settings", "/permissions [mode]", "Show or change permission preset"))
     out.push(cmd("/exec", "Settings", "/exec [interactive|yolo]", "Set command approval mode"))
+    out.push(cmd("/approve-all", "Settings", "/approve-all", "Auto-approve all commands for this session"))
+    out.push(cmd("/trust", "Settings", "/trust", "Alias for /approve-all"))
     out.push(cmd("/plan", "Settings", "/plan [on|off]", "Toggle plan mode"))
     out.push(cmd("/persona", "Settings", "/persona [name]", "Switch behavior persona"))
     out.push(cmd("/theme", "Settings", "/theme [name]", "Cycle or set one of 20 TUI themes"))

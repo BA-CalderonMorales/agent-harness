@@ -114,6 +114,7 @@ pub fn apply_theme(mut state: TuiState, name: str) -> bool {
 }
 
 pub fn apply_agent_mode(mut state: TuiState, mode: AgentMode) {
+    state.session_auto_approved = false
     state.agent_mode = mode
     match mode {
         .Manual => {
@@ -150,6 +151,14 @@ pub fn apply_command(mut state: TuiState, raw: str) -> bool {
     if input == "/clear" {
         state.transcript = Vec.new()
         state.session = state.session.clear("")
+        state.session_auto_approved = false
+        let def_exec: agent_harness.permissions.ExecutionMode = try {
+            agent_harness.permissions.parse_execution_mode(state.cfg.execution_mode)?
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => .Interactive,
+        }
+        state.approval_state = agent_harness.permissions.new_approval_state(def_exec)
+        state.agent_mode = if state.cfg.permission_mode == .ReadOnly { .Plan } else if def_exec == .Yolo { .Auto } else { .Manual }
         flash(mut state, "session cleared", "success")
         return false
     }
@@ -195,6 +204,10 @@ pub fn apply_command(mut state: TuiState, raw: str) -> bool {
         let t = input[7..input.len()].trim()
         if apply_theme(mut state, t) { flash(mut state, "theme set to ${state.theme_name}", "success") }
         else { flash(mut state, "unknown theme '${t}'", "error") }
+        return false
+    }
+    if input == "/approve-all" || input == "/trust" {
+        activate_session_approval(mut state)
         return false
     }
     if input == "/mode" { apply_agent_mode(mut state, state.agent_mode.next()); flash(mut state, state.agent_mode.description(), "info"); return false }
@@ -357,7 +370,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
             persist_setting(state, "endpoint_url", state.cfg.endpoint_url)
         }
         if state.cfg.permission_mode != prev_perm { persist_setting(state, "permission_mode", state.cfg.permission_mode.as_str()) }
-        if state.approval_state.mode != prev_exec { persist_setting(state, "execution_mode", state.approval_state.mode.as_str()) }
+        if !state.session_auto_approved && state.approval_state.mode != prev_exec { persist_setting(state, "execution_mode", state.approval_state.mode.as_str()) }
         if state.cfg.effort != prev_eff && !state.cfg.effort.is_empty() { persist_setting(state, "reasoning_effort", state.cfg.effort) }
         if state.reduced_motion != prev_rm { persist_setting(state, "reduced_motion", if state.reduced_motion { "on" } else { "off" }) }
         if state.session.persona != prev_persona && !state.session.persona.is_empty() { persist_setting(state, "persona", state.session.persona) }

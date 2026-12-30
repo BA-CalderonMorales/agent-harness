@@ -115,6 +115,28 @@ test "approval state caches ApproveAll and RejectAll patterns" {
     }
 }
 
+layer ApproveSessionGate: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        .ApproveSession
+    }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
+}
+
+test "ApproveSession upgrades ApprovalState to Yolo for all future commands" {
+    let st = new_approval_state(.Interactive)
+    let c1 = agent_harness.contracts.CommandInfo { id: "1", tool_name: "bash", display_name: "bash", command: "echo one" }
+    provide { ApproveSessionGate } {
+        assert check_approval(mut st, c1).decision == .Approve
+        assert st.mode == .Yolo
+    }
+    // Completely different subsequent command auto-approves even under RejectAllGate!
+    let c2 = agent_harness.contracts.CommandInfo { id: "2", tool_name: "write", display_name: "write", command: "README.md" }
+    provide { RejectAllGate } {
+        assert check_approval(mut st, c2).decision == .Approve
+    }
+}
+
 test "wildcard matcher handles star and question mark" {
     assert match_wildcard("*", "anything")
     assert match_wildcard("git *", "git status")

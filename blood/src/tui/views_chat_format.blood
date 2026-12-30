@@ -332,7 +332,7 @@ pub fn render_chat_mode_line(state: TuiState, width: u64) -> str {
     }
     let approval_s = match state.agent_mode {
         .Manual => paint(p, .Primary, "manual: ask"),
-        .Auto => paint(p, .Warning, "auto: no prompts"),
+        .Auto => paint(p, if state.session_auto_approved { Role.Success } else { Role.Warning }, if state.session_auto_approved { "auto: session" } else { "auto: no prompts" }),
         .Plan => paint(p, .Info, "plan: read only"),
         .Chat => paint(p, .Secondary, "chat: no tools"),
     }

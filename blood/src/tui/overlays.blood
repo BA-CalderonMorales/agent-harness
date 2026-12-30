@@ -34,8 +34,9 @@ pub fn render_help_overlay(scroll: u64, size: Size, p: Palette) -> str {
     lines.push("    Esc                 Stop / return to normal mode")
     lines.push("")
     lines.push("  ${paint(p, .BoldText, "Approval Dialog (Review beat)")}")
-    lines.push("    1 / a   Approve     2 / A   Approve All")
+    lines.push("    1 / a   Approve     2 / A   Approve Similar")
     lines.push("    3 / r   Reject      4 / R   Reject + Suggest")
+    lines.push("    5 / s   Approve Session (auto-approve all for this session)")
     lines.push("    j / k   Scroll cmd  Esc     Reject")
     let out = slice_with_footer(lines, scroll, size.inner_height(), "  ${paint(p, .Dim, "j/k scroll · esc / q / ? close")}")
     wrap_frame(out, size, p)
@@ -266,7 +267,7 @@ pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) 
             detail_lines.push("  ${paint(p, r_role, risk)}")
         }
     }
-    let detail_max = if size.inner_height() > 9u64 { size.inner_height() - 9u64 } else { 2u64 }
+    let detail_max = if size.inner_height() > 10u64 { size.inner_height() - 10u64 } else { 2u64 }
     let d_i = if st.scroll < detail_lines.len() { st.scroll } else { 0u64 }
     let shown: u64 = 0u64
     loop {
@@ -276,7 +277,7 @@ pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) 
         shown = shown + 1u64
     }
     loop {
-        if out.len() + 6u64 >= size.inner_height() { break }
+        if out.len() + 7u64 >= size.inner_height() { break }
         out.push("")
     }
     out.push(titled_rule("", "", iw, p))
@@ -286,11 +287,12 @@ pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) 
         let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "enter send suggestion · esc back")}")
         return wrap_frame(final_rows, size, p)
     }
-    push_opt(mut out, p, st.selected == 0u64, "1 [a]", "Approve", "Run this command", false)
-    push_opt(mut out, p, st.selected == 1u64, "2 [A]", "Approve All", "Always run similar commands", false)
+    push_opt(mut out, p, st.selected == 0u64, "1 [a]", "Approve", "Run this command once", false)
+    push_opt(mut out, p, st.selected == 1u64, "2 [A]", "Approve Similar", "Always run this exact command", false)
     push_opt(mut out, p, st.selected == 2u64, "3 [r]", "Reject", "Skip this command", true)
     push_opt(mut out, p, st.selected == 3u64, "4 [R]", "Reject + Suggest", "Tell the agent what to do instead", true)
-    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "1-4 or a/A/r/R · up/down + enter · j/k scroll · esc reject")}")
+    push_opt(mut out, p, st.selected == 4u64, "5 [s]", "Approve Session", "Auto-approve all commands for this session", false)
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "1-5 or a/A/r/R/s · up/down + enter · j/k scroll · esc reject")}")
     wrap_frame(final_rows, size, p)
 }
 

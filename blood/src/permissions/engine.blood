@@ -283,6 +283,10 @@ pub fn check_approval(mut state: ApprovalState, cmd: agent_harness.contracts.Com
             let _ = state.approved_patterns.insert(cmd.command.clone())
             ApprovalOutcome { decision: .Approve, error: .None }
         },
+        .ApproveSession => {
+            state.mode = .Yolo
+            ApprovalOutcome { decision: .Approve, error: .None }
+        },
         .RejectAll => {
             let note = agent_harness.contracts.ApprovalGate.last_note()
             let err_msg = if note.is_empty() {

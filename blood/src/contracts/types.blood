@@ -180,6 +180,7 @@ pub enum ApprovalDecision {
     Approve,
     Reject,
     ApproveAll,
+    ApproveSession,
     RejectAll,
 }
 
@@ -189,12 +190,13 @@ pub fn ApprovalDecision.as_str(d: ApprovalDecision) -> str {
         .Approve => "approve",
         .Reject => "reject",
         .ApproveAll => "approve-all",
+        .ApproveSession => "approve-session",
         .RejectAll => "reject-all",
     }
 }
 
 pub fn ApprovalDecision.is_approved(d: ApprovalDecision) -> bool {
-    d == .Approve || d == .ApproveAll
+    d == .Approve || d == .ApproveAll || d == .ApproveSession
 }
 
 pub fn ApprovalDecision.is_final(d: ApprovalDecision) -> bool {
