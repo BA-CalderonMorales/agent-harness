@@ -1,0 +1,245 @@
+namespace agent_harness.hardware
+
+@derive(Eq, Show)
+pub struct ModelFit {
+    pub score: u64,
+    pub tier: str,
+    pub badge: str,
+    pub reason: str,
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn is_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+priv fn is_alnum(b: u8) -> bool {
+    is_digit(b) || (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)
+}
+
+// Extracts parameter count in tenths of a billion (e.g. "4b" -> 40, "1.7b" -> 17, "12b" -> 120).
+pub fn extract_param_tenths(model_id: str) -> u64 {
+    let low = lower_ascii(model_id)
+    let n = low.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        if !is_digit(low.byte(i)) { i = i + 1u64; continue }
+        // Must start at boundary (not inside "q4" or "v35").
+        if i > 0u64 && is_alnum(low.byte(i - 1u64)) {
+            i = i + 1u64
+            continue
+        }
+        let whole: u64 = 0u64
+        let j = i
+        loop {
+            if j >= n || !is_digit(low.byte(j)) { break }
+            whole = whole * 10u64 + (low.byte(j) - 48u8).to_u64()
+            j = j + 1u64
+        }
+        let frac: u64 = 0u64
+        if j + 1u64 < n && low.byte(j) == 46u8 && is_digit(low.byte(j + 1u64)) {
+            frac = (low.byte(j + 1u64) - 48u8).to_u64()
+            j = j + 2u64
+            loop {
+                if j >= n || !is_digit(low.byte(j)) { break }
+                j = j + 1u64
+            }
+        }
+        if j < n && low.byte(j) == 98u8 {
+            let after_ok = j + 1u64 >= n || !is_alnum(low.byte(j + 1u64))
+            if after_ok && whole > 0u64 && whole <= 500u64 {
+                return whole * 10u64 + frac
+            }
+        }
+        i = j + 1u64
+    }
+    0u64
+}
+
+priv fn fmt_b(tenths: u64) -> str {
+    if tenths == 0u64 { return "model" }
+    if tenths % 10u64 == 0u64 {
+        return "${tenths / 10u64}B"
+    }
+    "${tenths / 10u64}.${tenths % 10u64}B"
+}
+
+pub fn evaluate_model_fit(hw: HardwareProfile, provider: str, model_id: str) -> ModelFit {
+    if !agent_harness.config.is_local_provider(provider) {
+        return ModelFit {
+            score: 80u64,
+            tier: "hosted",
+            badge: "cloud",
+            reason: "Hosted API model — runs remotely with zero local RAM/NPU load.",
+        }
+    }
+    let low = lower_ascii(model_id)
+    let is_flm = low.contains("-flm") || low.contains(":flm") || low.ends_with("flm")
+    let is_dflash = low.contains("dflash") || low.contains("-mtp")
+    let is_coder = low.contains("coder") || low.contains("agent") || low.contains("opencode") || low.contains("ornith")
+    let is_gguf = low.contains("gguf")
+    let p10 = extract_param_tenths(model_id)
+    let max_10 = hw.recommended_max_params_b() * 10u64
+    let ram_label = if hw.ram_gb > 0u64 { "${hw.ram_gb} GB" } else { "your RAM" }
+
+    if p10 > 0u64 && p10 > max_10 {
+        return ModelFit {
+            score: 25u64,
+            tier: "tight",
+            badge: "tight · ${ram_label}",
+            reason: "Large ${fmt_b(p10)} model may swap or slow down on ${ram_label} alongside your editor.",
+        }
+    }
+
+    if hw.has_npu {
+        if is_flm && is_dflash {
+            return ModelFit {
+                score: 98u64,
+                tier: "best",
+                badge: "★ best · NPU fast",
+                reason: "Speculative ${fmt_b(p10)} on your NPU (FLM): snappiest tool loops with wide headroom (${ram_label}).",
+            }
+        }
+        if is_flm && p10 >= 70u64 && p10 <= 105u64 {
+            return ModelFit {
+                score: if is_coder { 94u64 } else { 92u64 },
+                tier: "best",
+                badge: "★ best · NPU quality",
+                reason: "${fmt_b(p10)} FLM on your NPU: deeper coding & reasoning; fits comfortably in ${ram_label}.",
+            }
+        }
+        if is_flm && p10 > 105u64 {
+            return ModelFit {
+                score: 84u64,
+                tier: "heavy",
+                badge: "fits · NPU heavy",
+                reason: "${fmt_b(p10)} FLM: highest local quality on ${ram_label}, slower than 4B dflash for rapid loops.",
+            }
+        }
+        if is_flm && p10 > 0u64 && p10 <= 25u64 {
+            return ModelFit {
+                score: 82u64,
+                tier: "fast",
+                badge: "fits · ultra-fast",
+                reason: "Compact ${fmt_b(p10)} NPU model: lowest latency and battery draw for quick edits.",
+            }
+        }
+        if is_flm {
+            return ModelFit {
+                score: 88u64,
+                tier: "fast",
+                badge: "fits · NPU",
+                reason: "NPU-native FLM model — fast, cool, and well matched to ${ram_label}.",
+            }
+        }
+        return ModelFit {
+            score: if is_coder { 74u64 } else { 68u64 },
+            tier: "quality",
+            badge: if is_gguf { "fits · GGUF" } else { "fits · CPU/GPU" },
+            reason: "Fits in ${ram_label} via CPU/iGPU; -FLM models offload more efficiently to your NPU.",
+        }
+    }
+
+    if hw.has_nvidia_gpu || hw.has_amd_gpu {
+        if p10 >= 30u64 && p10 <= 95u64 {
+            return ModelFit {
+                score: if is_coder { 94u64 } else { 90u64 },
+                tier: "best",
+                badge: if is_coder { "★ best · coding" } else { "★ best · GPU" },
+                reason: "${fmt_b(p10)} hits the sweet spot for speed and tool accuracy on ${ram_label} ${hw.accelerator_label()}.",
+            }
+        }
+        if p10 > 0u64 && p10 < 30u64 {
+            return ModelFit {
+                score: 80u64,
+                tier: "fast",
+                badge: "fits · ultra-fast",
+                reason: "Compact ${fmt_b(p10)} model — very fast turns on ${hw.accelerator_label()}.",
+            }
+        }
+        return ModelFit {
+            score: 78u64,
+            tier: "quality",
+            badge: "fits · quality",
+            reason: "${fmt_b(p10)} fits in ${ram_label} with good reasoning headroom.",
+        }
+    }
+
+    // CPU-only fallback.
+    if p10 > 0u64 && p10 <= 45u64 {
+        return ModelFit {
+            score: 92u64,
+            tier: "best",
+            badge: "★ best · CPU fast",
+            reason: "Compact ${fmt_b(p10)} model keeps CPU token speed responsive on ${ram_label}.",
+        }
+    }
+    ModelFit {
+        score: 76u64,
+        tier: "quality",
+        badge: "fits · CPU",
+        reason: "Fits in ${ram_label} on CPU; smaller 3B–4B models feel noticeably snappier.",
+    }
+}
+
+pub fn rank_models_for_hardware(hw: HardwareProfile, provider: str, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let scores: Vec<u64> = Vec.new()
+    for id in ids {
+        let sc = evaluate_model_fit(hw, provider, id).score
+        let pos = out.len()
+        let i: u64 = 0u64
+        loop {
+            if i >= scores.len() { break }
+            if sc > scores[i] {
+                pos = i
+                break
+            }
+            i = i + 1u64
+        }
+        let next_out: Vec<str> = Vec.new()
+        let next_scores: Vec<u64> = Vec.new()
+        let k: u64 = 0u64
+        loop {
+            if k == pos {
+                next_out.push(id.clone())
+                next_scores.push(sc)
+            }
+            if k >= out.len() { break }
+            next_out.push(out[k].clone())
+            next_scores.push(scores[k])
+            k = k + 1u64
+        }
+        out = next_out
+        scores = next_scores
+    }
+    out
+}
+
+pub fn hardware_tier_guidance(hw: HardwareProfile, provider: str) -> str {
+    if !agent_harness.config.is_local_provider(provider) {
+        return "Using hosted provider '${provider}' — model choice is unlimited by laptop RAM."
+    }
+    if hw.has_npu {
+        return "Best on this laptop (${hw.short_summary()}): 4B dflash-FLM for fast tool loops, 9B-FLM for deeper coding."
+    }
+    if hw.ram_gb == 0u64 {
+        return "Tip: 3B–4B models give fast tool loops; 7B–9B models offer stronger multi-file reasoning."
+    }
+    if hw.ram_gb <= 10u64 {
+        return "Best on this laptop (${hw.short_summary()}): compact 1.5B–3B models so apps and context stay smooth."
+    }
+    if hw.ram_gb <= 20u64 {
+        return "Best on this laptop (${hw.short_summary()}): 3B–4B quantized models for fast turns, up to 8B for quality."
+    }
+    "Best on this laptop (${hw.short_summary()}): 4B–8B for fast loops, up to ${hw.recommended_max_params_b()}B for quality."
+}
