@@ -1,0 +1,121 @@
+namespace agent_harness.cli
+
+pub fn run_sessions_list(
+    data_home: str,
+    cwd: str,
+    json_out: bool,
+) -> (u8, str) needs { std.sys.Fs } {
+    let sessions_dir = std.path.join(data_home, "sessions")
+    let store = agent_harness.projects.load_projects(data_home)
+    let paths_res: Result<Vec<str>, str> = try {
+        .Ok(agent_harness.state.list_project_sessions(sessions_dir, cwd)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let paths = match paths_res { .Ok(ps) => ps, .Err(_) => Vec.new() }
+    if json_out {
+        let out = std.bytes.Bytes.new()
+        out.push_str("[")
+        let first = true
+        let i = paths.len()
+        loop {
+            if i == 0u64 { break }
+            i = i - 1u64
+            let s_res: Result<agent_harness.state.Session, str> = try {
+                .Ok(agent_harness.state.load_session(paths[i])?)
+            } catch {
+                agent_harness.contracts.HarnessError { .. } => .Err(""),
+            }
+            if s_res is .Ok(s) {
+                if !first { out.push_byte(44u8) }
+                first = false
+                let proj_name = match agent_harness.projects.project_for_session(store, s.id) {
+                    .Some(pr) => pr.name,
+                    .None => "",
+                }
+                let title = agent_harness.tui.extract_session_title(s)
+                out.push_str("{\"id\":")
+                agent_harness.state.push_json_escaped(mut out, s.id)
+                out.push_str(",\"title\":")
+                agent_harness.state.push_json_escaped(mut out, title)
+                out.push_str(",\"project\":")
+                agent_harness.state.push_json_escaped(mut out, proj_name)
+                out.push_str(",\"model\":")
+                agent_harness.state.push_json_escaped(mut out, s.model)
+                out.push_str(",\"messages\":${s.messages.len()}")
+                out.push_str(",\"turns\":${s.turns}")
+                out.push_str(",\"updated_at\":")
+                agent_harness.state.push_json_escaped(mut out, s.updated_at)
+                out.push_str("}")
+            }
+        }
+        out.push_str("]\n")
+        let js = try { out.to_str()? } catch { std.Malformed { .. } => "[]\n" }
+        return (0u8, js)
+    }
+    if paths.is_empty() {
+        return (0u8, "No saved sessions for ${cwd}\n")
+    }
+    let lines: Vec<str> = Vec.new()
+    let i = paths.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        let s_res: Result<agent_harness.state.Session, str> = try {
+            .Ok(agent_harness.state.load_session(paths[i])?)
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => .Err(""),
+        }
+        if s_res is .Ok(s) {
+            let proj_tag = match agent_harness.projects.project_for_session(store, s.id) {
+                .Some(pr) => " [${pr.name}]",
+                .None => "",
+            }
+            let title = agent_harness.tui.extract_session_title(s)
+            lines.push("${s.id}  ${s.messages.len()} msgs${proj_tag}  ${title}  (${s.model})")
+        }
+    }
+    (0u8, "${std.text.join(lines, "\n")}\n")
+}
+
+pub fn run_projects_list(
+    data_home: str,
+    json_out: bool,
+) -> (u8, str) needs { std.sys.Fs } {
+    let store = agent_harness.projects.load_projects(data_home)
+    if json_out {
+        let out = std.bytes.Bytes.new()
+        out.push_str("[")
+        let first = true
+        for p in store.projects {
+            if !first { out.push_byte(44u8) }
+            first = false
+            out.push_str("{\"id\":")
+            agent_harness.state.push_json_escaped(mut out, p.id)
+            out.push_str(",\"name\":")
+            agent_harness.state.push_json_escaped(mut out, p.name)
+            out.push_str(",\"description\":")
+            agent_harness.state.push_json_escaped(mut out, p.description)
+            out.push_str(",\"session_count\":${p.session_ids.len()},\"session_ids\":[")
+            let sfirst = true
+            for sid in p.session_ids {
+                if !sfirst { out.push_byte(44u8) }
+                sfirst = false
+                agent_harness.state.push_json_escaped(mut out, sid)
+            }
+            out.push_str("]}")
+        }
+        out.push_str("]\n")
+        let js = try { out.to_str()? } catch { std.Malformed { .. } => "[]\n" }
+        return (0u8, js)
+    }
+    if store.projects.is_empty() {
+        return (0u8, "No saved projects.\n")
+    }
+    let lines: Vec<str> = Vec.new()
+    for p in store.projects {
+        let desc = if p.description.is_empty() { "" } else { " — ${p.description}" }
+        lines.push("${p.name} (${p.session_ids.len()} chats)${desc}")
+    }
+    (0u8, "${std.text.join(lines, "\n")}\n")
+}

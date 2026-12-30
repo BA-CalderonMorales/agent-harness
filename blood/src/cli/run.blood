@@ -1,0 +1,189 @@
+namespace agent_harness.cli
+
+pub fn encode_run_json(
+    model: str,
+    res: agent_harness.loop.QueryResult,
+    text: str,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"model\":")
+    agent_harness.state.push_json_escaped(mut out, model)
+    out.push_str(",\"stop_reason\":")
+    agent_harness.state.push_json_escaped(mut out, res.terminal.reason.as_str())
+    out.push_str(",\"turns\":${res.turns}")
+    out.push_str(",\"tool_calls\":${res.tool_calls}")
+    out.push_str(",\"text\":")
+    agent_harness.state.push_json_escaped(mut out, text)
+    out.push_str(",\"input_tokens\":${res.usage.input_tokens}")
+    out.push_str(",\"output_tokens\":${res.usage.output_tokens}}\n")
+    try { out.to_str()? } catch { std.Malformed { .. } => "{}\n" }
+}
+
+layer HeadlessLlm(base_url: str, api_key: str, timeout_secs: u64): agent_harness.contracts.LlmProvider needs { std.sys.Net, std.sys.Dns, std.sys.Process, std.sys.Poll, std.sys.Clock, agent_harness.contracts.EventSink, agent_harness.contracts.CancelToken } {
+    fn stream(req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        agent_harness.http.chat_completion_streaming(base_url, api_key, req, timeout_secs)?
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } {
+        agent_harness.http.list_models(base_url, api_key, timeout_secs)?
+    }
+}
+
+layer HeadlessApprove(allow_all: bool): agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        if allow_all { .ApproveAll } else { .Reject }
+    }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str {
+        if allow_all { "" } else { "non-interactive headless mode (pass --yes to allow writes/bash)" }
+    }
+}
+
+layer HeadlessAudit: agent_harness.contracts.AuditLog {
+    fn record(_entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {}
+}
+
+priv fn fmt_tool_dur(ms: u64) -> str {
+    if ms >= 1000u64 { "${ms / 1000u64}.${(ms % 1000u64) / 100u64}s" } else { "${ms}ms" }
+}
+
+priv fn short_tool_arg(input_json: str) -> str {
+    let parsed: Result<str, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        let fp = cur.str_or("file_path", "")?
+        if fp.is_empty() { fp = cur.str_or("path", "")? }
+        if fp.is_empty() { fp = cur.str_or("pattern", "")? }
+        if fp.is_empty() { fp = cur.str_or("command", "")? }
+        .Ok(fp)
+    } catch {
+        std.json.Bad { .. } => .Err(""),
+    }
+    let s = match parsed { .Ok(v) => v, .Err(_) => "" }
+    if s.len() > 64u64 { "${s[0..61u64]}..." } else { s }
+}
+
+layer HeadlessEventSink(stream_stdout: bool, printed: std.sync.Shared<std.sync.Mutex<u64>>): agent_harness.contracts.EventSink needs { std.sys.Stdio } {
+    fn emit(ev: agent_harness.contracts.StreamEvent) {
+        match ev {
+            .TextDelta { delta } => {
+                if stream_stdout {
+                    let clean = sanitize_terminal_text(delta)
+                    if !clean.is_empty() {
+                        write_stdout(clean)
+                        printed.with_mutex { mut n => n = n + clean.len() }
+                    }
+                }
+            },
+            .ToolStart { name, input_json, .. } => {
+                let arg = short_tool_arg(input_json)
+                if arg.is_empty() { write_stderr("→ ${name}") }
+                else { write_stderr("→ ${name} ${arg}") }
+            },
+            .ToolDone { name, is_error, duration_ms, .. } => {
+                let mark = if is_error { "✗" } else { "✓" }
+                write_stderr("${mark} ${name} (${fmt_tool_dur(duration_ms)})")
+            },
+            _ => {},
+        }
+    }
+}
+
+priv fn final_assistant_text(msgs: Vec<agent_harness.contracts.Message>) -> str {
+    let i = msgs.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        let m = msgs[i]
+        if m.role == .Assistant {
+            let t = m.first_text()
+            if !t.trim().is_empty() { return sanitize_terminal_text(t) }
+        }
+    }
+    ""
+}
+
+pub fn run_agent_headless(
+    cfg: agent_harness.config.LayeredConfig,
+    cwd: str,
+    raw_prompt: str,
+    yes: bool,
+    max_turns: u64,
+    json_out: bool,
+) -> (u8, str) needs { std.sys.Host } {
+    let prompt = match resolve_prompt_with_stdin(raw_prompt) {
+        .Err(m) => return (1u8, "${m}\n"),
+        .Ok(p) => p,
+    }
+    let validated: Result<str, str> = try {
+        .Ok(validate_ask_prompt(prompt)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let p = match validated { .Err(m) => return (1u8, "${m}\n"), .Ok(v) => v }
+
+    let perm = agent_harness.permissions.empty_context()
+    if yes {
+        perm.mode = .DontAsk
+    } else {
+        perm.mode = .Default
+        let blocked: Vec<str> = Vec.new()
+        blocked.push("write"); blocked.push("edit"); blocked.push("delete"); blocked.push("bash")
+        for b in blocked {
+            perm.always_deny_rules.push(agent_harness.permissions.PermissionRule {
+                tool_name: b.clone(), rule_content: "", behavior: .Deny, source: .Session,
+            })
+        }
+    }
+    let sys_prompt = if yes {
+        "You are a concise coding assistant running headlessly in workspace ${cwd}. Use tools directly to complete the task, then report the outcome briefly."
+    } else {
+        "You are a concise coding assistant running headlessly in read-only PLAN mode in workspace ${cwd}. Writes, edits, deletes, and bash are disabled — use read, ls, glob, and grep to inspect, then answer clearly."
+    }
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, p))
+    let params = agent_harness.loop.QueryParams {
+        messages: msgs,
+        system_prompt: sys_prompt,
+        system_context: Map.new(),
+        tools: agent_harness.tools.builtin_tool_specs(),
+        model: cfg.model.clone(),
+        max_output_tokens: cfg.max_tokens,
+        temperature: cfg.temperature,
+        temperature_set: cfg.temperature_set,
+        reasoning_effort: if cfg.effort.is_empty() { "medium" } else { cfg.effort.clone() },
+        max_turns,
+        max_tool_calls: 24u64,
+        prompt_tokens: 120u64,
+    }
+    let approval_state = agent_harness.permissions.new_approval_state(if yes { .Yolo } else { .Interactive })
+    let todo_shared = std.sync.Shared.new_mutex(Vec.new())
+    let printed = std.sync.Shared.new_mutex(0u64)
+    let base_url = cfg.endpoint_url.clone()
+    let api_key = cfg.api_key.clone()
+    let timeout = cfg.http_timeout_secs
+    let res = provide {
+        NeverCancel,
+        HeadlessEventSink(!json_out, printed),
+        HeadlessLlm(base_url, api_key, timeout),
+        agent_harness.tools.WorkspaceTools(cwd.clone(), todo_shared),
+        HeadlessApprove(yes),
+        HeadlessAudit,
+    } {
+        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut approval_state)
+    }
+    let n_printed = printed.with_mutex { mut n => n }
+    std.sync.Shared.release_mutex(move printed)
+    std.sync.Shared.release_mutex(move todo_shared)
+
+    let text = final_assistant_text(res.messages)
+    if json_out {
+        return (0u8, encode_run_json(cfg.model, res, text))
+    }
+    if res.terminal.reason == .Error {
+        let em = res.terminal.error ?? "turn failed"
+        return (1u8, "${sanitize_terminal_text(em)}\n")
+    }
+    if n_printed == 0u64 {
+        return (0u8, if text.is_empty() { "" } else { "${text}\n" })
+    }
+    (0u8, "\n")
+}

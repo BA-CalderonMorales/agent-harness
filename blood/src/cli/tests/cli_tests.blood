@@ -1,7 +1,7 @@
 namespace agent_harness.cli
 
-test "parse_args handles version, help, diagnose, setup, ask, tui" {
-    assert parse_args(Vec.new()) == .Tui
+test "parse_args handles version, help, diagnose, setup, ask, run, sessions, projects, tui" {
+    assert parse_args(Vec.new()) == .Tui { cwd: "", model: "", provider: "" }
 
     let v: Vec<str> = Vec.new(); v.push("--version")
     assert parse_args(v) == .Version
@@ -10,17 +10,72 @@ test "parse_args handles version, help, diagnose, setup, ask, tui" {
     assert parse_args(d) == .Diagnose
 
     let s: Vec<str> = Vec.new(); s.push("setup"); s.push("--models"); s.push("--json")
-    assert parse_args(s) == .Setup { models: true, test_reply: false, json_out: true, help: false }
+    assert parse_args(s) == .Setup { models: true, test_reply: false, json_out: true, help: false, cwd: "", model: "", provider: "" }
 
     let s_bad: Vec<str> = Vec.new(); s_bad.push("setup"); s_bad.push("--models"); s_bad.push("--test")
     assert parse_args(s_bad) is .Error { .. }
 
-    let a: Vec<str> = Vec.new(); a.push("ask"); a.push("hi")
-    assert parse_args(a) == .Ask { prompt: "hi" }
+    // Multi-word ask with global/subcommand flags.
+    let a: Vec<str> = Vec.new()
+    a.push("-C"); a.push("/tmp")
+    a.push("ask"); a.push("-m"); a.push("ornith-4b"); a.push("--json"); a.push("--no-stream")
+    a.push("explain"); a.push("git"); a.push("rebase")
+    assert parse_args(a) == .Ask {
+        prompt: "explain git rebase",
+        json_out: true,
+        no_stream: true,
+        cwd: "/tmp",
+        model: "ornith-4b",
+        provider: "",
+    }
 
     let a_bad: Vec<str> = Vec.new(); a_bad.push("ask")
-    assert a_bad.len() == 1u64
     assert parse_args(a_bad) is .Error { .. }
+
+    // Agentic run with --yes, --max-turns, --json, and multi-word prompt.
+    let r: Vec<str> = Vec.new()
+    r.push("run"); r.push("--yes"); r.push("--max-turns"); r.push("5"); r.push("--json")
+    r.push("--provider"); r.push("ollama")
+    r.push("fix"); r.push("the"); r.push("test")
+    assert parse_args(r) == .Run {
+        prompt: "fix the test",
+        yes: true,
+        plan: false,
+        max_turns: 5u64,
+        json_out: true,
+        cwd: "",
+        model: "",
+        provider: "ollama",
+    }
+
+    // Cannot combine --yes and --plan.
+    let r_bad: Vec<str> = Vec.new(); r_bad.push("run"); r_bad.push("--yes"); r_bad.push("--plan"); r_bad.push("hi")
+    assert parse_args(r_bad) is .Error { .. }
+
+    // sessions & projects list subcommands.
+    let sess: Vec<str> = Vec.new(); sess.push("sessions"); sess.push("--json"); sess.push("-C"); sess.push("/repo")
+    assert parse_args(sess) == .Sessions { json_out: true, cwd: "/repo" }
+
+    let proj: Vec<str> = Vec.new(); proj.push("projects"); proj.push("list"); proj.push("--json")
+    assert parse_args(proj) == .Projects { json_out: true, cwd: "" }
+}
+
+test "help_text groups interactive, headless, and inspection commands" {
+    let h = help_text()
+    assert h.contains("ask")
+    assert h.contains("run")
+    assert h.contains("sessions")
+    assert h.contains("projects")
+    assert h.contains("--model")
+    assert h.contains("--cwd")
+}
+
+test "apply_cli_overrides updates model and provider endpoint" {
+    let cfg = agent_harness.config.default_config()
+    apply_cli_overrides(mut cfg, "custom-model", "ollama")
+    assert cfg.provider == "ollama"
+    assert cfg.model == "custom-model"
+    assert cfg.endpoint_url == agent_harness.config.default_endpoint_for_provider("ollama")
 }
 
 test "mask_key and sanitize_terminal_text" {
@@ -47,6 +102,37 @@ test "diagnose runs purely through ReadOnlyHost and redacts api_key" {
     }
 }
 
+test "sessions and projects list commands emit clean text and JSON" {
+    provide { std.sys.MemFs } {
+        let store = agent_harness.projects.empty_store()
+        store.projects.push(agent_harness.projects.Project {
+            id: "alpha", name: "Alpha", description: "Main work",
+            session_ids: Vec.new(), created_at: "2026-12-30", updated_at: "2026-12-30",
+        })
+        store.projects[0u64].session_ids.push("chat-1")
+        let _ = agent_harness.projects.save_projects("/data", store)?
+
+        let sess = agent_harness.state.new_session("chat-1", "2026-12-30T01:00:00Z", "dflash")
+        sess.add_message(move agent_harness.contracts.Message.text_msg(.User, "Review README"), "2026-12-30T01:00:01Z")
+        let _ = agent_harness.state.save_session("/data/sessions", "/repo", sess, false)?
+
+        let (pc, pj) = run_projects_list("/data", true)
+        assert pc == 0u8
+        assert pj.contains("\"name\":\"Alpha\"")
+        assert pj.contains("\"session_count\":1")
+
+        let (ptc, pt) = run_projects_list("/data", false)
+        assert ptc == 0u8
+        assert pt.contains("Alpha (1 chats)")
+
+        let (sc, sj) = run_sessions_list("/data", "/repo", true)
+        assert sc == 0u8
+        assert sj.contains("\"id\":\"chat-1\"")
+        assert sj.contains("\"project\":\"Alpha\"")
+        assert sj.contains("Review README")
+    }
+}
+
 test "setup hosted provider returns unverified JSON" {
     let cfg = agent_harness.config.default_config()
     cfg.provider = "openrouter"
@@ -63,8 +149,12 @@ test "setup hosted provider returns unverified JSON" {
     assert j.contains("\"provider\":\"openrouter\"")
 }
 
-test "validate_ask_prompt rejects empty" {
+test "validate_ask_prompt rejects empty and encode_ask_json formats tps" {
     let res = try validate_ask_prompt("   ")
     assert res.is_err()
     assert validate_ask_prompt("hello")? == "hello"
+    let u = agent_harness.contracts.TokenUsage { input_tokens: 10u64, output_tokens: 20u64, decoding_tps_x10: 245u64 }
+    let j = encode_ask_json("dflash", "ok\n", u)
+    assert j.contains("\"decoding_tps\":24.5")
+    assert j.contains("\"output_tokens\":20")
 }
