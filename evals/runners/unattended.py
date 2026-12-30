@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import time
 
-import run as base
-from terminal import Terminal, available, sandbox
-from grading import isolated_verify
-from suite import public_scenario
+from runners import interactive as base
+from sandbox.terminal import Terminal, available, sandbox
+from grader.verify import isolated_verify
+from tasks.suite import public_scenario
 
 
 def review_text(report, events):

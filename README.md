@@ -20,7 +20,7 @@
 
 <img src="docs/demo-tui.gif" alt="On-device Lemonade session showing the 6-tab TUI, hardware-ranked model picker, file read tool call, live tok/s telemetry, Projects, Logs, and Settings" width="100%">
 
-[View the still](docs/demo-tui.png) · [Record this demo](docs/guides/demo.md) · [Compare local models](evals/npu.md)
+[View the still](docs/demo-tui.png) · [Record this demo](docs/guides/demo.md) · [Compare local models](evals/reports/npu.md)
 
 </div>
 
@@ -186,7 +186,7 @@ src/
     ├── logs/                # Logs tab with stats strip and detail inspector
     ├── settings/            # Settings tab with swatches and model-fit rationale
     └── tests/               # deterministic tab, editor, chat, and journey tests
-evals/                       # real model trials and independent grading
+evals/                       # black-box harness: tasks/, sandbox/, grader/, runners/, reports/, profiles/, tests/
 scripts/                     # verify, release, demo, dev, and install scripts
 docs/                        # architecture notes, design decisions, and guides
 ```

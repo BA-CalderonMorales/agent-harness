@@ -1,4 +1,4 @@
-.PHONY: help build run check lint test eval-test verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
+.PHONY: help build run check lint test eval-gate eval-live eval-ab verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
 
 BLOOD ?= $(shell command -v blood 2>/dev/null || echo $(HOME)/.blood/bin/blood)
 BINARY_NAME := agent-harness
@@ -16,7 +16,9 @@ help:
 	@printf '  make check            Typecheck and ownership-check the package\n'
 	@printf '  make lint             Run lint checks across src/\n'
 	@printf '  make test             Run the test suite\n'
-	@printf '  make eval-test        Run real-binary PTY eval suite (Linux bwrap)\n'
+	@printf '  make eval-gate        Deterministic black-box PTY eval gate (Linux bwrap)\n'
+	@printf '  make eval-live        Live unattended evals (CASE=..., MODEL=..., TIMEOUT=...)\n'
+	@printf '  make eval-ab          Paired binary A/B gate (BASELINE=..., CANDIDATE=...)\n'
 	@printf '  make verify-structure Check <= 400-line cap and domain layout (strict)\n'
 	@printf '  make verify           Run verify-structure, check, and test\n'
 	@printf '  make bench            Run release micro-benchmarks\n'
@@ -75,14 +77,25 @@ test:
 	}
 	@printf '[ok] Tests passed\n'
 
-eval-test: build
-	@printf '==> Running real-binary eval suite\n'
+eval-gate: build
+	@printf '==> Running black-box PTY eval gate\n'
 	@AH_EVAL_TEST_BINARY="$(CURDIR)/build/$(BINARY_NAME)" PYTHONPATH=evals python3 -m unittest discover -s evals/tests -p 'test_*.py' -v || { \
 		status=$$?; \
-		printf '\n[fail] Eval suite failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Eval gate failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
-	@printf '[ok] Eval suite passed\n'
+	@printf '[ok] Eval gate passed\n'
+
+eval-live: build
+	@printf '==> Running live unattended evals\n'
+	@python3 evals/runners/interactive.py run $(or $(CASE),greeting coding) --unattended --model "$(or $(MODEL),qwen3.5-dflash2-4b-FLM)" --timeout "$(or $(TIMEOUT),120)"
+
+eval-ab:
+	@if [ -z "$(strip $(BASELINE))" ] || [ -z "$(strip $(CANDIDATE))" ]; then \
+		printf 'usage: make eval-ab BASELINE=/path/to/a CANDIDATE=/path/to/b [RUN_ARGS="--repeats 2"]\n'; \
+		exit 1; \
+	fi
+	@python3 evals/runners/campaign.py --baseline "$(BASELINE)" --candidate "$(CANDIDATE)" $(RUN_ARGS)
 
 verify-structure:
 	@printf '==> Checking file structure (<= 400 lines, clean domain folders)\n'

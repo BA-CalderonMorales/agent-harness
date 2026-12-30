@@ -9,9 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-spec = importlib.util.spec_from_file_location("eval_cli", Path(__file__).resolve().parent.parent / "run.py")
-runner = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(runner)
+from runners import interactive as runner
 
 SOLUTION = 'def normalize_name(value):\n    return " ".join(word.capitalize() for word in value.split())\n'
 
@@ -67,7 +65,7 @@ class EvalCliTests(unittest.TestCase):
     def test_no_arguments_prints_help(self):
         code, out, _ = self.invoke(FakeInfra(self))
         self.assertEqual(code, 0)
-        self.assertIn("usage: python evals/run.py", out)
+        self.assertIn("usage: python3 evals/runners/interactive.py", out)
         self.assertIn("run --all", out)
         self.assertIn("does not automate", out)
 

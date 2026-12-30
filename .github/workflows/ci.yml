@@ -78,7 +78,7 @@ jobs:
           blood build --release -o build/agent-harness
 
       - name: Require working isolation
-        run: PYTHONPATH=evals python3 -c 'from terminal import available; available()'
+        run: PYTHONPATH=evals python3 -c 'from sandbox.terminal import available; available()'
 
       - name: Run evaluation and security regressions
         run: PYTHONPATH=evals AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" python3 -m unittest discover -s evals/tests -p 'test_*.py' -v

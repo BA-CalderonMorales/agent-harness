@@ -21,8 +21,8 @@ import termios
 import tempfile
 import time
 from urllib.parse import urlsplit
-from resources import Meter, profile, command_prefix
-from protocol import parse_event
+from sandbox.resources import Meter, profile, command_prefix
+from sandbox.protocol import parse_event
 
 
 def sandbox(case_dir, command, network=True):

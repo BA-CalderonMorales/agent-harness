@@ -1,8 +1,8 @@
 import json
 import subprocess
 import unittest
-from capture import bounded_capture
-from protocol import parse_event, MAX_RECORD
+from sandbox.capture import bounded_capture
+from sandbox.protocol import parse_event, MAX_RECORD
 
 
 class CaptureTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class CaptureTests(unittest.TestCase):
         import os
         import tempfile
         from pathlib import Path
-        from run import snapshot
+        from runners.interactive import snapshot
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             os.mkfifo(root / "pipe")

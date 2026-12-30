@@ -16,8 +16,12 @@ import sys
 import tempfile
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[1]
-CASES = json.loads((ROOT / "evals/cases.json").read_text())
+_EVALS_ROOT = str(Path(__file__).resolve().parents[1])
+if _EVALS_ROOT not in sys.path:
+    sys.path.insert(0, _EVALS_ROOT)
+
+ROOT = Path(__file__).resolve().parents[2]
+CASES = json.loads((ROOT / "evals/tasks/cases.json").read_text())
 RESULTS = ROOT / "evals/results"
 DEFAULT_MODEL = "gemma4-it-12b-FLM"
 ENDPOINT = "http://127.0.0.1:13305/v1"
@@ -140,7 +144,7 @@ def verify(workspace, case, before, command_prefix=None):
                 command = ([*command_prefix, "/usr/bin/python3"] if command_prefix is not None
                            else [sys.executable])
                 if command_prefix is not None:
-                    from capture import bounded_capture
+                    from sandbox.capture import bounded_capture
                     proc = bounded_capture([*command, "-m", "unittest", "-v"], cwd=workspace,
                                            env=sanitized_env(), timeout=10)
                 else:
@@ -461,17 +465,17 @@ def save_atomic(path, payload):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="python evals/run.py",
+        prog="python3 evals/runners/interactive.py",
         description="Capability checks against the real Agent-Harness TUI, with saved output for human review.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=("cases: " + ", ".join(CASES) + "\n\nexamples:\n"
-                "  python evals/run.py list\n"
-                "  python evals/run.py run coding\n"
-                "  python evals/run.py run coding recovery\n"
-                "  python evals/run.py run --all\n"
-                "  python evals/run.py run --all --unattended\n"
-                "  python evals/run.py review evals/results/<batch>/<case>/report.json\n"
-                "  python evals/run.py coding          # same as: run coding\n\n"
+                "  python3 evals/runners/interactive.py list\n"
+                "  python3 evals/runners/interactive.py run coding\n"
+                "  python3 evals/runners/interactive.py run coding recovery\n"
+                "  python3 evals/runners/interactive.py run --all\n"
+                "  python3 evals/runners/interactive.py run --all --unattended\n"
+                "  python3 evals/runners/interactive.py review evals/results/<batch>/<case>/report.json\n"
+                "  python3 evals/runners/interactive.py coding          # same as: run coding\n\n"
                 "Each case gets a fresh fixture, settings, home and session directory.\n"
                 "By default you paste the prompt, approve work, and quit the app.\n"
                 "--all alone only queues cases; it does not automate the TUI or model.\n"
@@ -518,7 +522,7 @@ def main(argv=None):
             print(f"{name}: {resolve_prompt(case['prompt'])}")
             if case.get("follow_up"):
                 print(f"  follow-up: {resolve_prompt(case['follow_up'])}")
-        print(f"\n{len(CASES)} cases. Run one: python evals/run.py run <case>. "
+        print(f"\n{len(CASES)} cases. Run one: python3 evals/runners/interactive.py run <case>. "
               "Interactive only; --all queues cases but does not drive them.")
         return 0
     try:
@@ -529,7 +533,7 @@ def main(argv=None):
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.unattended:
-        from unattended import run_batch as run_unattended
+        from runners.unattended import run_batch as run_unattended
         summary = run_unattended(selection, args.model, args.prepare_only, args.timeout)
     else:
         summary = run_batch(selection, args.model, args.prepare_only)

@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-import unattended
+from runners import unattended
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -156,8 +156,8 @@ class JourneyTests(unittest.TestCase):
         self.assertIsNotNone(report["driver_shutdown_exit_code"])
 
     def test_varied_families_use_real_tui_and_private_host_checks(self):
-        from suite import scenario, FAMILIES
-        from test_suite import SOLUTIONS
+        from tasks.suite import scenario, FAMILIES
+        from tests.test_tasks import SOLUTIONS
         for family in FAMILIES:
             with self.subTest(family=family):
                 case = scenario(family, 7)
