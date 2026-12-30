@@ -1,0 +1,344 @@
+namespace agent_harness.tui
+
+// Pure key reducer for the Approval Dialog (Review beat).
+// Returns .Some((decision, suggest_note)) when the user finishes choosing.
+pub fn step_approval_key(
+    mut st: ApprovalDialogState,
+    key: Key,
+) -> Option<(agent_harness.contracts.ApprovalDecision, str)> {
+    if st.suggest_mode {
+        match key {
+            .Enter => return .Some((.RejectAll, st.suggest_buf.trim())),
+            .Esc => { st.suggest_mode = false; st.suggest_buf = ""; return .None },
+            .Backspace => {
+                if !st.suggest_buf.is_empty() {
+                    let cut = st.suggest_buf.floor_char_boundary(st.suggest_buf.len() - 1u64)
+                    st.suggest_buf = st.suggest_buf[0..cut].clone()
+                }
+                return .None
+            },
+            .Char { text } => { st.suggest_buf = "${st.suggest_buf}${text}"; return .None },
+            _ => return .None,
+        }
+    }
+    match key {
+        .Esc => .Some((.Reject, "")),
+        .Up | .Left => { st.selected = if st.selected == 0u64 { 3u64 } else { st.selected - 1u64 }; .None },
+        .Down | .Right => { st.selected = (st.selected + 1u64) % 4u64; .None },
+        .Enter => match st.selected {
+            0u64 => .Some((.Approve, "")),
+            1u64 => .Some((.ApproveAll, "")),
+            2u64 => .Some((.Reject, "")),
+            _ => { st.suggest_mode = true; .None },
+        },
+        .Char { text } => match text {
+            "j" => { st.scroll = st.scroll + 1u64; .None },
+            "k" => { if st.scroll > 0u64 { st.scroll = st.scroll - 1u64 }; .None },
+            "a" | "1" => .Some((.Approve, "")),
+            "A" | "2" => .Some((.ApproveAll, "")),
+            "r" | "3" => .Some((.Reject, "")),
+            "R" | "4" => { st.suggest_mode = true; .None },
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+pub fn build_live_permission_context(state: TuiState) -> agent_harness.permissions.PermissionContext {
+    let pctx = agent_harness.permissions.empty_context()
+    for pat in state.cfg.always_allow {
+        pctx.always_allow_rules.push(agent_harness.permissions.PermissionRule {
+            tool_name: pat.clone(), rule_content: "", behavior: .Allow, source: .ProjectSettings,
+        })
+    }
+    for pat in state.cfg.always_deny {
+        pctx.always_deny_rules.push(agent_harness.permissions.PermissionRule {
+            tool_name: pat.clone(), rule_content: "", behavior: .Deny, source: .ProjectSettings,
+        })
+    }
+    match state.agent_mode {
+        .Auto => { pctx.mode = .DontAsk },
+        .Plan => { pctx.mode = .Default },
+        .Manual => { pctx.mode = .Default },
+        .Chat => { pctx.mode = .Default },
+    }
+    pctx
+}
+
+pub fn sessions_root(cfg: agent_harness.config.LayeredConfig) -> str needs { std.sys.Env } {
+    if !cfg.session_dir.is_empty() { return cfg.session_dir.clone() }
+    agent_harness.config.data_sessions()
+}
+
+pub fn refresh_saved_sessions(mut state: TuiState) needs { std.sys.Fs, std.sys.Env } {
+    let root = sessions_root(state.cfg)
+    let paths_res: Result<Vec<str>, str> = try {
+        .Ok(agent_harness.state.list_project_sessions(root, state.cwd)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let items: Vec<SessionListItem> = Vec.new()
+    if paths_res is .Ok(paths) {
+        let i = paths.len()
+        loop {
+            if i == 0u64 || items.len() >= 30u64 { break }
+            i = i - 1u64
+            let p = paths[i]
+            let s_res: Result<agent_harness.state.Session, str> = try {
+                .Ok(agent_harness.state.load_session(p)?)
+            } catch {
+                agent_harness.contracts.HarnessError { message } => .Err(message),
+            }
+            if s_res is .Ok(s) {
+                items.push(SessionListItem {
+                    id: s.id,
+                    path: p.clone(),
+                    model: s.model,
+                    turns: s.turns,
+                    msg_count: s.messages.len(),
+                    updated_at: s.updated_at,
+                })
+            }
+        }
+    }
+    state.saved_sessions = items
+}
+
+pub fn save_active_session(mut state: TuiState, force_rewrite: bool) needs { std.sys.Fs, std.sys.Env } {
+    if state.session.messages.is_empty() && !force_rewrite { return }
+    let root = sessions_root(state.cfg)
+    let res: Result<str, str> = try {
+        .Ok(agent_harness.state.save_session(root, state.cwd, state.session, force_rewrite)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if res is .Err(m) {
+        flash(mut state, "save failed: ${m}", "error")
+    }
+}
+
+pub fn load_saved_session(mut state: TuiState, path: str) needs { std.sys.Fs } {
+    let s_res: Result<agent_harness.state.Session, str> = try {
+        .Ok(agent_harness.state.load_session(path)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match s_res {
+        .Err(m) => flash(mut state, "load failed: ${m}", "error"),
+        .Ok(sess) => {
+            state.transcript = Vec.new()
+            for m in sess.messages {
+                for b in m.content {
+                    match b {
+                        .Text { text } => state.transcript.push(TranscriptItem { who: m.role.as_str(), text: text.clone() }),
+                        .ToolUse { name, input_json, .. } => state.transcript.push(TranscriptItem {
+                            who: "tool", text: "→ ${name} ${input_json}", is_tool: true,
+                            tool_name: name.clone(), tool_summary: input_json.clone(), is_error: false,
+                        }),
+                        .ToolResult { content, is_error, .. } => state.transcript.push(TranscriptItem {
+                            who: "tool", text: content.clone(), is_tool: true,
+                            tool_name: "result", tool_summary: content.clone(), is_error,
+                        }),
+                        .Thinking { .. } => {},
+                    }
+                }
+            }
+            state.session = sess
+            switch_view(mut state, .Chat)
+            flash(mut state, "loaded session ${state.session.id}", "success")
+        },
+    }
+}
+
+pub fn persist_setting(state: TuiState, key: str, val: str) needs { std.sys.Fs } {
+    if state.cfg_home.is_empty() { return }
+    let patches: Vec<agent_harness.config.SettingPatch> = Vec.new()
+    let val_res: Result<agent_harness.config.SettingPatch, str> = try {
+        .Ok(agent_harness.config.validate_setting(key, val)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if val_res is .Ok(p) {
+        patches.push(p)
+        try {
+            agent_harness.config.save_user_settings_patch(state.cfg_home, patches)?
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => (),
+        }
+    }
+}
+
+// Live effect layers connecting agent_harness.loop directly to the TUI!
+layer LiveOpenAiStream(base_url: str, api_key: str, timeout_secs: u64): agent_harness.contracts.LlmProvider needs { std.sys.Net, std.sys.Dns, std.sys.Process, agent_harness.contracts.EventSink } {
+    fn stream(req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        agent_harness.http.chat_completion_streaming(base_url, api_key, req, timeout_secs)?
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } {
+        agent_harness.http.list_models(base_url, api_key, timeout_secs)?
+    }
+}
+
+layer TuiCancel: agent_harness.contracts.CancelToken needs { std.sys.Stdio, std.sys.Poll } {
+    fn is_cancelled() -> bool {
+        poll_cancel_nonblocking()
+    }
+}
+
+layer TuiAudit(buf: std.sync.Shared<std.sync.Mutex<Vec<agent_harness.contracts.AuditEntry>>>): agent_harness.contracts.AuditLog {
+    fn record(entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {
+        buf.with_mutex { mut v => v.push(entry.clone()) }
+    }
+}
+
+struct LiveRenderSnap {
+    text_buf: str = "",
+    thinking_buf: str = "",
+    beat: LoopBeat = .Ask,
+    events: Vec<agent_harness.contracts.StreamEvent> = Vec.new(),
+}
+
+layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveRenderSnap>>): agent_harness.contracts.EventSink {
+    fn emit(ev: agent_harness.contracts.StreamEvent) {
+        snap.with_mutex { mut s =>
+            match ev {
+                .RequestStart => { s.beat = .Ask; s.text_buf = ""; s.thinking_buf = "" },
+                .ThinkingDelta { delta } => { s.beat = .Plan; s.thinking_buf = "${s.thinking_buf}${delta}" },
+                .TextDelta { delta } => { s.beat = .Try; s.text_buf = "${s.text_buf}${delta}" },
+                _ => s.events.push(ev.clone()),
+            }
+        }
+    }
+}
+
+// Synchronous algebraic-effect ApprovalGate: zero goroutines, zero channels,
+// zero overlapping approval dialogs!
+layer InteractiveApprovalGate(sz: Size, pal: Palette): agent_harness.contracts.ApprovalGate needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll } {
+    fn request_approval(cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        let dialog = ApprovalDialogState { cmd: cmd.clone(), selected: 0u64, scroll: 0u64, suggest_mode: false, suggest_buf: "" }
+        loop {
+            let cur_sz = term_size()
+            let frame = render_approval_overlay(dialog, cur_sz, pal)
+            write_out("\x1b[2J${frame}\x1b[?25l")
+            let key = read_key_polled(cur_sz)
+            if key == .CtrlC || key == .Dead { return .Reject }
+            if step_approval_key(mut dialog, key) is .Some((dec, _)) {
+                return dec
+            }
+        }
+    }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+}
+
+pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
+    switch_view(mut state, .Chat)
+    state.beat = .Ask
+    let user_msg = agent_harness.contracts.Message.text_msg(.User, prompt)
+    state.transcript.push(TranscriptItem { who: "you", text: prompt.clone() })
+    state.session.add_message(move user_msg, "")
+
+    let tools = if state.agent_mode == .Chat {
+        Vec.new()
+    } else {
+        agent_harness.tools.builtin_tool_specs()
+    }
+    let sys_prompt = if state.agent_mode == .Plan {
+        "You are a careful coding assistant in PLAN mode. Outline steps before proposing changes."
+    } else {
+        "You are a concise, accurate coding assistant."
+    }
+    let params = agent_harness.loop.QueryParams {
+        messages: state.session.messages.clone(),
+        system_prompt: sys_prompt,
+        system_context: Map.new(),
+        tools,
+        model: state.cfg.model.clone(),
+        max_output_tokens: state.cfg.max_tokens,
+        temperature: state.cfg.temperature,
+        temperature_set: state.cfg.temperature_set,
+        reasoning_effort: if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort.clone() },
+        max_turns: 16u64,
+        max_tool_calls: state.max_tool_calls,
+        prompt_tokens: 120u64,
+    }
+    let perm = build_live_permission_context(state)
+    let todos: Vec<agent_harness.tools.TodoItem> = Vec.new()
+    let todo_shared = std.sync.Shared.new_mutex(todos)
+    let audit_buf = std.sync.Shared.new_mutex(Vec.new())
+    let snap = std.sync.Shared.new_mutex(LiveRenderSnap {})
+    let base_url = state.cfg.endpoint_url.clone()
+    let api_key = state.cfg.api_key.clone()
+    let timeout = state.cfg.http_timeout_secs
+    let cwd = state.cwd.clone()
+    let sz = state.last_size
+    let pal = state.palette.clone()
+
+    let res = provide {
+        TuiLiveEvents(snap),
+        LiveOpenAiStream(base_url, api_key, timeout),
+        agent_harness.tools.WorkspaceTools(cwd, todo_shared),
+        InteractiveApprovalGate(sz, pal),
+        TuiCancel,
+        TuiAudit(audit_buf),
+    } {
+        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
+    }
+
+    let entries = audit_buf.with_mutex { mut v => v.clone() }
+    let reasoning = snap.with_mutex { mut s => s.thinking_buf.clone() }
+    std.sync.Shared.release_mutex(move snap)
+    std.sync.Shared.release_mutex(move audit_buf)
+    std.sync.Shared.release_mutex(move todo_shared)
+
+    for e in entries { state.audit_log.push(e.clone()) }
+    if !entries.is_empty() && state.tab_activity.len() > 3u64 {
+        let _ = try { std.Vec.replace(mut state.tab_activity, 3u64, true)?; () } catch { std.NotFound => () }
+    }
+    let prev_len = state.session.messages.len()
+    let i = prev_len
+    loop {
+        if i >= res.messages.len() { break }
+        let m = res.messages[i]
+        state.session.add_message(move m.clone(), "")
+        for b in m.content {
+            match b {
+                .ToolUse { name, input_json, .. } => {
+                    state.transcript.push(TranscriptItem {
+                        who: "tool", text: "→ ${name} ${input_json}", is_tool: true,
+                        tool_name: name.clone(), tool_summary: input_json.clone(), is_error: false,
+                    })
+                },
+                .ToolResult { content, is_error, .. } => {
+                    state.transcript.push(TranscriptItem {
+                        who: "tool", text: content.clone(), is_tool: true,
+                        tool_name: "result", tool_summary: content.clone(), is_error,
+                    })
+                },
+                .Text { text } => {
+                    if m.role == .Assistant {
+                        state.transcript.push(TranscriptItem { who: "assistant", text: text.clone(), reasoning: reasoning.clone() })
+                    }
+                },
+                .Thinking { .. } => {},
+            }
+        }
+        i = i + 1u64
+    }
+    state.cost_input_tokens = state.cost_input_tokens + res.usage.input_tokens
+    state.cost_output_tokens = state.cost_output_tokens + res.usage.output_tokens
+    state.beat = .Idle
+    match res.terminal.reason {
+        .Complete => {
+            state.provider_health = "ready"
+            flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success")
+        },
+        .UserInterrupt => flash(mut state, "cancelled", "warning"),
+        .Error => {
+            let err_s = res.terminal.error ?? "request failed"
+            state.transcript.push(TranscriptItem { who: "system", text: "error: ${err_s} (try /demo for offline walkthrough)" })
+            flash(mut state, err_s, "error")
+        },
+        other => flash(mut state, "stopped: ${other.as_str()}", "warning"),
+    }
+    save_active_session(mut state, false)
+    refresh_saved_sessions(mut state)
+}

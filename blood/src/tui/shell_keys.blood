@@ -1,0 +1,360 @@
+namespace agent_harness.tui
+
+// Pure key dispatcher powering both the real TTY loop and deterministic journey tests.
+// Returns .Some(prompt) when the user submits a chat message for live LLM execution.
+pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
+    // Active overlay owns all keys.
+    match state.overlay {
+        .Help { scroll } => {
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down => { state.overlay = .Help { scroll: scroll + 1u64 } },
+                .Up => { state.overlay = .Help { scroll: if scroll > 0u64 { scroll - 1u64 } else { 0u64 } } },
+                .Char { text } => {
+                    if text == "?" || text == "q" { state.overlay = .None }
+                    else if text == "j" { state.overlay = .Help { scroll: scroll + 1u64 } }
+                    else if text == "k" && scroll > 0u64 { state.overlay = .Help { scroll: scroll - 1u64 } }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .Palette { state: pst_ro } => {
+            let pst = pst_ro.clone()
+            let matches = agent_harness.commands.filter_commands(pst.query)
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down | .CtrlN => {
+                    pst.selected = if matches.is_empty() { 0u64 } else { (pst.selected + 1u64) % matches.len() }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Up | .CtrlP => {
+                    pst.selected = if matches.is_empty() { 0u64 } else if pst.selected == 0u64 { matches.len() - 1u64 } else { pst.selected - 1u64 }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Backspace => {
+                    if !pst.query.is_empty() {
+                        let cut = pst.query.floor_char_boundary(pst.query.len() - 1u64)
+                        pst.query = pst.query[0..cut].clone()
+                        pst.selected = 0u64
+                    }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Enter => {
+                    state.overlay = .None
+                    if !matches.is_empty() {
+                        let chosen = matches[pst.selected % matches.len()].name.clone()
+                        let _ = apply_command(mut state, chosen)
+                    }
+                },
+                .Char { text } => {
+                    pst.query = "${pst.query}${text}"
+                    pst.selected = 0u64
+                    state.overlay = .Palette { state: pst }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .ModelPicker { state: mst_ro } => {
+            let mst = mst_ro.clone()
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down | .Char { text: "j" } => {
+                    mst.selected = if mst.items.is_empty() { 0u64 } else { (mst.selected + 1u64) % mst.items.len() }
+                    state.overlay = .ModelPicker { state: mst }
+                },
+                .Up | .Char { text: "k" } => {
+                    mst.selected = if mst.items.is_empty() { 0u64 } else if mst.selected == 0u64 { mst.items.len() - 1u64 } else { mst.selected - 1u64 }
+                    state.overlay = .ModelPicker { state: mst }
+                },
+                .Enter => {
+                    state.overlay = .None
+                    if !mst.items.is_empty() {
+                        let chosen = mst.items[mst.selected % mst.items.len()].clone()
+                        let _ = apply_command(mut state, "/model ${chosen}")
+                    }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .ProviderPicker { state: prst_ro } => {
+            let prst = prst_ro.clone()
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down | .Char { text: "j" } => {
+                    prst.selected = if prst.items.is_empty() { 0u64 } else { (prst.selected + 1u64) % prst.items.len() }
+                    state.overlay = .ProviderPicker { state: prst }
+                },
+                .Up | .Char { text: "k" } => {
+                    prst.selected = if prst.items.is_empty() { 0u64 } else if prst.selected == 0u64 { prst.items.len() - 1u64 } else { prst.selected - 1u64 }
+                    state.overlay = .ProviderPicker { state: prst }
+                },
+                .Enter => {
+                    state.overlay = .None
+                    if !prst.items.is_empty() {
+                        let chosen = prst.items[prst.selected % prst.items.len()].clone()
+                        let _ = apply_command(mut state, "/provider ${chosen}")
+                    }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .Approval { state: ast_ro } => {
+            let ast = ast_ro.clone()
+            if step_approval_key(mut ast, key) is .Some((dec, note)) {
+                state.overlay = .None
+                state.beat = .Idle
+                let msg = if note.is_empty() { "approval: ${dec.as_str()}" } else { "approval: ${dec.as_str()} (${note})" }
+                flash(mut state, msg, "info")
+            } else {
+                state.overlay = .Approval { state: ast }
+            }
+            return .None
+        },
+        .None => {},
+    }
+
+    // Global chords.
+    match key {
+        .CtrlP => { state.overlay = .Palette { state: PaletteState {} }; return .None },
+        .CtrlR => { let _ = apply_command(mut state, "/effort"); return .None },
+        .CtrlC => {
+            if state.view == .Chat && !state.editor.text.is_empty() {
+                state.editor.clear()
+                flash(mut state, "Input cleared. Press Ctrl+C again to quit.", "info")
+            } else {
+                state.should_quit = true
+            }
+            return .None
+        },
+        _ => {},
+    }
+
+    // Insert mode in Chat.
+    if state.view == .Chat && state.mode == .Insert {
+        let showing_sug = state.editor.text.starts_with("/")
+        match key {
+            .Esc => { state.mode = .Normal; return .None },
+            .ShiftTab => {
+                apply_agent_mode(mut state, state.agent_mode.next())
+                flash(mut state, state.agent_mode.description(), "info")
+                return .None
+            },
+            .CtrlN => {
+                if showing_sug { state.suggestions_idx = state.suggestions_idx + 1u64 }
+                return .None
+            },
+            .Tab => {
+                if showing_sug {
+                    let matches = agent_harness.commands.filter_commands(state.editor.text)
+                    if !matches.is_empty() {
+                        let pick = matches[state.suggestions_idx % matches.len()].name.clone()
+                        state.editor.text = "${pick} "
+                        state.editor.cursor = state.editor.text.len()
+                        state.suggestions_idx = 0u64
+                    }
+                } else {
+                    switch_view(mut state, View.from_index(state.view.index() + 1u64))
+                }
+                return .None
+            },
+            .Backspace => { state.editor.backspace(); state.suggestions_idx = 0u64; return .None },
+            .Delete => { state.editor.delete_fwd(); return .None },
+            .Left => { state.editor.move_left(); return .None },
+            .Right => { state.editor.move_right(); return .None },
+            .Home => { state.editor.cursor = 0u64; return .None },
+            .End => { state.editor.cursor = state.editor.text.len(); return .None },
+            .Up => {
+                if !state.input_history.is_empty() {
+                    let idx = match state.history_idx {
+                        .None => state.input_history.len() - 1u64,
+                        .Some(i) => if i > 0u64 { i - 1u64 } else { 0u64 },
+                    }
+                    state.history_idx = .Some(idx)
+                    state.editor.text = state.input_history[idx].clone()
+                    state.editor.cursor = state.editor.text.len()
+                }
+                return .None
+            },
+            .Down => {
+                if state.history_idx is .Some(i) {
+                    if i + 1u64 < state.input_history.len() {
+                        state.history_idx = .Some(i + 1u64)
+                        state.editor.text = state.input_history[i + 1u64].clone()
+                        state.editor.cursor = state.editor.text.len()
+                    } else {
+                        state.history_idx = .None
+                        state.editor.clear()
+                    }
+                }
+                return .None
+            },
+            .Enter => {
+                let submitted = state.editor.text.trim()
+                state.editor.clear()
+                state.suggestions_idx = 0u64
+                state.history_idx = .None
+                if submitted.is_empty() { return .None }
+                state.input_history.push(submitted.clone())
+                if submitted.starts_with("/") {
+                    let _ = apply_command(mut state, submitted)
+                    return .None
+                }
+                return .Some(submitted)
+            },
+            .Char { text } => {
+                state.editor.insert_str(text)
+                state.suggestions_idx = 0u64
+                return .None
+            },
+            _ => return .None,
+        }
+    }
+
+    // Normal mode across all 5 tabs.
+    match key {
+        .Tab => { switch_view(mut state, View.from_index(state.view.index() + 1u64)) },
+        .ShiftTab => { switch_view(mut state, View.from_index(state.view.index() + 4u64)) },
+        .CtrlU => { state.scroll = state.scroll + 5u64 },
+        .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 } },
+        .Esc => {
+            if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
+            else if state.home_delete_confirm.is_some() { state.home_delete_confirm = .None }
+            else if state.sessions_delete_confirm.is_some() { state.sessions_delete_confirm = .None }
+        },
+        .Enter => handle_normal_enter(mut state),
+        .Up | .Char { text: "k" } => handle_normal_move(mut state, false),
+        .Down | .Char { text: "j" } => handle_normal_move(mut state, true),
+        .Char { text } => match text {
+            "1" => switch_view(mut state, .Home),
+            "2" => switch_view(mut state, .Chat),
+            "3" => switch_view(mut state, .Sessions),
+            "4" => switch_view(mut state, .Logs),
+            "5" => switch_view(mut state, .Settings),
+            "?" => { state.overlay = .Help { scroll: 0u64 } },
+            ":" => { state.overlay = .Palette { state: PaletteState {} } },
+            "i" => { switch_view(mut state, .Chat) },
+            "/" => { switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64 },
+            "t" => { state.tools_collapsed = !state.tools_collapsed; flash(mut state, if state.tools_collapsed { "tools collapsed" } else { "tools expanded" }, "info") },
+            "p" => {
+                if state.view == .Home {
+                    state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                }
+            },
+            "n" => { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) },
+            "g" => { state.scroll = 9999u64 },
+            "G" => { state.scroll = 0u64 },
+            "q" => {
+                if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
+                else { state.should_quit = true }
+            },
+            " " => { if state.view == .Settings { cycle_selected_setting(mut state) } },
+            _ => {
+                if state.view == .Chat { flash(mut state, "Navigate mode — press i to type", "info") }
+            },
+        },
+        _ => {},
+    }
+    .None
+}
+
+priv fn handle_normal_move(mut state: TuiState, down: bool) {
+    match state.view {
+        .Home => {
+            let max_i = 2u64 + state.saved_sessions.len()
+            if down { if state.home_cursor < max_i { state.home_cursor = state.home_cursor + 1u64 } }
+            else { if state.home_cursor > 0u64 { state.home_cursor = state.home_cursor - 1u64 } }
+        },
+        .Sessions => {
+            let n = state.saved_sessions.len()
+            if n == 0u64 { return }
+            if down { if state.sessions_cursor + 1u64 < n { state.sessions_cursor = state.sessions_cursor + 1u64 } }
+            else { if state.sessions_cursor > 0u64 { state.sessions_cursor = state.sessions_cursor - 1u64 } }
+        },
+        .Logs => {
+            let n = state.audit_log.len()
+            if n == 0u64 { return }
+            if down { if state.logs_cursor + 1u64 < n { state.logs_cursor = state.logs_cursor + 1u64 } }
+            else { if state.logs_cursor > 0u64 { state.logs_cursor = state.logs_cursor - 1u64 } }
+        },
+        .Settings => {
+            let n = settings_entries(state).len()
+            if down { if state.settings_cursor + 1u64 < n { state.settings_cursor = state.settings_cursor + 1u64 } }
+            else { if state.settings_cursor > 0u64 { state.settings_cursor = state.settings_cursor - 1u64 } }
+        },
+        .Chat => {
+            if down { if state.scroll > 0u64 { state.scroll = state.scroll - 1u64 } }
+            else { state.scroll = state.scroll + 1u64 }
+        },
+    }
+}
+
+priv fn handle_normal_enter(mut state: TuiState) {
+    match state.view {
+        .Home => {
+            if state.home_cursor == 0u64 { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) }
+            else if state.home_cursor == 2u64 {
+                state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+            }
+        },
+        .Logs => {
+            if !state.audit_log.is_empty() { state.logs_detail_open = !state.logs_detail_open }
+        },
+        .Settings => cycle_selected_setting(mut state),
+        _ => {},
+    }
+}
+
+pub fn cycle_selected_setting(mut state: TuiState) {
+    let entries = settings_entries(state)
+    if state.settings_cursor >= entries.len() { return }
+    let key = entries[state.settings_cursor].key.clone()
+    match key {
+        "permission_mode" => {
+            let next: agent_harness.config.PermissionMode = match state.cfg.permission_mode {
+                .ReadOnly => .WorkspaceWrite,
+                .WorkspaceWrite => .DangerFullAccess,
+                .DangerFullAccess => .ReadOnly,
+            }
+            state.cfg.permission_mode = next
+            flash(mut state, "permission_mode = ${next.as_str()}", "success")
+        },
+        "execution_mode" => {
+            let next: agent_harness.permissions.ExecutionMode = if state.approval_state.mode == .Interactive { .Yolo } else { .Interactive }
+            state.approval_state.mode = next
+            flash(mut state, "execution_mode = ${next.as_str()}", "success")
+        },
+        "reasoning_effort" => { let _ = apply_command(mut state, "/effort") },
+        "theme" => { let _ = apply_command(mut state, "/theme") },
+        "reduced_motion" => {
+            state.reduced_motion = !state.reduced_motion
+            state.cfg.reduced_motion = state.reduced_motion
+            flash(mut state, "reduced_motion = ${if state.reduced_motion { "on" } else { "off" }}", "success")
+        },
+        "persona" => {
+            let list = agent_harness.config.valid_personas()
+            let idx: u64 = 0u64
+            let i: u64 = 0u64
+            loop {
+                if i >= list.len() { break }
+                if list[i] == state.session.persona { idx = (i + 1u64) % list.len(); break }
+                i = i + 1u64
+            }
+            state.session.persona = list[idx].clone()
+            flash(mut state, "persona = ${state.session.persona}", "success")
+        },
+        "provider" => {
+            state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+        },
+        "model" => {
+            let items: Vec<str> = Vec.new()
+            items.push(state.cfg.model.clone())
+            items.push(agent_harness.config.default_model_for_provider(state.cfg.provider))
+            state.overlay = .ModelPicker { state: PickerState { title: "Select Model", items, selected: 0u64 } }
+        },
+        _ => {},
+    }
+}

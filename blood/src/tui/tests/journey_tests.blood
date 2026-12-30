@@ -1,0 +1,144 @@
+namespace agent_harness.tui
+
+priv fn assert_frame_bounds(st: TuiState, sz: Size) {
+    let frame = render_frame(st, sz)
+    let lines = frame.split("\r\n")
+    assert lines.len() == sz.rows
+    for ln in lines {
+        let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+        assert visible_width(clean) <= sz.cols
+    }
+}
+
+test "frame invariant holds across all 5 tabs and all overlays at 40x15, 80x24, 120x30" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    let st = new_tui_state(cfg, "/home/developer/very/deep/workspace/agent-harness", true, Size { cols: 80u64, rows: 24u64 })
+    st.git_branch = "feat/blood-rewrite"
+    let _ = apply_command(mut st, "/demo")
+
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+
+    for sz in sizes {
+        let vi: u64 = 0u64
+        loop {
+            if vi >= 5u64 { break }
+            st.overlay = .None
+            switch_view(mut st, View.from_index(vi))
+            assert_frame_bounds(st, sz)
+            vi = vi + 1u64
+        }
+        st.overlay = .Help { scroll: 0u64 }
+        assert_frame_bounds(st, sz)
+        st.overlay = .Palette { state: PaletteState { query: "m", selected: 0u64 } }
+        assert_frame_bounds(st, sz)
+        st.overlay = .ProviderPicker { state: PickerState { title: "Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+        assert_frame_bounds(st, sz)
+        st.overlay = .Approval { state: ApprovalDialogState {
+            cmd: agent_harness.contracts.CommandInfo { id: "1", tool_name: "bash", display_name: "bash", command: "rm -rf tmp/cache", description: "remove temp dir", is_destructive: true },
+        } }
+        assert_frame_bounds(st, sz)
+    }
+}
+
+test "end-to-end TUI user journey across tabs, mode ring, autocomplete, logs, settings, palette" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    assert st.view == .Home
+
+    // Home -> Chat (2)
+    let _ = step_key(mut st, .Char { text: "2" })
+    assert st.view == .Chat
+    assert st.mode == .Insert
+
+    // Shift+Tab cycles manual -> auto -> plan -> chat -> manual
+    st.agent_mode = .Manual
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Auto
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Plan
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Chat
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Manual
+
+    // Slash autocomplete: /them + Tab -> /theme
+    let _ = step_key(mut st, .Char { text: "/" })
+    let _ = step_key(mut st, .Char { text: "t" })
+    let _ = step_key(mut st, .Char { text: "h" })
+    let _ = step_key(mut st, .Tab)
+    assert st.editor.text.starts_with("/theme")
+
+    // Apply theme directly
+    st.editor.text = "/theme ember"
+    st.editor.cursor = st.editor.text.len()
+    let _ = step_key(mut st, .Enter)
+    assert st.theme_name == "ember"
+
+    // Run /demo -> populates Chat and Logs
+    st.editor.text = "/demo"
+    st.editor.cursor = 5u64
+    let _ = step_key(mut st, .Enter)
+    assert st.audit_log.len() == 4u64
+
+    // Normal mode -> toggle tool collapse -> Logs tab + inspect detail
+    let _ = step_key(mut st, .Esc)
+    assert st.mode == .Normal
+    assert st.tools_collapsed
+    let _ = step_key(mut st, .Char { text: "t" })
+    assert !st.tools_collapsed
+
+    let _ = step_key(mut st, .Char { text: "4" })
+    assert st.view == .Logs
+    let _ = step_key(mut st, .Enter)
+    assert st.logs_detail_open
+    let _ = step_key(mut st, .Esc)
+    assert !st.logs_detail_open
+
+    // Settings tab toggle
+    let _ = step_key(mut st, .Char { text: "5" })
+    assert st.view == .Settings
+    let rm_idx: u64 = 8u64
+    st.settings_cursor = rm_idx
+    let _ = step_key(mut st, .Enter)
+    assert st.reduced_motion
+
+    // Command palette + Help + back to Home
+    let _ = step_key(mut st, .CtrlP)
+    assert st.overlay is .Palette { .. }
+    let _ = step_key(mut st, .Esc)
+    assert st.overlay is .None
+    let _ = step_key(mut st, .Char { text: "?" })
+    assert st.overlay is .Help { .. }
+    let _ = step_key(mut st, .Esc)
+    let _ = step_key(mut st, .Char { text: "1" })
+    assert st.view == .Home
+}
+
+test "approval dialog supports Approve, ApproveAll, Reject, and Reject+Suggest" {
+    let cmd = agent_harness.contracts.CommandInfo { id: "c1", tool_name: "bash", display_name: "bash", command: "echo ok", is_destructive: true }
+    let a1 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a1, .Char { text: "a" }) == .Some((.Approve, ""))
+
+    let a2 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a2, .Char { text: "2" }) == .Some((.ApproveAll, ""))
+
+    let a3 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a3, .Esc) == .Some((.Reject, ""))
+
+    let a4 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a4, .Char { text: "R" }).is_none()
+    assert a4.suggest_mode
+    let _ = step_approval_key(mut a4, .Char { text: "u" })
+    let _ = step_approval_key(mut a4, .Char { text: "s" })
+    let _ = step_approval_key(mut a4, .Char { text: "e" })
+    assert step_approval_key(mut a4, .Enter) == .Some((.RejectAll, "use"))
+}
+
+test "reduced motion renders identical consecutive frames" {
+    let cfg = agent_harness.config.default_config()
+    cfg.reduced_motion = true
+    let st = new_tui_state(cfg, "/repo", true, Size { cols: 80u64, rows: 24u64 })
+    let f1 = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    let f2 = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert f1 == f2
+}

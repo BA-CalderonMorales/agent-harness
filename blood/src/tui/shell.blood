@@ -346,6 +346,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
         let sz = term_size()
         let st = new_tui_state(cfg, cwd, false, sz)
+        st.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
         write_out("${render_frame(st, sz)}\n")
         return 0u8
     }
@@ -353,6 +354,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
     state.cfg_home = agent_harness.config.config_home()
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
+    refresh_saved_sessions(mut state)
     let raw_mode = raw_enter()
     alt_enter()
     defer alt_leave()
@@ -365,30 +367,27 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
         write_out(settled)
         if state.should_quit { break }
         let key = read_key_polled(cur_sz)
-        match key {
-            .CtrlC | .CtrlD | .Dead => break,
-            .Resized => { state.last_painted = .None },
-            .Esc => { state.overlay = .None; state.mode = .Normal },
-            .Char { text } => {
-                if state.mode == .Normal {
-                    if text == "1" { switch_view(mut state, .Home) }
-                    else if text == "2" { switch_view(mut state, .Chat) }
-                    else if text == "3" { switch_view(mut state, .Sessions) }
-                    else if text == "4" { switch_view(mut state, .Logs) }
-                    else if text == "5" { switch_view(mut state, .Settings) }
-                    else if text == "i" { switch_view(mut state, .Chat) }
-                    else if text == "q" { break }
-                } else { state.editor.insert_str(text) }
-            },
-            .Backspace => { state.editor.backspace() },
-            .Enter => {
-                let s = state.editor.text.clone()
-                state.editor.clear()
-                let _ = apply_command(mut state, s)
-            },
-            _ => {},
+        if key == .Dead { break }
+        if key == .Resized { state.last_painted = .None; continue }
+        let prev_view = state.view
+        let prev_theme = state.theme_name.clone()
+        let prev_perm = state.cfg.permission_mode
+        let prev_exec = state.approval_state.mode
+        let prev_eff = state.cfg.effort.clone()
+        let prev_rm = state.reduced_motion
+        if step_key(mut state, key) is .Some(prompt) {
+            run_live_turn(mut state, prompt)
         }
+        if state.view != prev_view && (state.view == .Sessions || state.view == .Home) {
+            refresh_saved_sessions(mut state)
+        }
+        if state.theme_name != prev_theme { persist_setting(state, "theme", state.theme_name) }
+        if state.cfg.permission_mode != prev_perm { persist_setting(state, "permission_mode", state.cfg.permission_mode.as_str()) }
+        if state.approval_state.mode != prev_exec { persist_setting(state, "execution_mode", state.approval_state.mode.as_str()) }
+        if state.cfg.effort != prev_eff && !state.cfg.effort.is_empty() { persist_setting(state, "reasoning_effort", state.cfg.effort) }
+        if state.reduced_motion != prev_rm { persist_setting(state, "reduced_motion", if state.reduced_motion { "on" } else { "off" }) }
     }
+    save_active_session(mut state, false)
     write_out("\x1b[?25h")
     if raw_mode is .Some(m) { raw_leave(m) }
     0u8
