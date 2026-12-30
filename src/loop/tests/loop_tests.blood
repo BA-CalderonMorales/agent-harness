@@ -446,3 +446,43 @@ test "compact_messages anchors summary as User role for strict chat templates" {
         assert out.messages[0u64].first_text().contains("[Earlier conversation summarized]:")
     }
 }
+
+test "build_workspace_context lists sorted files and caps AGENTS.md deterministically" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.new()?
+        defer tmp.close_quiet()
+        let root = tmp.path()
+        std.sys.write_text(std.path.join(root, "zeta.txt"), "z")?
+        std.sys.write_text(std.path.join(root, "alpha.txt"), "a")?
+        std.sys.Fs.make_dir_all(std.path.join(root, ".git"))?
+        std.sys.Fs.make_dir_all(std.path.join(root, "src"))?
+        let big = ""
+        let i: u64 = 0u64
+        loop {
+            if i >= 200u64 { break }
+            big = "${big}rule line ${i} for repo.\n"
+            i = i + 1u64
+        }
+        std.sys.write_text(std.path.join(root, "AGENTS.md"), big)?
+
+        let ctx1 = build_workspace_context(root)
+        let ctx2 = build_workspace_context(root)
+        let files = ctx1.lookup("workspace_files") ?? ""
+        assert files.contains("alpha.txt")
+        assert files.contains("zeta.txt")
+        assert files.contains("src/")
+        assert !files.contains(".git")
+        let instr = ctx1.lookup("project_instructions") ?? ""
+        assert instr.contains("Source: AGENTS.md")
+        assert instr.contains("[truncated; read file for full instructions]")
+        assert instr.len() < 3200u64
+        assert files == (ctx2.lookup("workspace_files") ?? "")
+        assert instr == (ctx2.lookup("project_instructions") ?? "")
+
+        let params = base_params("hi")
+        params.system_context = ctx1
+        let req = build_llm_request(params, new_loop_state(params))
+        assert req.system_prompt.contains("<project_instructions>")
+        assert req.system_prompt.contains("<workspace_files>")
+    }
+}

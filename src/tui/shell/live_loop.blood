@@ -259,7 +259,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         let params = agent_harness.loop.QueryParams {
             messages: state.session.messages.clone(),
             system_prompt: sys_prompt,
-            system_context: Map.new(),
+            system_context: agent_harness.loop.build_workspace_context(cwd),
             tools,
             model: state.cfg.model.clone(),
             max_output_tokens: state.cfg.max_tokens,

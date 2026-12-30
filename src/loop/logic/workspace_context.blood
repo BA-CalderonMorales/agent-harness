@@ -1,0 +1,81 @@
+namespace agent_harness.loop
+
+pub const MAX_WORKSPACE_FILES: u64 = 24u64
+pub const MAX_PROJECT_INSTRUCTIONS_BYTES: u64 = 3000u64
+
+priv fn is_ignored_top_entry(name: str) -> bool {
+    name == ".git" || name == "node_modules" || name == "build"
+        || name == ".blood-store" || name == "__pycache__"
+}
+
+// Deterministic workspace metadata injected into LlmRequest.system_context.
+// Intentionally excludes timestamps and volatile state so prompt caches stay stable.
+pub fn build_workspace_context(cwd: str) -> Map<str, str> needs { std.sys.Fs, std.sys.Process } {
+    let ctx: Map<str, str> = Map.new()
+
+    // 1. Sorted top-level workspace entries (capped at MAX_WORKSPACE_FILES).
+    let listed: Result<Vec<str>, str> = try {
+        let entries = std.sys.Fs.list(cwd)?
+        let names: Vec<str> = Vec.new()
+        for e in entries {
+            if is_ignored_top_entry(e.name) { continue }
+            if e.kind == .Dir {
+                names.push("${e.name}/")
+            } else {
+                names.push(e.name.clone())
+            }
+        }
+        names.sort()
+        .Ok(names)
+    } catch {
+        std.sys.IoError { .. } => .Err(""),
+    }
+    if listed is .Ok(names) && !names.is_empty() {
+        let shown: Vec<str> = Vec.new()
+        let i: u64 = 0u64
+        loop {
+            if i >= names.len() || i >= MAX_WORKSPACE_FILES { break }
+            shown.push(names[i].clone())
+            i = i + 1u64
+        }
+        let body = std.text.join(shown, "\n")
+        if names.len() > MAX_WORKSPACE_FILES {
+            body = "${body}\n... (+${names.len() - MAX_WORKSPACE_FILES} more)"
+        }
+        ctx.insert("workspace_files", body)
+    }
+
+    // 2. Git branch and dirty count (when inside a git repository).
+    if agent_harness.commands.git_branch(cwd) is .Some(branch) {
+        let dirty = agent_harness.commands.git_dirty_count(cwd)
+        ctx.insert("git", "branch: ${branch} (dirty: ${dirty})")
+    }
+
+    // 3. Repository instructions file in priority order.
+    let candidates: Vec<str> = Vec.new()
+    candidates.push("AGENTS.md")
+    candidates.push(".agent-harness.md")
+    candidates.push("CLAUDE.md")
+    for fname in candidates {
+        let full = std.path.join(cwd, fname)
+        let text_opt: Option<str> = try {
+            .Some(std.sys.Fs.read_text(full)?)
+        } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => .None,
+        }
+        if text_opt is .Some(raw) {
+            let trimmed = raw.trim()
+            if !trimmed.is_empty() {
+                let body = if trimmed.len() > MAX_PROJECT_INSTRUCTIONS_BYTES {
+                    let cut = trimmed.floor_char_boundary(MAX_PROJECT_INSTRUCTIONS_BYTES)
+                    "${trimmed[0..cut]}\n[truncated; read file for full instructions]"
+                } else {
+                    trimmed
+                }
+                ctx.insert("project_instructions", "Source: ${fname}\n${body}")
+                break
+            }
+        }
+    }
+    ctx
+}
