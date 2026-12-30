@@ -1,8 +1,8 @@
 namespace agent_harness.tui
 
 // Pure key dispatcher powering both the real TTY loop and deterministic journey tests.
-// Returns .Some(prompt) when the user submits a chat message for live LLM execution.
-pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
+// Returns .Some(action) when a key triggers a host effect (LLM call, fs, git, probe).
+pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
     // Active overlay owns all keys.
     match state.overlay {
         .Help { scroll } => {
@@ -44,7 +44,9 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
                     state.overlay = .None
                     if !matches.is_empty() {
                         let chosen = matches[pst.selected % matches.len()].name.clone()
-                        let _ = apply_command(mut state, chosen)
+                        if apply_command(mut state, chosen) {
+                            return .Some(.RunSlash { raw: chosen })
+                        }
                     }
                 },
                 .Char { text } => {
@@ -200,10 +202,12 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
                 if submitted.is_empty() { return .None }
                 state.input_history.push(submitted.clone())
                 if submitted.starts_with("/") {
-                    let _ = apply_command(mut state, submitted)
+                    if apply_command(mut state, submitted) {
+                        return .Some(.RunSlash { raw: submitted })
+                    }
                     return .None
                 }
-                return .Some(submitted)
+                return .Some(.SendPrompt { prompt: submitted })
             },
             .Char { text } => {
                 state.editor.insert_str(text)
@@ -225,7 +229,7 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
             else if state.home_delete_confirm.is_some() { state.home_delete_confirm = .None }
             else if state.sessions_delete_confirm.is_some() { state.sessions_delete_confirm = .None }
         },
-        .Enter => handle_normal_enter(mut state),
+        .Enter => return handle_normal_enter(mut state),
         .Up | .Char { text: "k" } => handle_normal_move(mut state, false),
         .Down | .Char { text: "j" } => handle_normal_move(mut state, true),
         .Char { text } => match text {
@@ -239,12 +243,60 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<str> {
             "i" => { switch_view(mut state, .Chat) },
             "/" => { switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64 },
             "t" => { state.tools_collapsed = !state.tools_collapsed; flash(mut state, if state.tools_collapsed { "tools collapsed" } else { "tools expanded" }, "info") },
+            "e" => {
+                if state.view == .Home || state.view == .Sessions {
+                    return .Some(.ExportSession)
+                }
+            },
+            "d" => {
+                if state.view == .Home && state.home_cursor >= 3u64 {
+                    let idx = state.home_cursor - 3u64
+                    if idx < state.saved_sessions.len() {
+                        if state.saved_sessions[idx].id == state.session.id {
+                            flash(mut state, "cannot delete active session", "warning")
+                        } else {
+                            state.home_delete_confirm = .Some(idx)
+                        }
+                    }
+                } else if state.view == .Sessions && state.sessions_cursor < state.saved_sessions.len() {
+                    if state.saved_sessions[state.sessions_cursor].id == state.session.id {
+                        flash(mut state, "cannot delete active session", "warning")
+                    } else {
+                        state.sessions_delete_confirm = .Some(state.sessions_cursor)
+                    }
+                }
+            },
+            "y" => {
+                if state.view == .Home {
+                    if state.home_delete_confirm is .Some(idx) {
+                        state.home_delete_confirm = .None
+                        if idx < state.saved_sessions.len() {
+                            return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() })
+                        }
+                    }
+                } else if state.view == .Sessions {
+                    if state.sessions_delete_confirm is .Some(idx) {
+                        state.sessions_delete_confirm = .None
+                        if idx < state.saved_sessions.len() {
+                            return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() })
+                        }
+                    }
+                }
+            },
             "p" => {
                 if state.view == .Home {
                     state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
                 }
             },
-            "n" => { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) },
+            "n" => {
+                if state.home_delete_confirm.is_some() || state.sessions_delete_confirm.is_some() {
+                    state.home_delete_confirm = .None
+                    state.sessions_delete_confirm = .None
+                } else {
+                    let _ = apply_command(mut state, "/clear")
+                    switch_view(mut state, .Chat)
+                }
+            },
             "g" => { state.scroll = 9999u64 },
             "G" => { state.scroll = 0u64 },
             "q" => {
@@ -292,12 +344,26 @@ priv fn handle_normal_move(mut state: TuiState, down: bool) {
     }
 }
 
-priv fn handle_normal_enter(mut state: TuiState) {
+priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
     match state.view {
         .Home => {
-            if state.home_cursor == 0u64 { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) }
-            else if state.home_cursor == 2u64 {
+            if state.home_cursor == 0u64 {
+                let _ = apply_command(mut state, "/clear")
+                switch_view(mut state, .Chat)
+            } else if state.home_cursor == 1u64 {
+                return .Some(.ExportSession)
+            } else if state.home_cursor == 2u64 {
                 state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+            } else {
+                let idx = state.home_cursor - 3u64
+                if idx < state.saved_sessions.len() {
+                    return .Some(.LoadSession { path: state.saved_sessions[idx].path.clone() })
+                }
+            }
+        },
+        .Sessions => {
+            if state.sessions_cursor < state.saved_sessions.len() {
+                return .Some(.LoadSession { path: state.saved_sessions[state.sessions_cursor].path.clone() })
             }
         },
         .Logs => {
@@ -306,55 +372,5 @@ priv fn handle_normal_enter(mut state: TuiState) {
         .Settings => cycle_selected_setting(mut state),
         _ => {},
     }
-}
-
-pub fn cycle_selected_setting(mut state: TuiState) {
-    let entries = settings_entries(state)
-    if state.settings_cursor >= entries.len() { return }
-    let key = entries[state.settings_cursor].key.clone()
-    match key {
-        "permission_mode" => {
-            let next: agent_harness.config.PermissionMode = match state.cfg.permission_mode {
-                .ReadOnly => .WorkspaceWrite,
-                .WorkspaceWrite => .DangerFullAccess,
-                .DangerFullAccess => .ReadOnly,
-            }
-            state.cfg.permission_mode = next
-            flash(mut state, "permission_mode = ${next.as_str()}", "success")
-        },
-        "execution_mode" => {
-            let next: agent_harness.permissions.ExecutionMode = if state.approval_state.mode == .Interactive { .Yolo } else { .Interactive }
-            state.approval_state.mode = next
-            flash(mut state, "execution_mode = ${next.as_str()}", "success")
-        },
-        "reasoning_effort" => { let _ = apply_command(mut state, "/effort") },
-        "theme" => { let _ = apply_command(mut state, "/theme") },
-        "reduced_motion" => {
-            state.reduced_motion = !state.reduced_motion
-            state.cfg.reduced_motion = state.reduced_motion
-            flash(mut state, "reduced_motion = ${if state.reduced_motion { "on" } else { "off" }}", "success")
-        },
-        "persona" => {
-            let list = agent_harness.config.valid_personas()
-            let idx: u64 = 0u64
-            let i: u64 = 0u64
-            loop {
-                if i >= list.len() { break }
-                if list[i] == state.session.persona { idx = (i + 1u64) % list.len(); break }
-                i = i + 1u64
-            }
-            state.session.persona = list[idx].clone()
-            flash(mut state, "persona = ${state.session.persona}", "success")
-        },
-        "provider" => {
-            state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
-        },
-        "model" => {
-            let items: Vec<str> = Vec.new()
-            items.push(state.cfg.model.clone())
-            items.push(agent_harness.config.default_model_for_provider(state.cfg.provider))
-            state.overlay = .ModelPicker { state: PickerState { title: "Select Model", items, selected: 0u64 } }
-        },
-        _ => {},
-    }
+    .None
 }

@@ -354,6 +354,9 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
     state.cfg_home = agent_harness.config.config_home()
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
+    if agent_harness.config.is_local_provider(cfg.provider) {
+        state.provider_health = agent_harness.http.probe_local(cfg.endpoint_url, cfg.model).state.as_str()
+    }
     refresh_saved_sessions(mut state)
     let raw_mode = raw_enter()
     alt_enter()
@@ -375,8 +378,8 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
         let prev_exec = state.approval_state.mode
         let prev_eff = state.cfg.effort.clone()
         let prev_rm = state.reduced_motion
-        if step_key(mut state, key) is .Some(prompt) {
-            run_live_turn(mut state, prompt)
+        if step_key(mut state, key) is .Some(action) {
+            run_host_action(mut state, action)
         }
         if state.view != prev_view && (state.view == .Sessions || state.view == .Home) {
             refresh_saved_sessions(mut state)

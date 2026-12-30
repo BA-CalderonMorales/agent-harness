@@ -264,3 +264,12 @@ pub enum Key {
     Resized,
     Dead,
 }
+
+@derive(Eq, Show)
+pub enum HostAction {
+    SendPrompt { prompt: str },
+    RunSlash { raw: str },
+    LoadSession { path: str },
+    DeleteSession { path: str },
+    ExportSession,
+}

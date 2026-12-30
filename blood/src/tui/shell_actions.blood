@@ -1,0 +1,237 @@
+namespace agent_harness.tui
+
+pub fn run_host_action(mut state: TuiState, action: HostAction) needs { std.sys.Host } {
+    match action {
+        .SendPrompt { prompt } => run_live_turn(mut state, prompt),
+        .LoadSession { path } => load_saved_session(mut state, path),
+        .DeleteSession { path } => handle_delete_session(mut state, path),
+        .ExportSession => { let _ = handle_export(mut state, "") },
+        .RunSlash { raw } => handle_host_slash(mut state, raw),
+    }
+}
+
+pub fn handle_delete_session(mut state: TuiState, path: str) needs { std.sys.Fs, std.sys.Env } {
+    let del_res: Result<(), str> = try {
+        std.sys.Fs.remove(path)?
+        .Ok(())
+    } catch {
+        std.sys.IoError { .. } => .Err("failed to delete session"),
+    }
+    match del_res {
+        .Err(m) => flash(mut state, m, "error"),
+        .Ok(()) => {
+            refresh_saved_sessions(mut state)
+            if state.sessions_cursor >= state.saved_sessions.len() && state.sessions_cursor > 0u64 {
+                state.sessions_cursor = state.saved_sessions.len() - 1u64
+            }
+            if state.home_cursor > 2u64 + state.saved_sessions.len() {
+                state.home_cursor = 2u64 + state.saved_sessions.len()
+            }
+            flash(mut state, "deleted session", "success")
+        },
+    }
+}
+
+pub fn handle_export(mut state: TuiState, args: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let parts = args.trim().split(" ")
+    let format = "text"
+    let out_path = ""
+    let i: u64 = 0u64
+    loop {
+        if i >= parts.len() { break }
+        let tok = parts[i].trim()
+        if tok.is_empty() { i = i + 1u64; continue }
+        if tok == "--format" && i + 1u64 < parts.len() {
+            format = parts[i + 1u64].trim()
+            i = i + 2u64
+            continue
+        }
+        if (tok == "markdown" || tok == "md" || tok == "json" || tok == "text") && out_path.is_empty() {
+            format = tok.clone()
+        } else {
+            out_path = tok.clone()
+        }
+        i = i + 1u64
+    }
+    let ext = if format == "markdown" || format == "md" {
+        "md"
+    } else if format == "json" {
+        "jsonl"
+    } else {
+        "txt"
+    }
+    let short_id = if state.session.id.len() > 8u64 { state.session.id[0..8u64].clone() } else { state.session.id.clone() }
+    let file_name = if out_path.is_empty() { "session-${short_id}.${ext}" } else { out_path }
+    let full = if file_name.starts_with("/") { file_name.clone() } else { std.path.join(state.cwd, file_name) }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let payload = agent_harness.commands.export_session_text(state.session, format, state.cfg.api_key, home)
+    let w_res: Result<(), str> = try {
+        std.sys.write_text(full, payload)?
+        .Ok(())
+    } catch {
+        std.sys.IoError { .. } => .Err("failed to write ${file_name}"),
+    }
+    match w_res {
+        .Err(m) => {
+            flash(mut state, m, "error")
+            ""
+        },
+        .Ok(()) => {
+            state.transcript.push(TranscriptItem { who: "system", text: "Exported redacted transcript to ${file_name}" })
+            flash(mut state, "exported ${file_name}", "success")
+            full
+        },
+    }
+}
+
+priv fn handle_host_slash(mut state: TuiState, raw: str) needs { std.sys.Host } {
+    let input = raw.trim()
+    if input == "/export" { let _ = handle_export(mut state, ""); return }
+    if input.starts_with("/export ") {
+        let _ = handle_export(mut state, input[8..input.len()].trim())
+        return
+    }
+    if input == "/diff" {
+        switch_view(mut state, .Chat)
+        let summary = agent_harness.commands.git_diff_summary(state.cwd)
+        state.transcript.push(TranscriptItem { who: "system", text: "git diff --stat\n${summary}" })
+        flash(mut state, "diff updated", "info")
+        return
+    }
+    if input == "/commit" {
+        flash(mut state, "usage: /commit <message>", "warning")
+        return
+    }
+    if input.starts_with("/commit ") {
+        switch_view(mut state, .Chat)
+        let msg = input[8..input.len()].trim()
+        let res: Result<str, str> = try {
+            .Ok(agent_harness.commands.git_commit(state.cwd, msg)?)
+        } catch {
+            agent_harness.contracts.HarnessError { message } => .Err(message),
+        }
+        match res {
+            .Ok(out) => {
+                state.git_branch = agent_harness.commands.git_branch(state.cwd) ?? state.git_branch
+                state.transcript.push(TranscriptItem { who: "system", text: out })
+                flash(mut state, "committed changes", "success")
+            },
+            .Err(m) => {
+                state.transcript.push(TranscriptItem { who: "system", text: "commit error: ${m}" })
+                flash(mut state, m, "error")
+            },
+        }
+        return
+    }
+    if input == "/compact" {
+        switch_view(mut state, .Chat)
+        let before = state.session.estimate_tokens()
+        let (cleared_msgs, cleared_n, _) = agent_harness.loop.clear_stale_tool_results(state.session.messages, agent_harness.loop.TOOL_CLEARING_KEEP_RECENT)
+        if cleared_n > 0u64 {
+            state.session.messages = cleared_msgs
+            let after = state.session.estimate_tokens()
+            save_active_session(mut state, true)
+            state.transcript.push(TranscriptItem { who: "system", text: "Cleared ${cleared_n} stale tool result(s): ${before} -> ${after} est. tokens." })
+            flash(mut state, "compacted ${cleared_n} stale result(s)", "success")
+        } else {
+            state.transcript.push(TranscriptItem { who: "system", text: "Nothing stale to clear (${state.session.messages.len()} msgs, ~${before} tokens)." })
+            flash(mut state, "nothing stale to compact", "info")
+        }
+        return
+    }
+    if input == "/diagnose" {
+        switch_view(mut state, .Chat)
+        let report = provide { agent_harness.contracts.SystemReadOnly } {
+            agent_harness.cli.render_diagnose()
+        }
+        state.transcript.push(TranscriptItem { who: "system", text: report })
+        flash(mut state, "diagnostic complete (ReadOnlyHost)", "info")
+        return
+    }
+    if input == "/doctor" {
+        switch_view(mut state, .Chat)
+        let lines: Vec<str> = Vec.new()
+        lines.push("Doctor")
+        lines.push("  workspace:  ${state.cwd}")
+        lines.push("  git branch: ${if state.git_branch.is_empty() { "(none)" } else { state.git_branch }}")
+        lines.push("  provider:   ${state.cfg.provider} (${state.cfg.endpoint_url})")
+        lines.push("  model:      ${state.cfg.model}")
+        if agent_harness.config.is_local_provider(state.cfg.provider) {
+            let probe = agent_harness.http.probe_local(state.cfg.endpoint_url, state.cfg.model)
+            state.provider_health = probe.state.as_str()
+            lines.push("  server:     [${probe.state.as_str()}] ${probe.detail}")
+        } else {
+            let key_ok = if state.cfg.api_key.is_empty() { "missing API key" } else { "API key present" }
+            lines.push("  auth:       ${key_ok}")
+        }
+        state.transcript.push(TranscriptItem { who: "system", text: std.text.join(lines, "\n") })
+        flash(mut state, "doctor check complete", "info")
+        return
+    }
+    if input.starts_with("/session load ") {
+        let id = input[14..input.len()].trim()
+        let root = sessions_root(state.cfg)
+        let p_res: Result<str, str> = try {
+            .Ok(agent_harness.state.find_session_by_prefix(root, state.cwd, id)?)
+        } catch {
+            agent_harness.contracts.HarnessError { message } => .Err(message),
+        }
+        match p_res {
+            .Ok(p) => load_saved_session(mut state, p),
+            .Err(m) => flash(mut state, m, "error"),
+        }
+        return
+    }
+    flash(mut state, "unknown command '${input}' — try /help", "warning")
+}
+
+pub fn cycle_selected_setting(mut state: TuiState) {
+    let entries = settings_entries(state)
+    if state.settings_cursor >= entries.len() { return }
+    let key = entries[state.settings_cursor].key.clone()
+    match key {
+        "permission_mode" => {
+            let next: agent_harness.config.PermissionMode = match state.cfg.permission_mode {
+                .ReadOnly => .WorkspaceWrite,
+                .WorkspaceWrite => .DangerFullAccess,
+                .DangerFullAccess => .ReadOnly,
+            }
+            state.cfg.permission_mode = next
+            flash(mut state, "permission_mode = ${next.as_str()}", "success")
+        },
+        "execution_mode" => {
+            let next: agent_harness.permissions.ExecutionMode = if state.approval_state.mode == .Interactive { .Yolo } else { .Interactive }
+            state.approval_state.mode = next
+            flash(mut state, "execution_mode = ${next.as_str()}", "success")
+        },
+        "reasoning_effort" => { let _ = apply_command(mut state, "/effort") },
+        "theme" => { let _ = apply_command(mut state, "/theme") },
+        "reduced_motion" => {
+            state.reduced_motion = !state.reduced_motion
+            state.cfg.reduced_motion = state.reduced_motion
+            flash(mut state, "reduced_motion = ${if state.reduced_motion { "on" } else { "off" }}", "success")
+        },
+        "persona" => {
+            let list = agent_harness.config.valid_personas()
+            let idx: u64 = 0u64
+            let i: u64 = 0u64
+            loop {
+                if i >= list.len() { break }
+                if list[i] == state.session.persona { idx = (i + 1u64) % list.len(); break }
+                i = i + 1u64
+            }
+            state.session.persona = list[idx].clone()
+            flash(mut state, "persona = ${state.session.persona}", "success")
+        },
+        "provider" => {
+            state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+        },
+        "model" => {
+            let items: Vec<str> = Vec.new()
+            items.push(state.cfg.model.clone())
+            items.push(agent_harness.config.default_model_for_provider(state.cfg.provider))
+            state.overlay = .ModelPicker { state: PickerState { title: "Select Model", items, selected: 0u64 } }
+        },
+        _ => {},
+    }
+}
