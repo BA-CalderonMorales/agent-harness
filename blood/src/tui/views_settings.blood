@@ -17,7 +17,7 @@ pub fn settings_entries(state: TuiState) -> Vec<SettingsEntry> {
     } else {
         "Active model ID. Press Enter/Space to pick from the server's live /models list."
     }
-    push_se(mut out, state, "provider", state.cfg.provider, "Connection", "LLM backend provider (local, lemonade, ollama, openai, openrouter, etc.).")
+    push_se(mut out, state, "provider", state.cfg.provider, "Connection", "LLM backend provider. Press Enter/Space to pick local or hosted.")
     push_se(mut out, state, "model", state.cfg.model, "Connection", model_rat)
     push_se(mut out, state, "endpoint_url", state.cfg.endpoint_url, "Connection", "OpenAI-compatible base URL (set via provider switch or settings CLI).")
     push_se(mut out, state, "permission_mode", state.cfg.permission_mode.as_str(), "Safety & Loop", "Controls whether tools can read only, write inside workspace, or run unrestricted.")
@@ -41,21 +41,49 @@ priv fn push_se(mut out: Vec<SettingsEntry>, state: TuiState, key: str, val: str
     })
 }
 
+pub fn reset_selected_setting(mut state: TuiState) {
+    let entries = settings_entries(state)
+    if state.settings_cursor >= entries.len() { return }
+    let key = entries[state.settings_cursor].key.clone()
+    let def = agent_harness.config.default_config()
+    match key {
+        "provider" => {
+            state.cfg.provider = def.provider
+            state.cfg.endpoint_url = def.endpoint_url
+            flash(mut state, "reset provider to ${state.cfg.provider}", "info")
+        },
+        "model" => { state.cfg.model = def.model; flash(mut state, "reset model to ${state.cfg.model}", "info") },
+        "permission_mode" => { state.cfg.permission_mode = def.permission_mode; flash(mut state, "reset permission_mode to ${state.cfg.permission_mode.as_str()}", "info") },
+        "execution_mode" => { state.approval_state.mode = .Interactive; flash(mut state, "reset execution_mode to interactive", "info") },
+        "reasoning_effort" => { state.cfg.effort = def.effort; flash(mut state, "reset reasoning_effort to ${state.cfg.effort}", "info") },
+        "persona" => { state.session.persona = "developer"; flash(mut state, "reset persona to developer", "info") },
+        "theme" => { apply_theme(mut state, "monokai"); flash(mut state, "reset theme to monokai", "info") },
+        "reduced_motion" => { state.reduced_motion = false; flash(mut state, "reset reduced_motion to off", "info") },
+        _ => flash(mut state, "edit ${key} via 'agent-harness settings set ${key} ...'", "info"),
+    }
+}
+
+priv fn theme_swatch(p: Palette) -> str {
+    "  ${paint(p, .Primary, "●")} ${paint(p, .Accent, "●")} ${paint(p, .Success, "●")} ${paint(p, .Warning, "●")}"
+}
+
 pub fn render_settings_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
     let p = state.palette
     let inset = chrome_inset(width)
     let pad = spaces(inset)
     let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
     let out: Vec<str> = Vec.new()
-    out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Settings")}  ${paint(p, .Dim, "(changes persist to user settings.json)")}", width))
+    let hw_tag = if state.hardware.ram_gb > 0u64 { "  ·  ${state.hardware.short_summary()}" } else { "" }
+    out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Settings")}  ${paint(p, .Dim, "(auto-saved${hw_tag})")}", width))
     out.push("")
 
     let entries = settings_entries(state)
     let sel_idx = if state.settings_cursor < entries.len() { state.settings_cursor } else { 0u64 }
     let body_cap = if height > 6u64 { height - 6u64 } else { 1u64 }
     let list_rows: Vec<str> = Vec.new()
+    let sel_row: u64 = 0u64
     let cur_cat = ""
-    let val_max = if iw > 34u64 { iw - 34u64 } else { 12u64 }
+    let val_max = if iw > 38u64 { iw - 38u64 } else { 12u64 }
     let i: u64 = 0u64
     loop {
         if i >= entries.len() { break }
@@ -66,16 +94,29 @@ pub fn render_settings_view(state: TuiState, width: u64, height: u64) -> Vec<str
             list_rows.push(paint(p, .BoldPrimary, cur_cat))
         }
         let sel = i == sel_idx
+        if sel { sel_row = list_rows.len() }
         let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
         let key_s = pad_cells(if sel { paint(p, .BoldAccent, e.key) } else { paint(p, .Info, e.key) }, 18u64)
+        let extra = if e.key == "theme" { theme_swatch(p) } else { "" }
         let val_s = clip_ellipsis(e.value, val_max)
-        list_rows.push(clip_to_width("${lead}${key_s} ${val_s}  ${paint(p, .Dim, "(${e.source})")}", iw))
+        list_rows.push(clip_to_width("${lead}${key_s} ${val_s}${extra}  ${paint(p, .Dim, "(${e.source})")}", iw))
         i = i + 1u64
     }
+
+    // Cursor-following scroll window so Appearance (theme, reduced_motion) stays visible at 80x24.
+    let win_start: u64 = if list_rows.len() > body_cap {
+        let target = if sel_row >= body_cap { sel_row + 1u64 - body_cap } else { 0u64 }
+        // Keep the category header directly above the selected row in view when possible.
+        if target > 0u64 && target == sel_row && sel_row >= 1u64 { target - 1u64 } else { target }
+    } else {
+        0u64
+    }
     let drawn: u64 = 0u64
-    for ln in list_rows {
-        if drawn >= body_cap { break }
-        out.push("${pad}${ln}")
+    let r = win_start
+    loop {
+        if r >= list_rows.len() || drawn >= body_cap { break }
+        out.push("${pad}${list_rows[r]}")
+        r = r + 1u64
         drawn = drawn + 1u64
     }
     loop {
@@ -87,10 +128,17 @@ pub fn render_settings_view(state: TuiState, width: u64, height: u64) -> Vec<str
     // Bottom rationale panel for focused setting.
     if sel_idx < entries.len() {
         let cur = entries[sel_idx]
+        let more_hint = if win_start > 0u64 && win_start + body_cap < list_rows.len() {
+            "  ${paint(p, .Muted, "↑↓ more")}"
+        } else if win_start > 0u64 {
+            "  ${paint(p, .Muted, "↑ more")}"
+        } else if win_start + body_cap < list_rows.len() {
+            "  ${paint(p, .Muted, "↓ more")}"
+        } else { "" }
         out.push("${pad}${paint(p, .Border, repeat_char("─", iw))}")
-        out.push(clip_to_width("${pad}${paint(p, .BoldText, cur.key)}  ${paint(p, .Muted, "· ${cur.category}")}", width))
+        out.push(clip_to_width("${pad}${paint(p, .BoldText, cur.key)}  ${paint(p, .Muted, "· ${cur.category}")}${more_hint}", width))
         out.push(clip_to_width("${pad}${paint(p, .Dim, clip_ellipsis(cur.rationale, iw))}", width))
     }
-    out.push(clip_to_width("${pad}${paint(p, .Dim, "j/k move · enter/space cycle or pick · 1-6 tabs · ? help")}", width))
+    out.push(clip_to_width("${pad}${paint(p, .Dim, "j/k move · enter/space cycle or pick · r reset · 1-6 tabs · ? help")}", width))
     out
 }

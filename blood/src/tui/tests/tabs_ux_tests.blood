@@ -69,3 +69,42 @@ test "Sessions supports live / search and p project filter cycling" {
     assert filtered_sessions(st).len() == 1u64
     assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/p2" })
 }
+
+test "Logs populates DETAIL from input_json, stats strip, <1ms, and wide split" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 112u64, rows: 26u64 })
+    st.audit_log.push(agent_harness.contracts.AuditEntry { event: "success", tool_call_id: "c1", tool_name: "read", input_json: "{\"file_path\":\"calc.py\"}", behavior: "allow", message: "", duration_ms: 0u64 })
+    st.audit_log.push(agent_harness.contracts.AuditEntry { event: "failure", tool_call_id: "c2", tool_name: "bash", input_json: "{\"command\":\"pytest\"}", behavior: "allow", message: "exit 1", duration_ms: 42u64 })
+    switch_view(mut st, .Logs)
+    let f = render_frame(st, Size { cols: 112u64, rows: 26u64 })
+    assert f.contains("1 ok")
+    assert f.contains("1 err")
+    assert f.contains("<1ms")
+    assert f.contains("calc.py")
+    assert f.contains("$ pytest")
+    assert f.contains("Event Detail")
+}
+
+test "Settings scrolls cleanly at 80x24 with swatches, provider picker, and reset" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Settings)
+    // Scroll to bottom (reduced_motion, index 8) -> Appearance, theme swatches & reduced_motion visible!
+    st.settings_cursor = 8u64
+    let f = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert f.contains("Appearance")
+    assert f.contains("theme")
+    assert f.contains("reduced_motion")
+    assert f.contains("● ● ● ●")
+    assert f.contains("↑ more")
+
+    // Enter on provider opens ProviderPicker; r resets theme.
+    st.settings_cursor = 0u64
+    let _ = step_key(mut st, .Enter)
+    assert st.overlay is .ProviderPicker { .. }
+    st.overlay = .None
+    apply_theme(mut st, "dracula")
+    st.settings_cursor = 7u64
+    let _ = step_key(mut st, .Char { text: "r" })
+    assert st.theme_name == "monokai"
+}

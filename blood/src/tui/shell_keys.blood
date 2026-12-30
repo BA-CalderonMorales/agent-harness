@@ -234,10 +234,17 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             "g" => { state.scroll = 9999u64 },
             "G" => { state.scroll = 0u64 },
             "q" => { if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false } else { state.should_quit = true } },
+            "r" => { if state.view == .Settings { reset_selected_setting(mut state) } },
             " " => {
                 if state.view == .Settings {
                     let entries = settings_entries(state)
-                    if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
+                    if state.settings_cursor < entries.len() {
+                        if entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
+                        if entries[state.settings_cursor].key == "provider" {
+                            state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                            return .None
+                        }
+                    }
                     cycle_selected_setting(mut state)
                 }
             },
@@ -363,8 +370,12 @@ priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
         },
         .Settings => {
             let entries = settings_entries(state)
-            if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" {
-                return .Some(.OpenModelPicker)
+            if state.settings_cursor < entries.len() {
+                if entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
+                if entries[state.settings_cursor].key == "provider" {
+                    state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                    return .None
+                }
             }
             cycle_selected_setting(mut state)
         },
