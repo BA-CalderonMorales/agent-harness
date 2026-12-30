@@ -163,6 +163,7 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                 }
                 return .None
             },
+            .AltEnter => { state.editor.insert_str("\n"); return .None },
             .Backspace => { state.editor.backspace(); state.suggestions_idx = 0u64; return .None },
             .Delete => { state.editor.delete_fwd(); return .None },
             .Left => { state.editor.move_left(); return .None },
@@ -225,7 +226,8 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
         .CtrlU => { state.scroll = state.scroll + 5u64 },
         .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 } },
         .Esc => {
-            if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
+            if state.view == .Chat && state.expanded_item_idx.is_some() { state.expanded_item_idx = .None }
+            else if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
             else if state.home_delete_confirm.is_some() { state.home_delete_confirm = .None }
             else if state.sessions_delete_confirm.is_some() { state.sessions_delete_confirm = .None }
         },
@@ -246,6 +248,8 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             "e" => {
                 if state.view == .Home || state.view == .Sessions {
                     return .Some(.ExportSession)
+                } else if state.view == .Chat {
+                    toggle_latest_expandable(mut state)
                 }
             },
             "d" => {
@@ -311,6 +315,24 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
         _ => {},
     }
     .None
+}
+
+priv fn toggle_latest_expandable(mut state: TuiState) {
+    if state.expanded_item_idx.is_some() {
+        state.expanded_item_idx = .None
+        return
+    }
+    let i = state.transcript.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        let item = state.transcript[i]
+        if item.is_tool || !item.reasoning.is_empty() {
+            state.expanded_item_idx = .Some(i)
+            return
+        }
+    }
+    flash(mut state, "nothing expandable in transcript", "info")
 }
 
 priv fn handle_normal_move(mut state: TuiState, down: bool) {

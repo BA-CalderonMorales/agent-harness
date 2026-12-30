@@ -1,0 +1,130 @@
+namespace agent_harness.tui
+
+test "chat composer matches Go styling without prompt glyph and wraps multiline drafts" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "ornith-q4"
+    let st = new_tui_state(cfg, "/home/dev/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+
+    // Empty state + placeholder + mode line below composer, no noisy prompt glyph.
+    let frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert frame.contains("Ready to help")
+    assert frame.contains("Ask anything, / for commands")
+    assert frame.contains("insert")
+    assert frame.contains("plan: read only")
+    assert !frame.contains("› ")
+
+    apply_agent_mode(mut st, .Manual)
+    let manual_frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert manual_frame.contains("manual: ask")
+
+    // Multi-line draft via Alt+Enter wraps and keeps cursor geometry synced.
+    let _ = step_key(mut st, .Char { text: "h" })
+    let _ = step_key(mut st, .Char { text: "i" })
+    let _ = step_key(mut st, .AltEnter)
+    let _ = step_key(mut st, .Char { text: "y" })
+    assert st.editor.text == "hi\ny"
+    let (lines, crow, ccol) = composer_wrap_and_cursor(st.editor.text, st.editor.cursor, 74u64, 5u64)
+    assert lines.len() == 2u64
+    assert crow == 1u64
+    assert ccol == 1u64
+
+    // Frame invariants across narrow/normal/wide panes.
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+    for sz in sizes {
+        let f = render_frame(st, sz)
+        let rows = f.split("\r\n")
+        assert rows.len() == sz.rows
+        for ln in rows {
+            let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+            assert visible_width(clean) <= sz.cols
+        }
+    }
+}
+
+test "chat bubbles show live working state, beat track only when active, and paired tool rows" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+
+    // Idle hides the beat track.
+    let idle = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert !idle.contains("Ask → Plan → Review → Try")
+
+    // Active turn shows live Agent spinner, phase, reasoning preview, and beat track.
+    st.transcript.push(TranscriptItem { who: "you", text: "refactor main" })
+    st.turn_active = true
+    st.beat = .Plan
+    st.live_phase = "Thinking"
+    st.turn_elapsed_ms = 1400u64
+    st.live_reasoning = "checking imports and types"
+    let live = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert live.contains("You")
+    assert live.contains("│ refactor main")
+    assert live.contains("Thinking")
+    assert live.contains("1.4s")
+    assert live.contains("checking imports")
+    assert live.contains("Plan")
+
+    // Paired streaming text shows writing caret.
+    st.live_text = "Done checking."
+    st.live_phase = "Writing"
+    let writing = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert writing.contains("Done checking.▍")
+
+    // Tool rows pair running -> done/error and todo_write renders checklist.
+    st.turn_active = false
+    st.transcript.push(TranscriptItem {
+        id: "t1", who: "tool", text: "1| hello", is_tool: true,
+        tool_name: "read", tool_detail: "a.txt", tool_status: "done", duration_ms: 120u64, is_error: false,
+    })
+    st.transcript.push(TranscriptItem {
+        id: "t2", who: "tool", text: "", is_tool: true,
+        tool_name: "todo_write", tool_detail: "1/2 complete",
+        tool_input_json: "{\"todos\":[{\"text\":\"edit\",\"status\":\"completed\"},{\"text\":\"test\",\"status\":\"in_progress\"}]}",
+        tool_status: "done", is_error: false,
+    })
+    let done = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert done.contains("Read File")
+    assert done.contains("a.txt")
+    assert done.contains("0.1s")
+    assert done.contains("✓ edit")
+    assert done.contains("→ test")
+
+    // 'e' in Normal mode expands the latest tool record; Esc closes it.
+    st.mode = .Normal
+    let _ = step_key(mut st, .Char { text: "e" })
+    assert st.expanded_item_idx == .Some(2u64)
+    let exp = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert exp.contains("esc to close")
+    let _ = step_key(mut st, .Esc)
+    assert st.expanded_item_idx.is_none()
+}
+
+test "append_paired_messages_to_transcript pairs ToolUse with ToolResult and preserves Thinking" {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "check"))
+    let ablocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    ablocks.push(.Thinking { thinking: "need to read", signature: "" })
+    ablocks.push(.Text { text: "Reading file." })
+    ablocks.push(.ToolUse { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: ablocks, timestamp: "", stop_reason: "tool_use", model: "" })
+    let rblocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    rblocks.push(.ToolResult { tool_use_id: "c1", content: "package main", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "u2", role: .User, content: rblocks, timestamp: "", stop_reason: "", model: "" })
+
+    let tr: Vec<TranscriptItem> = Vec.new()
+    append_paired_messages_to_transcript(mut tr, msgs, 0u64)
+    assert tr.len() == 3u64
+    assert tr[0u64].who == "you"
+    assert tr[1u64].who == "assistant"
+    assert tr[1u64].reasoning == "need to read"
+    assert tr[2u64].is_tool
+    assert tr[2u64].tool_name == "read"
+    assert tr[2u64].tool_detail == "main.go"
+    assert tr[2u64].text == "package main"
+    assert tr[2u64].tool_status == "done"
+}

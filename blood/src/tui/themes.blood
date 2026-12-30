@@ -30,6 +30,7 @@ pub enum Role {
     Border,
     Muted,
     BoldPrimary,
+    BoldSecondary,
     BoldAccent,
     BoldText,
 }
@@ -144,6 +145,7 @@ pub fn paint(palette: Palette, role: Role, text: str) -> str {
         .Border => ("", palette.border.clone()),
         .Muted => ("", palette.muted.clone()),
         .BoldPrimary => ("1;", palette.primary.clone()),
+        .BoldSecondary => ("1;", palette.secondary.clone()),
         .BoldAccent => ("1;", palette.accent.clone()),
         .BoldText => ("1;", palette.text.clone()),
     }

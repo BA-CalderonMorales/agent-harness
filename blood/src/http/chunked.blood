@@ -72,3 +72,36 @@ pub fn ChunkedDecoder.push(mut d: ChunkedDecoder, data: str) -> str fails { agen
     }
     try { out.to_str()? } catch { std.Malformed { .. } => fail agent_harness.contracts.harness_err("chunked body not valid UTF-8") }
 }
+
+pub fn wait_opt_poller(
+    mut poller_opt: Option<std.sys.Poller>,
+    mut events: Vec<std.sys.PollEvent>,
+    timeout_ns: u64,
+) -> u64 needs { std.sys.Poll } {
+    match move poller_opt {
+        .Some(p) => {
+            let mut_p = move p
+            let n = try {
+                std.sys.Poll.wait(mut mut_p, mut events, .Some(timeout_ns))?
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+            }
+            poller_opt = .Some(move mut_p)
+            n
+        },
+        .None => {
+            poller_opt = .None
+            1u64
+        },
+    }
+}
+
+pub fn close_opt_poller(move poller_opt: Option<std.sys.Poller>) needs { std.sys.Poll } {
+    match move poller_opt {
+        .Some(p) => {
+            let mut_p = move p
+            let _ = try { std.sys.Poll.close(mut mut_p)?; () } catch { std.sys.IoError { .. } => () }
+        },
+        .None => {},
+    }
+}

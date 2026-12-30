@@ -97,7 +97,8 @@ priv fn read_key_bytes() -> Key needs { std.sys.Stdio, std.sys.Poll } {
         16u8 => .CtrlP,
         18u8 => .CtrlR,
         21u8 => .CtrlU,
-        13u8 | 10u8 => .Enter,
+        13u8 => .Enter,
+        10u8 => .AltEnter,
         127u8 | 8u8 => .Backspace,
         27u8 => decode_esc(),
         _ => {
@@ -114,6 +115,9 @@ priv fn read_key_bytes() -> Key needs { std.sys.Stdio, std.sys.Poll } {
 
 priv fn decode_esc() -> Key needs { std.sys.Stdio, std.sys.Poll } {
     if wait_byte_within(25_000_000u64) is .Some(next) {
+        if next == 13u8 || next == 10u8 {
+            return .AltEnter
+        }
         if next == 91u8 {
             if wait_byte_within(25_000_000u64) is .Some(code) {
                 return match code {

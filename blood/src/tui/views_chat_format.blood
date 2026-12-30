@@ -1,0 +1,391 @@
+namespace agent_harness.tui
+
+// Horizontal composer/chrome inset matching Go chat_input.go:chromeInset.
+pub fn chrome_inset(width: u64) -> u64 {
+    if width >= 80u64 { 2u64 } else if width >= 50u64 { 1u64 } else { 0u64 }
+}
+
+pub fn fmt_elapsed_ms(ms: u64) -> str {
+    if ms < 60_000u64 {
+        let secs = ms / 1000u64
+        let tenths = (ms % 1000u64) / 100u64
+        return "${secs}.${tenths}s"
+    }
+    let mins = ms / 60_000u64
+    let secs = (ms % 60_000u64) / 1000u64
+    let pad_s = if secs < 10u64 { "0${secs}" } else { "${secs}" }
+    "${mins}m${pad_s}s"
+}
+
+pub fn working_spinner_glyph(tick: u64, reduced_motion: bool) -> str {
+    if reduced_motion { return "•" }
+    match tick % 8u64 {
+        0u64 => "⣾",
+        1u64 => "⣽",
+        2u64 => "⣻",
+        3u64 => "⢿",
+        4u64 => "⡿",
+        5u64 => "⣟",
+        6u64 => "⣯",
+        _ => "⣷",
+    }
+}
+
+pub fn tool_display_name(name: str) -> str {
+    match name {
+        "read" => "Read File",
+        "write" => "Write File",
+        "edit" => "Edit File",
+        "delete" | "rm" | "delete_file" => "Delete File",
+        "ls" | "list_directory" => "List Dir",
+        "glob" => "Glob",
+        "grep" => "Grep",
+        "bash" | "BashTool" | "shell" => "Shell",
+        "todo_write" => "Tasks",
+        _ => name.clone(),
+    }
+}
+
+pub fn extract_tool_detail(name: str, input_json: str) -> str {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return "" }
+    let parsed: Result<str, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        match name {
+            "bash" | "BashTool" | "shell" => {
+                let c = cur.str_or("command", "")?
+                .Ok(if c.is_empty() { "" } else { "$ ${c}" })
+            },
+            "read" | "write" | "edit" | "delete" | "rm" | "delete_file" => {
+                let fp = cur.str_or("file_path", "")?
+                if fp.is_empty() { fp = cur.str_or("path", "")? }
+                .Ok(fp)
+            },
+            "ls" | "list_directory" => {
+                .Ok(cur.str_or("path", ".")?)
+            },
+            "glob" => {
+                let pat = cur.str_or("pattern", "")?
+                let path = cur.str_or("path", "")?
+                .Ok(if path.is_empty() { pat } else { "${pat} in ${path}" })
+            },
+            "grep" => {
+                let pat = cur.str_or("pattern", "")?
+                if pat.is_empty() { pat = cur.str_or("query", "")? }
+                let path = cur.str_or("path", "")?
+                .Ok(if path.is_empty() { "\"${pat}\"" } else { "\"${pat}\" in ${path}" })
+            },
+            "todo_write" => {
+                let count: u64 = 0u64
+                let done_n: u64 = 0u64
+                if cur.opt_field("todos")? is .Some(arr) && arr.kind()? == .Array {
+                    let c = arr
+                    loop {
+                        if c.next_elem()? is .Some(item) {
+                            count = count + 1u64
+                            let st = item.str_or("status", "")?
+                            if st == "completed" || st == "done" { done_n = done_n + 1u64 }
+                        } else { break }
+                    }
+                }
+                .Ok("${done_n}/${count} complete")
+            },
+            _ => .Ok(trimmed),
+        }
+    } catch {
+        std.json.Bad { .. } => .Err(trimmed),
+    }
+    match parsed { .Ok(s) => s, .Err(s) => s }
+}
+
+pub fn render_todo_checklist_rows(input_json: str, p: Palette, width: u64) -> Vec<str> {
+    let rows: Vec<str> = Vec.new()
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return rows }
+    let _ = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        if cur.opt_field("todos")? is .Some(arr) && arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if c.next_elem()? is .Some(item) {
+                    let txt = item.str_or("text", "")?
+                    if txt.is_empty() { continue }
+                    let st = item.str_or("status", "pending")?
+                    let badge = match st {
+                        "completed" | "done" => paint(p, .Success, "✓"),
+                        "in_progress" | "active" => paint(p, .Info, "→"),
+                        "cancelled" => paint(p, .Dim, "✗"),
+                        _ => paint(p, .Dim, "○"),
+                    }
+                    let max_t = if width > 6u64 { width - 6u64 } else { 8u64 }
+                    rows.push("${badge} ${clip_ellipsis(txt, max_t)}")
+                } else { break }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => (),
+    }
+    rows
+}
+
+pub fn wrap_plain_lines(text: str, max_w: u64) -> Vec<str> {
+    let w = if max_w == 0u64 { 1u64 } else { max_w }
+    let out: Vec<str> = Vec.new()
+    if text.is_empty() {
+        out.push("")
+        return out
+    }
+    for raw_line in text.lines() {
+        if raw_line.is_empty() {
+            out.push("")
+            continue
+        }
+        let pos: u64 = 0u64
+        let n = raw_line.len()
+        loop {
+            if pos >= n { break }
+            let cur = pos
+            let cols: u64 = 0u64
+            let last_space: Option<u64> = .None
+            loop {
+                if cur >= n || cols >= w { break }
+                let dec = std.text.decode_char(raw_line, cur)
+                if raw_line.byte(cur) == 32u8 { last_space = .Some(cur) }
+                cur = cur + dec.len
+                cols = cols + 1u64
+            }
+            if cur >= n {
+                out.push(raw_line[pos..n].clone())
+                break
+            }
+            if last_space is .Some(sp) && sp > pos {
+                out.push(raw_line[pos..sp].clone())
+                pos = sp + 1u64
+            } else {
+                out.push(raw_line[pos..cur].clone())
+                pos = cur
+            }
+        }
+    }
+    if text.ends_with("\n") {
+        out.push("")
+    }
+    out
+}
+
+pub fn render_inline_markdown_line(line: str, p: Palette) -> str {
+    let trimmed = line.trim()
+    if trimmed.starts_with("```") { return paint(p, .Dim, line) }
+    if trimmed.starts_with("### ") || trimmed.starts_with("## ") || trimmed.starts_with("# ") {
+        return paint(p, .BoldPrimary, line)
+    }
+    // Lightweight inline `code` and **bold** styling without external deps.
+    if !line.contains("`") && !line.contains("**") { return line.clone() }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let n = line.len()
+    loop {
+        if i >= n { break }
+        if line.byte(i) == 96u8 {
+            let end_opt: Option<u64> = try { .Some(line.find_from("`", i + 1u64)?) } catch { std.NotFound => .None }
+            if end_opt is .Some(ei) && ei > i + 1u64 {
+                out.push_str(paint(p, .Accent, line[(i + 1u64)..ei].clone()))
+                i = ei + 1u64
+                continue
+            }
+        }
+        if i + 1u64 < n && line.byte(i) == 42u8 && line.byte(i + 1u64) == 42u8 {
+            let end_opt: Option<u64> = try { .Some(line.find_from("**", i + 2u64)?) } catch { std.NotFound => .None }
+            if end_opt is .Some(ei) && ei > i + 2u64 {
+                out.push_str(paint(p, .BoldText, line[(i + 2u64)..ei].clone()))
+                i = ei + 2u64
+                continue
+            }
+        }
+        let dec = std.text.decode_char(line, i)
+        out.push_str(line[i..(i + dec.len)].clone())
+        i = i + dec.len
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => line.clone() }
+}
+
+pub fn reasoning_tail(text: str, max_chars: u64) -> str {
+    let single = std.text.join(text.lines(), " ").trim()
+    if single.is_empty() { return "" }
+    if visible_width(single) <= max_chars { return single }
+    if max_chars <= 2u64 { return clip_to_width(single, max_chars) }
+    // Keep the tail — the head of a reasoning trace is stale while live.
+    let target = max_chars - 1u64
+    let start = single.len()
+    let seen: u64 = 0u64
+    loop {
+        if start == 0u64 || seen >= target { break }
+        start = single.floor_char_boundary(start - 1u64)
+        seen = seen + 1u64
+    }
+    "…${single[start..single.len()]}"
+}
+
+// Single source of truth for multi-line composer soft wrapping and cursor coordinates.
+// Returns (visible_lines, cursor_row_in_visible, cursor_col).
+pub fn composer_wrap_and_cursor(
+    text: str,
+    cursor: u64,
+    inner_w: u64,
+    max_rows: u64,
+) -> (Vec<str>, u64, u64) {
+    let w = if inner_w == 0u64 { 1u64 } else { inner_w }
+    let c_pos = if cursor > text.len() { text.len() } else { cursor }
+    let lines: Vec<str> = Vec.new()
+    let cur_row: u64 = 0u64
+    let cur_col: u64 = 0u64
+    let placed = false
+    let row_buf = std.bytes.Bytes.new()
+    let row_cols: u64 = 0u64
+    let i: u64 = 0u64
+    let n = text.len()
+    loop {
+        if !placed && i == c_pos {
+            cur_row = lines.len()
+            cur_col = row_cols
+            placed = true
+        }
+        if i >= n { break }
+        if text.byte(i) == 10u8 {
+            lines.push(try { row_buf.to_str()? } catch { std.Malformed { .. } => "" })
+            row_buf.clear()
+            row_cols = 0u64
+            i = i + 1u64
+            continue
+        }
+        if row_cols >= w {
+            lines.push(try { row_buf.to_str()? } catch { std.Malformed { .. } => "" })
+            row_buf.clear()
+            row_cols = 0u64
+            if !placed && i == c_pos {
+                cur_row = lines.len()
+                cur_col = 0u64
+                placed = true
+            }
+        }
+        let dec = std.text.decode_char(text, i)
+        row_buf.push_str(text[i..(i + dec.len)].clone())
+        i = i + dec.len
+        row_cols = row_cols + 1u64
+    }
+    lines.push(try { row_buf.to_str()? } catch { std.Malformed { .. } => "" })
+    if !placed {
+        cur_row = lines.len() - 1u64
+        cur_col = row_cols
+    }
+    let cap = if max_rows == 0u64 { 1u64 } else { max_rows }
+    if lines.len() <= cap {
+        return (lines, cur_row, cur_col)
+    }
+    let start = if cur_row + 1u64 > cap { cur_row + 1u64 - cap } else { 0u64 }
+    let vis: Vec<str> = Vec.new()
+    let k = start
+    loop {
+        if k >= lines.len() || vis.len() >= cap { break }
+        vis.push(lines[k].clone())
+        k = k + 1u64
+    }
+    (vis, cur_row - start, cur_col)
+}
+
+pub fn chat_dropdown_items(state: TuiState, height: u64) -> (Vec<agent_harness.commands.CommandDef>, u64) {
+    if state.mode != .Insert || !state.editor.text.starts_with("/") {
+        return (Vec.new(), 0u64)
+    }
+    let matches = agent_harness.commands.filter_commands(state.editor.text)
+    let cap: u64 = if height >= 16u64 { 5u64 } else if height >= 10u64 { 3u64 } else { 2u64 }
+    let out: Vec<agent_harness.commands.CommandDef> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= matches.len() || i >= cap { break }
+        out.push(matches[i].clone())
+        i = i + 1u64
+    }
+    let extra = if matches.len() > out.len() { matches.len() - out.len() } else { 0u64 }
+    (out, extra)
+}
+
+pub fn short_model_name(model: str) -> str {
+    if model.len() <= 24u64 { return model.clone() }
+    clip_ellipsis(model, 24u64)
+}
+
+pub fn render_chat_mode_line(state: TuiState, width: u64) -> str {
+    let p = state.palette
+    let mode_lbl = if state.mode == .Insert { "insert" } else { "navigate" }
+    let mode_styled = if state.mode == .Insert {
+        paint(p, .BoldPrimary, mode_lbl)
+    } else {
+        paint(p, .Warning, mode_lbl)
+    }
+    let eff = if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }
+    let eff_s = match eff {
+        "low" => paint(p, .Dim, "[effort: low]"),
+        "high" => paint(p, .Info, "[effort: high]"),
+        _ => "[effort: medium]",
+    }
+    let approval_s = match state.agent_mode {
+        .Manual => paint(p, .Primary, "manual: ask"),
+        .Auto => paint(p, .Warning, "auto: no prompts"),
+        .Plan => paint(p, .Info, "plan: read only"),
+        .Chat => paint(p, .Secondary, "chat: no tools"),
+    }
+    let kind = if agent_harness.config.is_local_provider(state.cfg.provider) { "local" } else { "hosted" }
+    let hint = if state.turn_active {
+        "Esc cancel"
+    } else if state.mode == .Insert {
+        "Esc navigate · Shift+Tab mode · Ctrl+P cmds"
+    } else {
+        "i type · t tools · e expand · ? help"
+    }
+    let fields: Vec<str> = Vec.new()
+    fields.push(mode_styled)
+    fields.push(short_model_name(state.cfg.model))
+    fields.push("${kind}: ${state.cfg.provider}")
+    fields.push(approval_s)
+    fields.push(eff_s)
+
+    let active_hint = hint
+    let hw = visible_width(active_hint)
+    if hw + 2u64 + visible_width(mode_lbl) + 38u64 > width && !state.turn_active {
+        active_hint = if state.mode == .Insert { "Esc nav" } else { "i type" }
+        hw = visible_width(active_hint)
+    }
+    if hw + 2u64 + visible_width(mode_lbl) > width {
+        active_hint = ""
+        hw = 0u64
+    }
+    let avail = if hw > 0u64 { width - hw - 2u64 } else { width }
+    let keep: Vec<bool> = Vec.new()
+    keep.push(true); keep.push(true); keep.push(true); keep.push(true); keep.push(true)
+    let drop_order: Vec<u64> = Vec.new()
+    drop_order.push(2u64); drop_order.push(3u64); drop_order.push(1u64); drop_order.push(4u64)
+    let left = join_kept(fields, keep)
+    for idx in drop_order {
+        if visible_width(left) <= avail { break }
+        let _ = try { std.Vec.replace(mut keep, idx, false)?; () } catch { std.NotFound => () }
+        left = join_kept(fields, keep)
+    }
+    left = clip_to_width(left, avail)
+    if active_hint.is_empty() {
+        return left
+    }
+    let gap = if width > visible_width(left) + hw { width - visible_width(left) - hw } else { 1u64 }
+    clip_to_width("${left}${spaces(gap)}${paint(p, .Muted, active_hint)}", width)
+}
+
+priv fn join_kept(fields: Vec<str>, keep: Vec<bool>) -> str {
+    let parts: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= fields.len() || i >= keep.len() { break }
+        if keep[i] { parts.push(fields[i].clone()) }
+        i = i + 1u64
+    }
+    std.text.join(parts, " · ")
+}

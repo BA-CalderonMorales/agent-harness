@@ -184,12 +184,17 @@ pub struct SessionListItem {
 
 @derive(Eq, Show)
 pub struct TranscriptItem {
+    pub id: str = "",
     pub who: str,
     pub text: str,
     pub reasoning: str = "",
     pub is_tool: bool = false,
     pub tool_name: str = "",
+    pub tool_detail: str = "",
+    pub tool_input_json: str = "",
+    pub tool_status: str = "",
     pub tool_summary: str = "",
+    pub duration_ms: u64 = 0u64,
     pub is_error: bool = false,
 }
 
@@ -220,6 +225,14 @@ pub struct TuiState {
     pub tools_collapsed: bool,
     pub reduced_motion: bool,
     pub scroll: u64,
+    pub expanded_item_idx: Option<u64> = .None,
+    pub turn_active: bool = false,
+    pub turn_started_ns: u64 = 0u64,
+    pub turn_elapsed_ms: u64 = 0u64,
+    pub live_tick: u64 = 0u64,
+    pub live_phase: str = "",
+    pub live_text: str = "",
+    pub live_reasoning: str = "",
     pub max_tool_calls: u64,
     pub home_cursor: u64,
     pub home_delete_confirm: Option<u64>,
@@ -242,6 +255,7 @@ pub struct TuiState {
 pub enum Key {
     Char { text: str },
     Enter,
+    AltEnter,
     Backspace,
     Delete,
     Left,

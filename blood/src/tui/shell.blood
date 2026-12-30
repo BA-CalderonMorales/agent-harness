@@ -96,6 +96,14 @@ pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: b
         tools_collapsed: true,
         reduced_motion: cfg.reduced_motion,
         scroll: 0u64,
+        expanded_item_idx: .None,
+        turn_active: false,
+        turn_started_ns: 0u64,
+        turn_elapsed_ms: 0u64,
+        live_tick: 0u64,
+        live_phase: "",
+        live_text: "",
+        live_reasoning: "",
         max_tool_calls: 100u64,
         home_cursor: 0u64,
         home_delete_confirm: .None,
@@ -319,24 +327,7 @@ pub fn run_demo_turn(mut state: TuiState) {
     std.sync.Shared.release_mutex(move audit_buf)
     std.sync.Shared.release_mutex(move counter)
     for e in entries { state.audit_log.push(e.clone()) }
-    for m in res.messages {
-        for b in m.content {
-            match b {
-                .ToolUse { name, input_json, .. } => {
-                    state.transcript.push(TranscriptItem { who: "tool", text: "→ ${name} ${input_json}", is_tool: true, tool_name: name.clone(), tool_summary: input_json.clone(), is_error: false })
-                },
-                .ToolResult { content, is_error, .. } => {
-                    state.transcript.push(TranscriptItem { who: "tool", text: content.clone(), is_tool: true, tool_name: "result", tool_summary: content.clone(), is_error })
-                },
-                .Text { text } => {
-                    if m.role == .Assistant {
-                        state.transcript.push(TranscriptItem { who: "assistant", text: text.clone() })
-                    }
-                },
-                _ => {},
-            }
-        }
-    }
+    append_paired_messages_to_transcript(mut state.transcript, res.messages, 1u64)
     state.cost_input_tokens = state.cost_input_tokens + res.usage.input_tokens
     state.cost_output_tokens = state.cost_output_tokens + res.usage.output_tokens
     state.beat = .Idle

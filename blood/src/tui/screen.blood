@@ -34,14 +34,28 @@ pub fn render_frame(state: TuiState, size: Size) -> str {
 }
 
 pub fn render_parked(frame: str, size: Size, state: TuiState, last_painted: Option<Size>) -> (str, Option<Size>) {
-    let show_cursor = state.overlay is .None && state.view == .Chat && state.mode == .Insert
+    let show_cursor = state.overlay is .None && state.view == .Chat && state.mode == .Insert && !state.turn_active
     let settled = if last_painted == .Some(size) { frame.clone() } else { "\x1b[2J${frame}" }
     if !show_cursor {
         return ("${settled}\x1b[?25l", .Some(size))
     }
-    // Prompt sits on the last content row: row = size.rows - 3 (above blank + status + border).
-    let row = if size.rows > 3u64 { size.rows - 3u64 } else { 1u64 }
-    let col = 6u64 + visible_width(state.editor.text[0..state.editor.cursor])
+    // Mirror render_chat_view geometry so the terminal cursor tracks wrapped multi-line input.
+    let iw = size.inner_width()
+    let ch = size.content_height()
+    let inset = chrome_inset(iw)
+    let inner_w = if iw > inset * 2u64 { iw - inset * 2u64 } else { 1u64 }
+    let max_input_rows: u64 = if ch >= 18u64 { 5u64 } else if ch >= 12u64 { 3u64 } else { 1u64 }
+    let (input_lines, cur_row, cur_col) = composer_wrap_and_cursor(state.editor.text, state.editor.cursor, inner_w, max_input_rows)
+    let (dropdown, drop_extra) = chat_dropdown_items(state, ch)
+    let drop_rows = dropdown.len() + if drop_extra > 0u64 { 1u64 } else { 0u64 }
+    // Content ends at row (size.rows - 3): above blank + status + bottom frame border.
+    let bottom_content_row = if size.rows > 3u64 { size.rows - 3u64 } else { 1u64 }
+    // Below input block: drop_rows + 1 mode line row.
+    let input_bottom_row = if bottom_content_row > drop_rows + 1u64 { bottom_content_row - drop_rows - 1u64 } else { 1u64 }
+    let input_top_row = if input_bottom_row + 1u64 > input_lines.len() { input_bottom_row + 1u64 - input_lines.len() } else { 1u64 }
+    let row = input_top_row + cur_row
+    // Outer border (1) + 1-based ANSI column (1) + inset + cursor col.
+    let col = 2u64 + inset + cur_col
     let max_col = if size.cols > 1u64 { size.cols - 1u64 } else { 1u64 }
     let clamped = if col > max_col { max_col } else { col }
     ("${settled}\x1b[${row};${clamped}H\x1b[?25h", .Some(size))
