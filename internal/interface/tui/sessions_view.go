@@ -176,6 +176,9 @@ func (m SessionsModel) renderSessionItem(session SessionInfo, selected bool, wid
 		}
 		label = fmt.Sprintf("Session %s", string(r))
 	}
+	if session.ProjectName != "" {
+		label = fmt.Sprintf("[%s] %s", SanitizeTerminalText(session.ProjectName), label)
+	}
 	age := RelativeTime(session.UpdatedAt)
 
 	// Status indicator. The active session gets the active marker, not

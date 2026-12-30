@@ -28,11 +28,12 @@ const (
 	viewSessions
 	viewLogs
 	viewSettings
+	viewProjects
 	viewCount
 )
 
 var viewLabels = [viewCount]string{
-	"Home", "Chat", "Sessions", "Logs", "Settings",
+	"Home", "Chat", "Sessions", "Logs", "Settings", "Projects",
 }
 
 // ---------------------------------------------------------------------------
@@ -64,6 +65,7 @@ type App struct {
 	// Sub-models
 	homeModel      *HomeModel
 	chatModel      ChatModel
+	projectsModel  ProjectsModel
 	sessionsModel  SessionsModel
 	logsModel      LogsModel
 	settingsModel  SettingsModel
@@ -177,6 +179,7 @@ func NewApp() *App {
 		homeModel:      &home,
 		chatModel:      NewChatModel(),
 		sessionsModel:  NewSessionsModel(),
+		projectsModel:  NewProjectsModel(),
 		logsModel:      NewLogsModel(),
 		settingsModel:  NewSettingsModel(),
 		approvalDialog: NewApprovalDialog(),

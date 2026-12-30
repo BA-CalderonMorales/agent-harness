@@ -52,6 +52,8 @@ func (a *App) focusActive() {
 		a.homeModel.Focus()
 	case viewChat:
 		a.chatModel.Focus()
+	case viewProjects:
+		a.projectsModel.Focus()
 	case viewSessions:
 		a.sessionsModel.Focus()
 	case viewLogs:
@@ -67,6 +69,8 @@ func (a *App) blurActive() {
 		a.homeModel.Blur()
 	case viewChat:
 		a.chatModel.Blur()
+	case viewProjects:
+		a.projectsModel.Blur()
 	case viewSessions:
 		a.sessionsModel.Blur()
 	case viewLogs:
@@ -82,6 +86,8 @@ func (a *App) initActiveView() tea.Cmd {
 		return a.homeModel.Init()
 	case viewChat:
 		return a.chatModel.Init()
+	case viewProjects:
+		return a.projectsModel.Init()
 	case viewSessions:
 		return a.sessionsModel.Init()
 	case viewLogs:
@@ -98,6 +104,8 @@ func (a *App) activeViewConsumesTab() bool {
 		return a.homeModel.ConsumesTab()
 	case viewChat:
 		return a.chatModel.ConsumesTab()
+	case viewProjects:
+		return a.projectsModel.ConsumesTab()
 	case viewSessions:
 		return a.sessionsModel.ConsumesTab()
 	case viewSettings:
@@ -112,6 +120,8 @@ func (a *App) activeViewConsumesEsc() bool {
 		return a.homeModel.ConsumesEsc()
 	case viewChat:
 		return a.chatModel.ConsumesEsc()
+	case viewProjects:
+		return a.projectsModel.ConsumesEsc()
 	case viewSessions:
 		return a.sessionsModel.ConsumesEsc()
 	case viewLogs:
@@ -126,6 +136,9 @@ func (a *App) activeViewCapturesAllKeys() bool {
 	// In normal mode, only Settings editing captures all keys
 	// In insert mode, both Chat and Settings editing capture all keys
 	if a.mode == ModeNormal {
+		if a.activeView == viewProjects {
+			return a.projectsModel.CapturesAllKeys()
+		}
 		if a.activeView == viewSettings {
 			return a.settingsModel.CapturesAllKeys()
 		}

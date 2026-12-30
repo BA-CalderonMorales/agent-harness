@@ -141,6 +141,16 @@ func (a *App) SetHardwareInfo(summary, fitBadge string) {
 	a.homeModel.SetHardwareInfo(summary, fitBadge)
 }
 
+// SetProjectsDelegate wires user actions from the Projects tab to the host app.
+func (a *App) SetProjectsDelegate(d ProjectsDelegate) {
+	a.projectsModel.SetDelegate(d)
+}
+
+// RefreshProjects updates the Projects tab's entries.
+func (a *App) RefreshProjects(entries []ProjectEntry) {
+	a.projectsModel.SetProjects(entries)
+}
+
 // SetRuntimeContext sets compact runtime metadata for the bottom status line.
 func (a *App) SetRuntimeContext(provider, effortProfile, workspacePath string) {
 	if a.provider != provider {

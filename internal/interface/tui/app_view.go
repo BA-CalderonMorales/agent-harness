@@ -182,12 +182,12 @@ type tabBarTier struct {
 }
 
 var tabBarTiers = []tabBarTier{
-	{pad: 2}, {pad: 1}, {pad: 1, short: true}, {activeOnly: true},
+	{pad: 2}, {pad: 1}, {pad: 1, short: true}, {pad: 0, short: true}, {activeOnly: true},
 }
 
 // shortTabLabels are the narrow-pane spellings; distinct pairs, no
 // iconography, still legible at a glance.
-var shortTabLabels = [viewCount]string{"Ho", "Ch", "Se", "Lo", "St"}
+var shortTabLabels = [viewCount]string{"Ho", "Ch", "Se", "Lo", "St", "Pr"}
 
 func (a App) renderTabLine(tier tabBarTier) string {
 	var tabs []string
@@ -212,7 +212,7 @@ func (a App) renderTabLine(tier tabBarTier) string {
 		// Every label has the same two-cell marker slot. Count its
 		// extra cell against the gap between tabs.
 		left := tier.pad
-		if len(tabs) > 0 {
+		if len(tabs) > 0 && left > 0 {
 			left--
 		}
 		style = style.Padding(0, tier.pad, 0, left)
@@ -293,6 +293,8 @@ func (a App) renderActiveView() string {
 		return styled.Height(contentHeight).MaxHeight(contentHeight).Render(a.homeModel.View())
 	case viewChat:
 		return styled.Height(contentHeight).MaxHeight(contentHeight).Render(a.chatModel.View())
+	case viewProjects:
+		return styled.Height(contentHeight).MaxHeight(contentHeight).Render(a.projectsModel.View())
 	case viewSessions:
 		return styled.Height(contentHeight).MaxHeight(contentHeight).Render(a.sessionsModel.View())
 	case viewLogs:

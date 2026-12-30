@@ -423,6 +423,8 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			}
 			cmd2 = c
 		}
+	case viewProjects:
+		a.projectsModel, cmd2 = a.projectsModel.Update(msg)
 	case viewSessions:
 		if model, c := a.sessionsModel.Update(msg); model != nil {
 			if m, ok := model.(SessionsModel); ok {

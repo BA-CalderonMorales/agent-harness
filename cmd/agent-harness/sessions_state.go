@@ -25,9 +25,19 @@ func (app *App) getSessionInfos() []tui.SessionInfo {
 	sessions = ensureCurrentSession(sessions, currentSession)
 
 	infos := convertToSessionInfos(sessions, currentSession)
+	store := app.ensureProjectsStore()
+	projBySession := map[string]string{}
+	if list, err := store.Load(); err == nil {
+		for _, p := range list {
+			for _, sid := range p.SessionIDs {
+				projBySession[sid] = p.Name
+			}
+		}
+	}
 	filtered := infos[:0]
 	for _, info := range infos {
 		if info.MessageCount > 0 {
+			info.ProjectName = projBySession[info.ID]
 			filtered = append(filtered, info)
 		}
 	}

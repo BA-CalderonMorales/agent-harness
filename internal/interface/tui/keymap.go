@@ -87,6 +87,9 @@ var viewKeyBindings = []keyBinding{
 	{Keys: []string{"ctrl+5", "5"}, Action: "settings", Description: "Go to Settings", Run: func(a *App) (tea.Cmd, bool) {
 		return a.switchView(viewSettings), true
 	}},
+	{Keys: []string{"ctrl+6", "6"}, Action: "projects", Description: "Go to Projects", Run: func(a *App) (tea.Cmd, bool) {
+		return a.switchView(viewProjects), true
+	}},
 }
 
 // matchBinding finds the first binding that claims the key. A binding

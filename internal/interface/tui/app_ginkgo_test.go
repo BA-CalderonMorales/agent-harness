@@ -99,7 +99,7 @@ var _ = Describe("App", func() {
 			})
 
 			It("should wrap around from last to first view", func() {
-				app.activeView = viewSettings
+				app.activeView = viewProjects
 				model, _ := app.Update(tea.KeyMsg{Type: tea.KeyTab})
 				updated := model.(*App)
 				Expect(updated.activeView).To(Equal(viewHome))
@@ -118,7 +118,7 @@ var _ = Describe("App", func() {
 				app.activeView = viewHome
 				model, _ := app.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 				updated := model.(*App)
-				Expect(updated.activeView).To(Equal(viewSettings))
+				Expect(updated.activeView).To(Equal(viewProjects))
 			})
 		})
 

@@ -32,6 +32,7 @@ type SessionInfo struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Model        string
+	ProjectName  string
 	IsActive     bool
 	// UnreadableCount is an aggregate, privacy-safe warning from the
 	// persistence listing. It is carried on the first row (or a warning-only

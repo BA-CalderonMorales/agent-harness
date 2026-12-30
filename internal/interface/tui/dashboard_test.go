@@ -19,7 +19,7 @@ func TestTabLabelsStayPutWithActivity(t *testing.T) {
 			a.tabActivity[i] = true
 			got := ansi.Strip(a.renderTabBar())
 			for j, label := range viewLabels {
-				if width == 30 {
+				if width < 60 {
 					label = shortTabLabels[j]
 				}
 				if strings.Index(got, label) != strings.Index(baseline, label) || !strings.Contains(got, label) {

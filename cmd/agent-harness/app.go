@@ -14,6 +14,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/hardware"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/projects"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
@@ -44,6 +45,7 @@ type App struct {
 	agentMode      agentMode
 	mcpManager     *mcp.Manager
 	auditLogger    *audit.Logger
+	projectsStore  *projects.Store
 	planMode       bool
 
 	approvalMu sync.Mutex
@@ -152,6 +154,8 @@ func (app *App) run() error {
 		app.handleUserCommand(cmd, ta)
 	})
 	tuiApp.SetHomeDelegate(&tuiHomeDelegate{app: app, tuiApp: tuiApp})
+	tuiApp.SetProjectsDelegate(&tuiProjectsDelegate{app: app, tuiApp: tuiApp})
+	tuiApp.RefreshProjects(app.buildProjectEntries())
 	tuiApp.SetSessionsDelegate(&tuiSessionsDelegate{app: app, tuiApp: tuiApp})
 	tuiApp.SetExportPickHandler(func(id string) {
 		(&tuiSessionsDelegate{app: app, tuiApp: tuiApp}).OnSessionExport(id)

@@ -317,6 +317,13 @@ func (a App) resize(width, height int) (App, tea.Cmd) {
 		}
 	}
 
+	if pm, cmd := a.projectsModel.Update(contentMsg); true {
+		a.projectsModel = pm
+		if cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+
 	if sessionsModel, cmd := a.sessionsModel.Update(contentMsg); sessionsModel != nil {
 		if m, ok := sessionsModel.(SessionsModel); ok {
 			a.sessionsModel = m

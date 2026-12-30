@@ -44,7 +44,7 @@ func TestChromeRowsNeverOverflow(t *testing.T) {
 	longStatus := strings.Repeat("status ", 14) + "end"
 
 	for _, width := range []int{50, 60, 70, 90} {
-		for _, tab := range []viewID{viewHome, viewChat, viewSessions, viewLogs, viewSettings} {
+		for _, tab := range []viewID{viewHome, viewChat, viewProjects, viewSessions, viewLogs, viewSettings} {
 			app := buildApp(t, width, 20)
 			app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(fmt.Sprintf("%d", tab+1))})
 

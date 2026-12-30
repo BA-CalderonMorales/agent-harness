@@ -100,7 +100,7 @@ func assertEmptyStateShape(t *testing.T, tab, sizeName string, view string, w, h
 // notice, logs with an empty filter, and logs filtered to an empty day.
 func TestEmptyStatesAllTabs(t *testing.T) {
 	for _, sz := range sweepSizes {
-		for _, tab := range []viewID{viewHome, viewChat, viewSessions, viewLogs, viewSettings} {
+		for _, tab := range []viewID{viewHome, viewChat, viewProjects, viewSessions, viewLogs, viewSettings} {
 			view := sweepApp(t, sz.w, sz.h, func(a *App) {
 				a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(fmt.Sprintf("%d", tab+1))})
 			})
