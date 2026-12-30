@@ -53,8 +53,12 @@ func TestViewBindingSwitchesViews(t *testing.T) {
 	if !handled {
 		t.Fatal("handleViewBinding(3) did not handle the key")
 	}
-	if app.activeView != viewSessions {
-		t.Fatalf("active view = %v, want sessions", app.activeView)
+	if app.activeView != viewProjects {
+		t.Fatalf("active view = %v, want projects", app.activeView)
+	}
+	_, handled, claimed = app.handleViewBinding(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	if !claimed || !handled || app.activeView != viewSessions {
+		t.Fatalf("handleViewBinding(4) -> active=%v claimed=%v handled=%v, want sessions", app.activeView, claimed, handled)
 	}
 }
 

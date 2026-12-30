@@ -132,7 +132,7 @@ func (app *App) handleProjectSlashCommand(args string, ta *tui.App) (string, err
 			return "", err
 		}
 		if len(list) == 0 {
-			return "No projects yet. Use /project new <name> or press 6 for the Projects tab.", nil
+			return "No projects yet. Use /project new <name> or press 3 for the Projects tab.", nil
 		}
 		lines := make([]string, 0, len(list))
 		for _, p := range list {

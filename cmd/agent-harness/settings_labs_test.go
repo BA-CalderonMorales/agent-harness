@@ -247,7 +247,7 @@ func TestLabsSectionRendersInTerminal(t *testing.T) {
 			journeyHome(t)
 			app := bootJourneyApp(t)
 			screen := newJourneyScreen(t, wireJourneyTUI(t, app), size[0], size[1])
-			screen.Keys("5")
+			screen.Keys("6")
 			screen.SendAndPump(tea.KeyMsg{Type: tea.KeyHome})
 			screen.Press("up") // wraps to the last row: the Labs section
 			screen.AssertFitsWidth(size[0])
@@ -274,7 +274,7 @@ func TestLabsLockReasonIsVisibleInTerminal(t *testing.T) {
 			}
 			app := bootJourneyApp(t)
 			screen := newJourneyScreen(t, wireJourneyTUI(t, app), size[0], size[1])
-			screen.Keys("5")
+			screen.Keys("6")
 			screen.SendAndPump(tea.KeyMsg{Type: tea.KeyHome})
 			screen.Press("up") // wraps to the last Labs row
 			screen.AssertFitsWidth(size[0])
@@ -285,7 +285,7 @@ func TestLabsLockReasonIsVisibleInTerminal(t *testing.T) {
 			t.Setenv(last.EnvVar, "1")
 			app := bootJourneyApp(t)
 			screen := newJourneyScreen(t, wireJourneyTUI(t, app), size[0], size[1])
-			screen.Keys("5")
+			screen.Keys("6")
 			screen.SendAndPump(tea.KeyMsg{Type: tea.KeyHome})
 			screen.Press("up")
 			screen.AssertFitsWidth(size[0])

@@ -144,13 +144,13 @@ func TestChatEmptyStateTriggers(t *testing.T) {
 func TestLogsEmptyTriggers(t *testing.T) {
 	for _, sz := range sweepSizes {
 		empty := sweepApp(t, sz.w, sz.h, func(a *App) {
-			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
 		})
 		assertEmptyStateShape(t, "logs-empty", sz.name, empty, sz.w, sz.h, "No diagnostics yet")
 
 		// Entries exist, but the error+ filter empties the view.
 		filtered := sweepApp(t, sz.w, sz.h, func(a *App) {
-			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
 			a.logsModel.AppendEntry(diag.Entry{Level: "info", Site: "storage.footprint", Message: "Storage: 2.9M used"})
 			for i := 0; i < 2; i++ { // all → warning+ → error+
 				a.logsModel.CycleLevel()
@@ -161,7 +161,7 @@ func TestLogsEmptyTriggers(t *testing.T) {
 		// A day with no entries: cycle past "all days" onto an empty
 		// day bucket.
 		day := sweepApp(t, sz.w, sz.h, func(a *App) {
-			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+			a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
 			a.logsModel.AppendEntry(diag.Entry{Level: "info", Site: "storage.footprint", Message: "Storage: 2.9M used"})
 			for i := 0; i < 2; i++ {
 				a.logsModel.CycleDay()

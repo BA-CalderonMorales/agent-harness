@@ -91,5 +91,5 @@ func TestTabBarWideIsTierZero(t *testing.T) {
 // change here is a desktop-visible change and needs the owner's
 // say-so.
 func goldenWideTabLine() string {
-	return "> Home     Chat     Sessions     Logs     Settings     Projects"
+	return "> Home     Chat     Projects     Sessions     Logs     Settings"
 }

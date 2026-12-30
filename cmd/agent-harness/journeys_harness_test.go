@@ -146,6 +146,8 @@ func wireJourneyTUI(t *testing.T, app *App) *tui.App {
 	})
 
 	tuiApp.SetChatMessages(app.session.Messages)
+	tuiApp.SetProjectsDelegate(&tuiProjectsDelegate{app: app, tuiApp: tuiApp})
+	tuiApp.RefreshProjects(app.buildProjectEntries())
 	tuiApp.RefreshSessions(app.getSessionInfos())
 	tuiApp.SetSettings(app.getSettings())
 	tuiApp.SetModels(app.getModelItems())

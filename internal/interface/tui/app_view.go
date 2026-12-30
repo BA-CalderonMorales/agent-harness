@@ -187,7 +187,7 @@ var tabBarTiers = []tabBarTier{
 
 // shortTabLabels are the narrow-pane spellings; distinct pairs, no
 // iconography, still legible at a glance.
-var shortTabLabels = [viewCount]string{"Ho", "Ch", "Se", "Lo", "St", "Pr"}
+var shortTabLabels = [viewCount]string{"Ho", "Ch", "Pr", "Se", "Lo", "St"}
 
 func (a App) renderTabLine(tier tabBarTier) string {
 	var tabs []string

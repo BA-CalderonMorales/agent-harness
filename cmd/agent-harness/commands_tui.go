@@ -42,7 +42,7 @@ func (app *App) initCommandsForTUI(tuiApp *tui.App) {
 	}
 	app.cmdRegistry.Register("approve-all", "Approve all commands for this session (pass 'off' to revoke)", approveSessionHandler)
 	app.cmdRegistry.Register("trust", "Alias for /approve-all (session-only auto-approval)", approveSessionHandler)
-	app.cmdRegistry.Register("projects", "List projects (or press 6 for the Projects tab)", func(_ string) (string, error) {
+	app.cmdRegistry.Register("projects", "List projects (or press 3 for the Projects tab)", func(_ string) (string, error) {
 		return app.handleProjectSlashCommand("", tuiApp)
 	})
 	app.cmdRegistry.Register("project", "Manage projects: /project [new <name> | add <name> | remove]", func(args string) (string, error) {

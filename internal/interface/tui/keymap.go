@@ -78,17 +78,17 @@ var viewKeyBindings = []keyBinding{
 	{Keys: []string{"ctrl+2", "2"}, Action: "chat", Description: "Go to Chat", Run: func(a *App) (tea.Cmd, bool) {
 		return a.switchView(viewChat), true
 	}},
-	{Keys: []string{"ctrl+3", "3"}, Action: "sessions", Description: "Go to Sessions", Run: func(a *App) (tea.Cmd, bool) {
+	{Keys: []string{"ctrl+3", "3"}, Action: "projects", Description: "Go to Projects", Run: func(a *App) (tea.Cmd, bool) {
+		return a.switchView(viewProjects), true
+	}},
+	{Keys: []string{"ctrl+4", "4"}, Action: "sessions", Description: "Go to Sessions", Run: func(a *App) (tea.Cmd, bool) {
 		return a.switchView(viewSessions), true
 	}},
-	{Keys: []string{"ctrl+4", "4"}, Action: "logs", Description: "Go to Logs", Run: func(a *App) (tea.Cmd, bool) {
+	{Keys: []string{"ctrl+5", "5"}, Action: "logs", Description: "Go to Logs", Run: func(a *App) (tea.Cmd, bool) {
 		return a.switchView(viewLogs), true
 	}},
-	{Keys: []string{"ctrl+5", "5"}, Action: "settings", Description: "Go to Settings", Run: func(a *App) (tea.Cmd, bool) {
+	{Keys: []string{"ctrl+6", "6"}, Action: "settings", Description: "Go to Settings", Run: func(a *App) (tea.Cmd, bool) {
 		return a.switchView(viewSettings), true
-	}},
-	{Keys: []string{"ctrl+6", "6"}, Action: "projects", Description: "Go to Projects", Run: func(a *App) (tea.Cmd, bool) {
-		return a.switchView(viewProjects), true
 	}},
 }
 

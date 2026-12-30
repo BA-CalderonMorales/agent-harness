@@ -59,7 +59,7 @@ Other:
   /limit           Show or set the session tool-call limit
   /persona         Switch behavior mode
   /project         Manage projects: /project [new <name> | add <name> | remove]
-  /projects        List projects (or press 6 for the Projects tab)
+  /projects        List projects (or press 3 for the Projects tab)
   /reset           Reset credentials and sessions
   /theme           Cycle to the next theme, or set one by name
   /trust           Alias for /approve-all (session-only auto-approval)

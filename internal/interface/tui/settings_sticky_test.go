@@ -33,7 +33,7 @@ func TestSettingsSectionHeaderStaysPinned(t *testing.T) {
 			app.SetSettings(stickySettings())
 			h := ttui.New(t, app)
 			h.Resize(size[0], size[1])
-			h.Type("5")
+			h.Type("6")
 			h.Send(tea.KeyMsg{Type: tea.KeyHome})
 			h.Press("up") // wraps to the last Labs row
 

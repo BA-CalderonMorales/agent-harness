@@ -25,15 +25,15 @@ type viewID int
 const (
 	viewHome viewID = iota
 	viewChat
+	viewProjects
 	viewSessions
 	viewLogs
 	viewSettings
-	viewProjects
 	viewCount
 )
 
 var viewLabels = [viewCount]string{
-	"Home", "Chat", "Sessions", "Logs", "Settings", "Projects",
+	"Home", "Chat", "Projects", "Sessions", "Logs", "Settings",
 }
 
 // ---------------------------------------------------------------------------

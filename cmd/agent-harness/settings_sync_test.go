@@ -29,7 +29,7 @@ func flushSettingsMessages(app *tui.App) {
 
 func selectSettingsRow(app *tui.App, key string) {
 	// Drive the real Settings view through the app's key routing.
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("6")})
 	app.Update(tea.KeyMsg{Type: tea.KeyHome})
 	for _, setting := range settingsRows(app) {
 		if setting.Key == key {

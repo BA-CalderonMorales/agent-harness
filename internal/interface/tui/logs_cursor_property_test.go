@@ -32,7 +32,7 @@ func logsKeyApp(t *testing.T, n int) *App {
 			Message: fmt.Sprintf("entry %d", i), Timestamp: time.Now(),
 		})
 	}
-	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("5")})
 	return app
 }
 
@@ -80,7 +80,7 @@ func TestLogsTabCursorKeys(t *testing.T) {
 					app := logsKeyApp(t, entryCount)
 					if m.insert {
 						logsPress(app, "i")
-						logsPress(app, "4")
+						logsPress(app, "5")
 					}
 
 					if got := app.logsModel.cursor; got != 0 {
@@ -193,7 +193,7 @@ func TestLogsTabCursorRandomWalk(t *testing.T) {
 				n++
 			case 1: // tab round-trip: away and back
 				logsPress(app, "1")
-				logsPress(app, "4")
+				logsPress(app, "5")
 			default:
 				s := steps[rng.Intn(len(steps))]
 				logsPress(app, s.key)
