@@ -231,7 +231,9 @@ pub fn compact_messages(
         fail agent_harness.contracts.harness_err("context summarizer returned an empty summary")
     }
     let compacted: Vec<agent_harness.contracts.Message> = Vec.new()
-    compacted.push(agent_harness.contracts.Message.text_msg(.System, "[Earlier conversation summarized]: ${summary_text}"))
+    // Keep the compacted summary as a .User anchor so strict chat templates (e.g. Qwen3.5VL)
+    // always see a valid user query ahead of any kept [assistant, tool] suffix.
+    compacted.push(agent_harness.contracts.Message.text_msg(.User, "[Earlier conversation summarized]: ${summary_text}"))
     let i = keep_start
     loop {
         if i >= working.len() { break }

@@ -418,3 +418,31 @@ test "mid-stream cancelled transport error returns UserInterrupt" {
     }
     std.sync.Shared.release_mutex(move log)
 }
+
+layer SummaryLlm: agent_harness.contracts.LlmProvider {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.text_msg(.Assistant, "Short summary."),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage.zero(),
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+test "compact_messages anchors summary as User role for strict chat templates" {
+    let params = base_params("first long message " )
+    params.messages.push(agent_harness.contracts.Message.text_msg(.Assistant, "A very long reply describing files and decisions in detail so compaction has room to shrink."))
+    params.messages.push(agent_harness.contracts.Message.text_msg(.User, "second"))
+    params.messages.push(agent_harness.contracts.Message.text_msg(.Assistant, "ok"))
+    let st = new_loop_state(params)
+    let cfg = default_loop_config()
+    cfg.blocking_token_limit = 500u64
+    provide { SummaryLlm, NeverCancel } {
+        let out = compact_messages(mut st, cfg, "dflash", true)?
+        assert out.removed_count > 0u64
+        assert out.messages[0u64].role == .User
+        assert out.messages[0u64].first_text().contains("[Earlier conversation summarized]:")
+    }
+}

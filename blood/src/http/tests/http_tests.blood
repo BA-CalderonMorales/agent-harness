@@ -131,3 +131,30 @@ test "sse parses FLM decoding_speed_tps and llama.cpp timings.predicted_per_seco
     let (r2, _, _) = decode_sse_body(raw2)?
     assert r2.usage.decoding_tps_x10 == 448u64
 }
+
+test "encode_chat_request always guarantees a valid Qwen3.5 user query" {
+    // Missing user query (e.g. legacy resumed [assistant, tool]) gets a synthetic user anchor.
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    let ab: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    ab.push(.ToolUse { id: "c1", name: "read", input_json: "{}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "", role: .Assistant, content: ab })
+    let tb: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    tb.push(.ToolResult { tool_use_id: "c1", content: "ok", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "", role: .User, content: tb })
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs, system_prompt: "sys", tools: Vec.new(),
+        model: "qwen3.5-dflash2-4b-FLM", max_tokens: 64u64,
+    }
+    let body = encode_chat_request(req)
+    assert body.contains("\"role\":\"user\",\"content\":\"Continue from the prior tool context.\"")
+
+    // User message starting with <tool_response> is prefixed so Qwen3.5 doesn't skip it.
+    let msgs2: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs2.push(agent_harness.contracts.Message.text_msg(.User, "<tool_response>raw</tool_response>"))
+    let req2 = agent_harness.contracts.LlmRequest {
+        messages: msgs2, system_prompt: "sys", tools: Vec.new(),
+        model: "qwen3.5-dflash2-4b-FLM", max_tokens: 64u64,
+    }
+    let body2 = encode_chat_request(req2)
+    assert body2.contains("User message:\\n<tool_response>raw</tool_response>")
+}

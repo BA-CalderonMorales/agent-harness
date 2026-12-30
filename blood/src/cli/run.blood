@@ -177,6 +177,8 @@ pub fn run_agent_headless(
     let base_url = cfg.endpoint_url.clone()
     let api_key = cfg.api_key.clone()
     let timeout = cfg.http_timeout_secs
+    let loop_cfg = agent_harness.loop.default_loop_config()
+    if cfg.context_length > 0u64 { loop_cfg.blocking_token_limit = cfg.context_length }
     let res = provide {
         NeverCancel,
         HeadlessEventSink(!json_out, printed),
@@ -185,7 +187,7 @@ pub fn run_agent_headless(
         HeadlessApprove(yes),
         HeadlessAudit,
     } {
-        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut approval_state)
+        agent_harness.loop.run_query(params, loop_cfg, perm, mut approval_state)
     }
     let n_printed = printed.with_mutex { mut st => st.bytes }
     std.sync.Shared.release_mutex(move printed)

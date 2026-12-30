@@ -149,6 +149,21 @@ pub fn encode_chat_request_with_stream(req: agent_harness.contracts.LlmRequest, 
         out.push_str("}")
         first = false
     }
+    let has_user_query = false
+    for hm in req.messages {
+        if hm.role == .User {
+            let has_tr = false
+            for hblk in hm.content {
+                if hblk is .ToolResult { .. } { has_tr = true; break }
+            }
+            if !has_tr { has_user_query = true; break }
+        }
+    }
+    if !has_user_query {
+        if !first { out.push_byte(44u8) }
+        first = false
+        out.push_str("{\"role\":\"user\",\"content\":\"Continue from the prior tool context.\"}")
+    }
     for m in req.messages {
         let tool_results: Vec<(str, str)> = Vec.new()
         let tool_uses: Vec<(str, str, str)> = Vec.new()
@@ -196,8 +211,13 @@ pub fn encode_chat_request_with_stream(req: agent_harness.contracts.LlmRequest, 
             }
             out.push_str("]}")
         } else {
+            let safe_text = if m.role == .User && joined.trim().starts_with("<tool_response>") {
+                "User message:\n${joined}"
+            } else {
+                joined
+            }
             out.push_str(",\"content\":")
-            agent_harness.state.push_json_escaped(mut out, joined)
+            agent_harness.state.push_json_escaped(mut out, safe_text)
             out.push_str("}")
         }
     }

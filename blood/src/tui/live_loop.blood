@@ -307,6 +307,8 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         let audit_buf = std.sync.Shared.new_mutex(Vec.new())
         let snap = std.sync.Shared.new_mutex(initial_snap)
         let note_buf = std.sync.Shared.new_mutex("")
+        let loop_cfg = agent_harness.loop.default_loop_config()
+        if state.cfg.context_length > 0u64 { loop_cfg.blocking_token_limit = state.cfg.context_length }
         let res = provide {
             TuiLiveEvents(snap),
             LiveOpenAiStream(base_url, api_key, timeout),
@@ -315,7 +317,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
             TuiCancel(snap),
             TuiAudit(audit_buf),
         } {
-            agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
+            agent_harness.loop.run_query(params, loop_cfg, perm, mut state.approval_state)
         }
         let entries = audit_buf.with_mutex { mut v => v.clone() }
         let final_snap = snap.with_mutex { mut s => s.state.clone() }
