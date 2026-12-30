@@ -219,6 +219,7 @@ func (a App) handleKeys(msg tea.KeyMsg) (App, tea.Cmd, bool) {
 		// Esc signaled "stop, let me look", so the next j/k must scroll
 		// instead of typing into a composer the user believes they left.
 		if a.AgentRunning() {
+			a.chatModel.clearPendingSteer()
 			a.CancelAgent()
 			a.enterNavigationMode()
 			return a, func() tea.Msg {

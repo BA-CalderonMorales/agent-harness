@@ -314,7 +314,10 @@ func approvalModeLabelFor(mode string, sessionAuto bool) string {
 
 func (m ChatModel) composerActionHint() string {
 	if m.turnInFlight() {
-		return `"Esc" to stop`
+		if m.width >= 44 {
+			return "Enter steer · Esc stop"
+		}
+		return "Esc stop"
 	}
 	if m.focused {
 		if m.width >= 140 {

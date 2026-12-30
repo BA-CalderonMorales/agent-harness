@@ -52,12 +52,12 @@ func TestSubmitWhileTurnInFlightQueues(t *testing.T) {
 	if users != 1 {
 		t.Fatalf("user bubble count = %d, want 1: %+v", users, h.model.messages)
 	}
-	// The user is told their message was queued.
+	// The user's message requests an immediate live steer.
 	if cmd == nil {
-		t.Fatal("mid-turn submit returned no status command")
+		t.Fatal("mid-turn submit returned no steer command")
 	}
-	if _, ok := cmd().(StatusMsg); !ok {
-		t.Fatalf("status cmd msg = %T, want StatusMsg", cmd())
+	if sr, ok := cmd().(AgentSteerRequestMsg); !ok || sr.Text != "ask about the tests" {
+		t.Fatalf("steer cmd msg = %#v, want AgentSteerRequestMsg", cmd())
 	}
 
 	// The turn finishes: the queued message submits exactly once and the

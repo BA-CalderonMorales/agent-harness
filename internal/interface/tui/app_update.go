@@ -279,6 +279,16 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		a.SetSessionAutoApproved(msg.Enabled)
 		return a, nil
 
+	case AgentSteerRequestMsg:
+		a.ShowStatus("Steering turn…", "info")
+		if a.AgentRunning() {
+			a.CancelAgent()
+			return a, func() tea.Msg {
+				return AgentCancelMsg{}
+			}
+		}
+		return a, nil
+
 	case AgentCancelMsg:
 		a.questionDialog.CancelPending()
 		if chatModel, cmd := a.chatModel.Update(msg); chatModel != nil {

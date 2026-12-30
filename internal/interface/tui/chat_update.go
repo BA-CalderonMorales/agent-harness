@@ -476,14 +476,14 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		m.writing = false
 		m.timerRunning = false
 		m.turnInterrupted = true
+		buffered := m.streamBuffer
 		m.streamBuffer = ""
 		m.placeholderPending = false
-		// A streaming assistant message with content must finalize with
-		// Thinking=false: left as-is, it renders the animated thinking
-		// badge with a frozen elapsed time forever — and the next turn's
-		// first events inherit the dead turn's live-header state in the
-		// group cache. Empty placeholders are dropped outright.
-		if msg := m.streamingAssistant(); msg != nil {
+		// Preserve streamed text that arrived between timer ticks so steering
+		// or cancelling mid-sentence never drops the visible partial draft.
+		if strings.TrimSpace(buffered) != "" {
+			m.finalizeStreamingMessage(buffered)
+		} else if msg := m.streamingAssistant(); msg != nil {
 			if strings.TrimSpace(msg.Content) == "" {
 				m.dropPlaceholderIfEmpty()
 			} else {
@@ -501,6 +501,17 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		m.currentToolMsg = nil
 		m.toolAnimation = nil
 		m.completedToolMsgs = nil
+		if next, ok := m.popNextSteer(); ok {
+			m.turnInterrupted = false
+			if !next.Shown {
+				m.AddMessage("user", next.Text)
+			}
+			m.refreshViewport()
+			if m.delegate != nil {
+				return m, m.delegate.OnSubmit(next.Text)
+			}
+			return m, nil
+		}
 		m.AddMessage("system", "Agent execution cancelled by user (ESC)")
 		m.refreshViewport()
 		return m, nil

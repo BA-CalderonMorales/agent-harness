@@ -61,7 +61,7 @@ func TestEscHintStopsDuringATurn(t *testing.T) {
 	m.width = 120
 	m.focused = true
 	m.thinking = true
-	if line := m.renderModeLine(); !strings.Contains(line, `"Esc" to stop`) {
+	if line := m.renderModeLine(); !strings.Contains(line, "Enter steer · Esc stop") {
 		t.Fatalf("live mode line = %q, want the stop hint", line)
 	}
 

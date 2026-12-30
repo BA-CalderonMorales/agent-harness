@@ -31,7 +31,7 @@ func TestComposerKeepsStopHintWhenUnfocusedAndCrowded(t *testing.T) {
 		m.width, m.focused, m.thinking = width, false, true
 		m.provider, m.model, m.persona = "openrouter", strings.Repeat("long-model-", 8), "developer"
 		line := m.renderModeLine()
-		if !strings.Contains(ansi.Strip(line), `"Esc" to stop`) {
+		if !strings.Contains(ansi.Strip(line), "Esc stop") {
 			t.Fatalf("width %d hides cancellation: %s", width, line)
 		}
 		if strings.Contains(line, "\n") || ansi.StringWidth(line) > m.composerWidth() {

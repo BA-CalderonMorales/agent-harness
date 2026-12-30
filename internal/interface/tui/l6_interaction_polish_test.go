@@ -96,7 +96,11 @@ func TestR6WorkingStatusReservesComposerSpace(t *testing.T) {
 		if len(lines) > model.height {
 			t.Fatalf("width %d: active view has %d rows, want <= %d", width, len(lines), model.height)
 		}
-		if !strings.Contains(view, "Thinking") || !strings.Contains(view, "ready") || !strings.Contains(view, `"Esc" to stop`) {
+		wantHint := "Enter steer · Esc stop"
+		if width < 44 {
+			wantHint = "Esc stop"
+		}
+		if !strings.Contains(view, "Thinking") || !strings.Contains(view, "ready") || !strings.Contains(view, wantHint) {
 			t.Fatalf("width %d: working/status/composer hierarchy missing:\n%s", width, view)
 		}
 	}

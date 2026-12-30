@@ -289,15 +289,11 @@ func (m ChatModel) doSubmit() (model ChatModel, cmd tea.Cmd) {
 		m.refreshViewportFollow()
 		model = m
 
-		// A turn is already running. Starting a second one interleaved
-		// two streams and corrupted the session; queue this message
-		// instead. AgentDoneMsg submits it next, and the bubble above is
-		// already on screen, so it is queued as shown.
+		// A turn is already running. Queue the message as already shown and
+		// request an immediate cancel so the host steers cleanly across all
+		// modes (manual, auto, plan, chat) without interleaving streams.
 		if m.turnInFlight() {
-			m.QueueUserSubmit(input)
-			return m, func() tea.Msg {
-				return StatusMsg{Text: "Agent is working — your message is queued and sends when this turn finishes (Esc stops the turn, /steer redirects it now).", Type: "info"}
-			}
+			return m, m.submitLiveSteer(input)
 		}
 		if m.delegate != nil {
 			return m, m.delegate.OnSubmit(input)
