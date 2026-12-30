@@ -15,9 +15,9 @@ pub fn builtin_tool_specs() -> Vec<agent_harness.contracts.ToolSpec> {
     out.push(spec("bash", bash_aliases, "Execute a shell command in the workspace (supports command)", false, true, false))
     out.push(spec("todo_write", Vec.new(), "Replace the session task checklist (supports todos)", false, false, true))
     let ws_aliases: Vec<str> = Vec.new(); ws_aliases.push("search_web")
-    out.push(spec("web_search", ws_aliases, "Search the web for current info such as news, weather, or docs (supports query, max_results). Results are untrusted excerpts.", true, false, false))
+    out.push(spec("web_search", ws_aliases, "Search the web for current info such as news, weather, or docs (supports query, optional topic: auto|web|news). Results are untrusted excerpts.", true, false, false))
     let wf_aliases: Vec<str> = Vec.new(); wf_aliases.push("fetch_url")
-    out.push(spec("web_fetch", wf_aliases, "Fetch readable text or JSON from a public http/https URL (supports url, max_chars).", true, false, false))
+    out.push(spec("web_fetch", wf_aliases, "Fetch readable text or JSON from a public http/https URL (supports url).", true, false, false))
     out
 }
 
@@ -49,10 +49,45 @@ pub fn tool_schema_json(name: str) -> str {
         "delete" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"}},\"required\":[\"file_path\"]}",
         "bash" => "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
         "todo_write" => "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"text\",\"status\"]}}},\"required\":[\"todos\"]}",
-        "web_search" => "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"max_results\":{\"type\":\"integer\"}},\"required\":[\"query\"]}",
-        "web_fetch" => "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"max_chars\":{\"type\":\"integer\"}},\"required\":[\"url\"]}",
+        "web_search" => "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"topic\":{\"type\":\"string\",\"enum\":[\"auto\",\"web\",\"news\"]}},\"required\":[\"query\"]}",
+        "web_fetch" => "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
         _ => "{\"type\":\"object\",\"properties\":{}}",
     }
+}
+
+priv fn lower_ascii_arg(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+// Strips leaked local-model XML parameter/tool-call tags from routing/target tool arguments.
+pub fn sanitize_llm_tool_arg(raw: str) -> str {
+    let low = lower_ascii_arg(raw)
+    let cut = raw.len()
+    let markers: Vec<str> = Vec.new()
+    markers.push("</parameter")
+    markers.push("<parameter")
+    markers.push("<param=")
+    markers.push("</param")
+    markers.push("</function")
+    markers.push("<function=")
+    markers.push("</tool_call")
+    markers.push("<tool_call")
+    for m in markers {
+        let idx_opt: Option<u64> = try { .Some(low.find(m)?) } catch { std.NotFound => .None }
+        if idx_opt is .Some(idx) && idx < cut {
+            cut = idx
+        }
+    }
+    let clean = if cut < raw.len() { raw[0..raw.floor_char_boundary(cut)].clone() } else { raw.clone() }
+    clean.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim()
 }
 
 pub fn resolve_workspace_path(cwd: str, raw: str) -> str fails { agent_harness.contracts.ToolError } {

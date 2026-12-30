@@ -110,7 +110,7 @@ pub fn tool_delete(cwd: str, input_json: str) -> agent_harness.contracts.ToolOut
 }
 
 pub fn tool_ls(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
-    let raw_path = parse_opt_str(input_json, "path", ".")?
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
     let full = resolve_workspace_path(cwd, raw_path)?
     let entries = try {
         std.sys.Fs.list(full)?
@@ -130,8 +130,9 @@ pub fn tool_ls(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome
 }
 
 pub fn tool_glob(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
-    let pattern = parse_req_str(input_json, "pattern")?
-    let raw_path = parse_opt_str(input_json, "path", ".")?
+    let pattern = sanitize_llm_tool_arg(parse_req_str(input_json, "pattern")?)
+    if pattern.is_empty() { fail agent_harness.contracts.ToolError { message: "missing pattern" } }
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
     let base = resolve_workspace_path(cwd, raw_path)?
     let entries = try {
         std.fs_ops.walk_dir(base)?
@@ -154,8 +155,9 @@ pub fn tool_glob(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutco
 }
 
 pub fn tool_grep(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
-    let pattern = parse_pattern_or_query(input_json)?
-    let raw_path = parse_opt_str(input_json, "path", ".")?
+    let pattern = sanitize_llm_tool_arg(parse_pattern_or_query(input_json)?)
+    if pattern.is_empty() { fail agent_harness.contracts.ToolError { message: "missing pattern" } }
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
     let base = resolve_workspace_path(cwd, raw_path)?
     let entries = try {
         std.fs_ops.walk_dir(base)?
@@ -234,9 +236,9 @@ priv fn replace_first(haystack: str, needle: str, repl: str) -> str {
 priv fn parse_read_args(input_json: str) -> (str, u64, u64) fails { agent_harness.contracts.ToolError } {
     try {
         let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
-        let fp = cur.str_or("file_path", "")?
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
         if fp.is_empty() {
-            fp = cur.str_or("path", "")?
+            fp = sanitize_llm_tool_arg(cur.str_or("path", "")?)
         }
         if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
         (fp, cur.u64_or("offset", 0u64)?, cur.u64_or("limit", 200u64)?)
@@ -249,8 +251,8 @@ priv fn parse_read_args(input_json: str) -> (str, u64, u64) fails { agent_harnes
 priv fn parse_write_args(input_json: str) -> (str, str) fails { agent_harness.contracts.ToolError } {
     try {
         let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
-        let fp = cur.str_or("file_path", "")?
-        if fp.is_empty() { fp = cur.str_or("path", "")? }
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
         if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
         (fp, cur.str_or("content", "")?)
     } catch {
@@ -262,8 +264,8 @@ priv fn parse_write_args(input_json: str) -> (str, str) fails { agent_harness.co
 priv fn parse_edit_args(input_json: str) -> (str, str, str, bool) fails { agent_harness.contracts.ToolError } {
     try {
         let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
-        let fp = cur.str_or("file_path", "")?
-        if fp.is_empty() { fp = cur.str_or("path", "")? }
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
         if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
         let old_s = cur.str_or("old_string", "")?
         if old_s.is_empty() { old_s = cur.str_or("old_text", "")? }
@@ -279,8 +281,8 @@ priv fn parse_edit_args(input_json: str) -> (str, str, str, bool) fails { agent_
 priv fn parse_delete_args(input_json: str) -> str fails { agent_harness.contracts.ToolError } {
     try {
         let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
-        let fp = cur.str_or("file_path", "")?
-        if fp.is_empty() { fp = cur.str_or("path", "")? }
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
         if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
         fp
     } catch {

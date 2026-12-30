@@ -6,12 +6,12 @@ pub fn shell_quote(s: str) -> str {
 }
 
 pub fn tool_bash(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Process } fails { agent_harness.contracts.ToolError } {
-    let cmd_str = try {
+    let cmd_str = sanitize_llm_tool_arg(try {
         let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
         cur.str_or("command", "")?
     } catch {
         std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for bash" },
-    }
+    })
     if cmd_str.trim().is_empty() {
         fail agent_harness.contracts.ToolError { message: "missing command" }
     }

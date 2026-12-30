@@ -59,7 +59,7 @@ priv fn short_tool_arg(input_json: str) -> str {
     } catch {
         std.json.Bad { .. } => .Err(""),
     }
-    let s = match parsed { .Ok(v) => v, .Err(_) => "" }
+    let s = agent_harness.tools.sanitize_llm_tool_arg(match parsed { .Ok(v) => v, .Err(_) => "" })
     if s.len() > 64u64 { "${s[0..61u64]}..." } else { s }
 }
 

@@ -63,17 +63,17 @@ pub fn extract_tool_detail(name: str, input_json: str) -> str {
                 .Ok(cur.str_or("path", ".")?)
             },
             "glob" => {
-                let pat = cur.str_or("pattern", "")?
-                let path = cur.str_or("path", "")?
+                let pat = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("pattern", "")?)
+                let path = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("path", "")?)
                 .Ok(if path.is_empty() { pat } else { "${pat} in ${path}" })
             },
             "grep" => {
-                let pat = cur.str_or("pattern", "")?
-                if pat.is_empty() { pat = cur.str_or("query", "")? }
-                let path = cur.str_or("path", "")?
+                let pat = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("pattern", "")?)
+                if pat.is_empty() { pat = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("query", "")?) }
+                let path = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("path", "")?)
                 .Ok(if path.is_empty() { "\"${pat}\"" } else { "\"${pat}\" in ${path}" })
             },
-            "web_search" | "search_web" => { let q = cur.str_or("query", "")?; if q.is_empty() { q = cur.str_or("q", "")? }; .Ok(if q.is_empty() { "" } else { "\"${q}\"" }) },
+            "web_search" | "search_web" => { let q = cur.str_or("query", "")?; if q.is_empty() { q = cur.str_or("q", "")? }; let cq = agent_harness.tools.sanitize_llm_tool_arg(q); .Ok(if cq.is_empty() { "" } else { "\"${cq}\"" }) },
             "web_fetch" | "fetch_url" => .Ok(cur.str_or("url", "")?),
             "todo_write" => {
                 let count: u64 = 0u64
@@ -95,7 +95,7 @@ pub fn extract_tool_detail(name: str, input_json: str) -> str {
     } catch {
         std.json.Bad { .. } => .Err(trimmed),
     }
-    match parsed { .Ok(s) => s.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim(), .Err(s) => s.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim() }
+    match parsed { .Ok(s) => agent_harness.tools.sanitize_llm_tool_arg(s), .Err(s) => agent_harness.tools.sanitize_llm_tool_arg(s) }
 }
 
 pub fn render_todo_checklist_rows(input_json: str, p: Palette, width: u64) -> Vec<str> {

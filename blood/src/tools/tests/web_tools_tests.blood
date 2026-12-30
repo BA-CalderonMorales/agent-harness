@@ -57,8 +57,22 @@ test "url_encode/decode and extract_readable_html clean markup" {
     assert !text.contains("color:red")
     assert !text.contains("Menu")
     assert text.contains("Omaha is")
+    assert text.contains("32°F")
     assert text.contains("& sunny.")
     assert text.contains("Clear sky")
+    assert decode_html_entities("OpenAI&#8217;s &#8220;AI&#8221; &amp; &#x2019;news&#8212;here") == "OpenAI’s “AI” & ’news—here"
+    assert strip_cdata("<![CDATA[<b>Headline</b>]]>") == "<b>Headline</b>"
+    assert extract_readable_html("<p><![CDATA[Plain <text> ok]]></p>") == "Plain <text> ok"
+}
+
+test "sanitize_llm_tool_arg strips leaked local-model XML tags without corrupting clean args" {
+    assert sanitize_llm_tool_arg("weather Omaha Nebraska current forecast </parameter> <param=max_results> 5") == "weather Omaha Nebraska current forecast"
+    assert sanitize_llm_tool_arg("OpenAI subagent ordeal <PARAM=max_results> 5") == "OpenAI subagent ordeal"
+    assert sanitize_llm_tool_arg("https://wttr.in/Omaha\n</function></tool_call>") == "https://wttr.in/Omaha"
+    assert sanitize_llm_tool_arg("  git status\t&&\ngit log  ") == "git status && git log"
+    assert sanitize_llm_tool_arg("normal <tag> query") == "normal <tag> query"
+    assert agent_harness.tui.extract_tool_detail("web_search", "{\"query\":\"OpenAI agents wedding </parameter> <param=max_results> 5\"}") == "\"OpenAI agents wedding\""
+    assert agent_harness.tui.format_audit_target("{\"query\":\"Omaha weather </parameter> <param=max_results> 5\"}") == "query: Omaha weather"
 }
 
 test "parse_searxng_results and parse_ddg_lite_results extract safe public URLs" {

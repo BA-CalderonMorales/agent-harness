@@ -231,7 +231,7 @@ priv fn looks_like_html(body: str) -> bool {
 }
 
 pub fn tool_web_fetch(input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
-    let url = parse_opt_str_web(input_json, "url", "").trim()
+    let url = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "url", ""))
     if url.is_empty() {
         fail agent_harness.contracts.ToolError { message: "web_fetch requires a 'url' string" }
     }
@@ -248,8 +248,8 @@ pub fn tool_web_fetch(input_json: str) -> agent_harness.contracts.ToolOutcome ne
 }
 
 pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
-    let query = parse_opt_str_web(input_json, "query", "").trim()
-    if query.is_empty() { query = parse_opt_str_web(input_json, "q", "").trim() }
+    let query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "query", ""))
+    if query.is_empty() { query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "q", "")) }
     if query.is_empty() {
         fail agent_harness.contracts.ToolError { message: "web_search requires a 'query' string" }
     }

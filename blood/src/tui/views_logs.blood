@@ -27,16 +27,16 @@ pub fn format_audit_target(input_json: str) -> str {
     if trimmed.is_empty() { return "" }
     let parsed: Result<str, str> = try {
         let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
-        let fp = cur.str_or("file_path", "")?
-        if fp.is_empty() { fp = cur.str_or("path", "")? }
+        let fp = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("path", "")?) }
         if !fp.is_empty() { return fp }
-        let cmd = cur.str_or("command", "")?
+        let cmd = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("command", "")?)
         if !cmd.is_empty() { return "$ ${cmd}" }
-        let pat = cur.str_or("pattern", "")?
+        let pat = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("pattern", "")?)
         if !pat.is_empty() { return "pattern: ${pat}" }
-        let q = cur.str_or("query", "")?
+        let q = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("query", "")?)
         if !q.is_empty() { return "query: ${q}" }
-        let u = cur.str_or("url", "")?
+        let u = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("url", "")?)
         if !u.is_empty() { return u }
         .Ok("")
     } catch {

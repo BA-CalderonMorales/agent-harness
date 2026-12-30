@@ -248,10 +248,31 @@ pub fn decode_html_entities(raw: str) -> str {
         .replace("&#x27;", "'")
         .replace("&apos;", "'")
         .replace("&nbsp;", " ")
+        .replace("&deg;", "°")
         .replace("&mdash;", "—")
+        .replace("&#8212;", "—")
+        .replace("&#x2014;", "—")
         .replace("&ndash;", "–")
+        .replace("&#8211;", "–")
+        .replace("&#x2013;", "–")
+        .replace("&#8217;", "’")
+        .replace("&#x2019;", "’")
+        .replace("&#8216;", "‘")
+        .replace("&#x2018;", "‘")
+        .replace("&#8220;", "“")
+        .replace("&#x201C;", "“")
+        .replace("&#8221;", "”")
+        .replace("&#x201D;", "”")
         .replace("&#x2F;", "/")
         .replace("&#47;", "/")
+}
+
+pub fn strip_cdata(raw: str) -> str {
+    let t = raw.trim()
+    if t.starts_with("<![CDATA[") && t.ends_with("]]>") && t.len() >= 12u64 {
+        return t[9..(t.len() - 3u64)].clone()
+    }
+    raw.replace("<![CDATA[", "").replace("]]>", "")
 }
 
 priv fn tag_is_skip(name: str) -> bool {
@@ -272,6 +293,15 @@ pub fn extract_readable_html(raw: str) -> str {
     loop {
         if i >= n { break }
         if raw.byte(i) == 60u8 {
+            if i + 9u64 <= n && raw[i..(i + 9u64)] == "<![CDATA[" {
+                let cend_opt: Option<u64> = try { .Some(raw.find_from("]]>", i + 9u64)?) } catch { std.NotFound => .None }
+                let cend = cend_opt ?? n
+                if skip_depth == 0u64 {
+                    out.push_str(raw[(i + 9u64)..cend].clone())
+                }
+                i = if cend < n { cend + 3u64 } else { n }
+                continue
+            }
             if i + 4u64 <= n && raw[i..(i + 4u64)] == "<!--" {
                 let end_opt: Option<u64> = try { .Some(raw.find_from("-->", i + 4u64)?) } catch { std.NotFound => .None }
                 i = match end_opt { .Some(ei) => ei + 3u64, .None => n }
