@@ -1,0 +1,116 @@
+namespace agent_harness.tui
+
+pub fn paint(palette: Palette, role: Role, text: str) -> str {
+    if !palette.color || text.is_empty() {
+        return text.clone()
+    }
+    let code = match role {
+        .Title => "1;38;5;152",
+        .Accent => "38;5;110",
+        .Label => "1;38;5;252",
+        .Dim => "38;5;244",
+        .Rule => "38;5;238",
+        .Ok => "38;5;114",
+        .Warn => "38;5;179",
+        .Err => "38;5;203",
+        .Plain => "0",
+    }
+    "\x1b[${code}m${text}\x1b[0m"
+}
+
+pub fn visible_width(s: str) -> u64 {
+    let w: u64 = 0u64
+    let i: u64 = 0u64
+    let n = s.len()
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == 27u8 {
+            i = i + 1u64
+            if i < n && s.byte(i) == 91u8 {
+                i = i + 1u64
+                loop {
+                    if i >= n { break }
+                    let eb = s.byte(i)
+                    i = i + 1u64
+                    if eb >= 64u8 && eb <= 126u8 { break }
+                }
+            }
+            continue
+        }
+        let dec = std.text.decode_char(s, i)
+        w = w + 1u64
+        i = i + dec.len
+    }
+    w
+}
+
+pub fn spaces(n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        buf.push_byte(32u8)
+        i = i + 1u64
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn repeat_char(ch: str, n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        buf.push_str(ch)
+        i = i + 1u64
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn pad_cells(line: str, width: u64) -> str {
+    let vw = visible_width(line)
+    if vw >= width {
+        return line.clone()
+    }
+    "${line}${spaces(width - vw)}"
+}
+
+pub fn clip_plain(line: str, max_cols: u64) -> str {
+    if visible_width(line) <= max_cols {
+        return line.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let cols: u64 = 0u64
+    let n = line.len()
+    loop {
+        if i >= n || cols + 1u64 >= max_cols { break }
+        let dec = std.text.decode_char(line, i)
+        let w = dec.len
+        out.push_str(line[i..(i + w)].clone())
+        i = i + w
+        cols = cols + 1u64
+    }
+    out.push_str("…")
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn titled_rule(left: Option<str>, right: Option<str>, width: u64, palette: Palette) -> str {
+    let l = match left {
+        .Some(t) => "─ ${t} ",
+        .None => "",
+    }
+    let r = match right {
+        .Some(t) => " ${t} ─",
+        .None => "",
+    }
+    let lw = visible_width(l)
+    let rw = visible_width(r)
+    if lw + rw >= width {
+        return "${l}${r}"
+    }
+    let fill = paint(palette, .Rule, repeat_char("─", width - lw - rw))
+    let lp = if l.is_empty() { "" } else { "${paint(palette, .Rule, "─")} ${left ?? ""} " }
+    let rp = if r.is_empty() { "" } else { " ${right ?? ""} ${paint(palette, .Rule, "─")}" }
+    "${lp}${fill}${rp}"
+}

@@ -1,0 +1,153 @@
+namespace agent_harness.loop
+
+pub fn find_tool_spec(defs: Vec<agent_harness.contracts.ToolSpec>, name: str) -> Option<agent_harness.contracts.ToolSpec> {
+    for d in defs {
+        if d.name == name {
+            return .Some(d.clone())
+        }
+        for alias in d.aliases {
+            if alias == name {
+                return .Some(d.clone())
+            }
+        }
+    }
+    .None
+}
+
+// Fail-closed tool executor powered by Blood algebraic effects:
+// AuditLog failures block execution rather than silently proceeding.
+pub fn run_single_tool(
+    call: agent_harness.contracts.ToolCall,
+    defs: Vec<agent_harness.contracts.ToolSpec>,
+    perm_ctx: agent_harness.permissions.PermissionContext,
+    mut approval_state: agent_harness.permissions.ApprovalState,
+) -> agent_harness.contracts.Message needs {
+    agent_harness.contracts.ToolRuntime,
+    agent_harness.contracts.ApprovalGate,
+    agent_harness.contracts.AuditLog,
+    agent_harness.contracts.CancelToken,
+} {
+    let spec_opt = find_tool_spec(defs, call.name)
+    let fallback_spec = agent_harness.contracts.ToolSpec {
+        name: call.name.clone(),
+        aliases: Vec.new(),
+        description: "",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    }
+    let spec = spec_opt.clone() ?? fallback_spec
+    let decision = agent_harness.permissions.evaluate(spec, call.input_json, perm_ctx, .None)
+
+    // Audit proposal (fail-closed).
+    if try_audit("proposal", call, decision.behavior.as_str(), decision.message) is .Some(err_msg) {
+        return tool_result_msg(call.id, "permission denied: durable proposal audit failed: ${err_msg}", true)
+    }
+
+    if spec_opt.is_none() {
+        let msg = "error: No such tool available: ${call.name}"
+        let _ = try_audit("decision", call, "deny", msg)
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if decision.behavior == .Deny {
+        let msg = "permission denied: ${decision.message}"
+        let _ = try_audit("decision", call, "deny", decision.message)
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if agent_harness.contracts.CancelToken.is_cancelled() {
+        let _ = try_audit("decision", call, "deny", "cancelled")
+        return tool_result_msg(call.id, "cancelled before tool execution", true)
+    }
+
+    if decision.behavior == .Ask {
+        let cmd = agent_harness.contracts.CommandInfo {
+            id: call.id.clone(),
+            tool_name: call.name.clone(),
+            display_name: agent_harness.permissions.format_command_for_display(call.name, call.input_json),
+            command: call.input_json.clone(),
+            description: spec.description.clone(),
+            preview: "",
+            is_destructive: spec.capabilities.is_destructive,
+        }
+        let outcome = agent_harness.permissions.check_approval(mut approval_state, cmd)
+        if !outcome.decision.is_approved() {
+            let reason = outcome.error ?? "command rejected by user"
+            let _ = try_audit("decision", call, "deny", reason)
+            return tool_result_msg(call.id, "permission denied: ${reason}", true)
+        }
+    }
+
+    if try_audit("decision", call, "allow", decision.message) is .Some(err_msg) {
+        return tool_result_msg(call.id, "permission denied: durable decision audit failed: ${err_msg}", true)
+    }
+    if try_audit("start", call, "allow", "") is .Some(err_msg) {
+        return tool_result_msg(call.id, "tool execution blocked: durable start audit failed: ${err_msg}", true)
+    }
+
+    let exec_res: Result<agent_harness.contracts.ToolOutcome, str> = try {
+        let out = agent_harness.contracts.ToolRuntime.execute(call)?
+        .Ok(out)
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+    match exec_res {
+        .Err(err_msg) => {
+            let _ = try_audit("failure", call, "allow", err_msg)
+            tool_result_msg(call.id, err_msg, true)
+        },
+        .Ok(out) => {
+            let content = out.content.clone()
+            let max_chars = if spec.max_result_size_chars > 0u64 { spec.max_result_size_chars } else { 16000u64 }
+            if content.len() > max_chars {
+                let cut = content.floor_char_boundary(max_chars)
+                content = "${content[0..cut]}\n[truncated: ${content.len()} chars total]"
+            }
+            let ev = if out.is_error { "failure" } else { "success" }
+            let msg = if out.is_error { "tool reported failure" } else { "" }
+            if try_audit(ev, call, "allow", msg) is .Some(err_msg) {
+                return tool_result_msg(call.id, "tool outcome audit failed: ${err_msg}", true)
+            }
+            tool_result_msg(call.id, content, out.is_error)
+        },
+    }
+}
+
+priv fn try_audit(
+    event: str,
+    call: agent_harness.contracts.ToolCall,
+    behavior: str,
+    message: str,
+) -> Option<str> needs { agent_harness.contracts.AuditLog } {
+    try {
+        agent_harness.contracts.AuditLog.record(agent_harness.contracts.AuditEntry {
+            event: event.clone(),
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            input_json: call.input_json.clone(),
+            behavior: behavior.clone(),
+            message: message.clone(),
+            duration_ms: 0u64,
+        })?
+        .None
+    } catch {
+        agent_harness.contracts.AuditError { message } => .Some(message),
+    }
+}
+
+pub fn tool_result_msg(tool_use_id: str, content: str, is_error: bool) -> agent_harness.contracts.Message {
+    let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    blocks.push(.ToolResult {
+        tool_use_id: tool_use_id.clone(),
+        content: content.clone(),
+        is_error,
+    })
+    agent_harness.contracts.Message {
+        uuid: "",
+        role: .User,
+        content: blocks,
+        timestamp: "",
+        stop_reason: "",
+        model: "",
+    }
+}

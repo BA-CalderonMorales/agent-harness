@@ -1,0 +1,200 @@
+namespace agent_harness.tui
+
+// Calm, low-noise 4-zone frame renderer:
+//   Row 1:    Header (title + version + cwd | provider · model)
+//   Row 2:    Top rule (─ View ───)
+//   3..H-3:   Body (Home, Chat, Diagnose, or Help)
+//   Row H-2:  Composer rule (INSERT/NORMAL | mode · tokens)
+//   Row H-1:  Prompt (ah › <text>)
+//   Row H:    Footer (key hints | persona)
+pub fn render_frame(state: TuiState, size: Size) -> str {
+    let inner = size.inner_cols()
+    let side = size.side_margin()
+    let body_rows = size.body_rows()
+    let p = state.palette
+    let rows: Vec<str> = Vec.new()
+
+    // Header
+    let left_hdr = "${paint(p, .Title, "Agent Harness")}  ${paint(p, .Dim, agent_harness.config.VERSION)}  ${paint(p, .Dim, short_cwd(state.cwd))}"
+    let right_hdr = paint(p, .Dim, "${state.cfg.provider} · ${clip_plain(state.cfg.model, 28u64)}")
+    let lw = visible_width(left_hdr)
+    let rw = visible_width(right_hdr)
+    let hdr = if lw + rw + 2u64 <= inner {
+        "${left_hdr}${spaces(inner - lw - rw)}${right_hdr}"
+    } else {
+        pad_cells(left_hdr, inner)
+    }
+    rows.push(margin(hdr, side, size.cols))
+
+    // Top rule
+    let status_opt: Option<str> = if state.status.is_empty() {
+        .None
+    } else {
+        .Some(paint(p, .Accent, state.status))
+    }
+    rows.push(margin(titled_rule(.Some(paint(p, .Label, state.view.title())), status_opt, inner, p), side, size.cols))
+
+    // Body
+    let body_lines = match state.view {
+        .Home => render_home(state, inner),
+        .Chat => render_chat(state, inner),
+        .Diagnose => render_diag_body(state, inner),
+        .Help => render_help(p),
+    }
+    let start = if state.view == .Chat && body_lines.len() > body_rows {
+        let max_off = body_lines.len() - body_rows
+        let off = if state.scroll > max_off { max_off } else { state.scroll }
+        max_off - off
+    } else if state.scroll < body_lines.len() {
+        state.scroll
+    } else {
+        0u64
+    }
+    let pad_top: u64 = if state.view == .Home && body_rows > body_lines.len() {
+        (body_rows - body_lines.len()) / 2u64
+    } else if body_rows > body_lines.len() + 1u64 {
+        1u64
+    } else {
+        0u64
+    }
+    let blank = spaces(size.cols)
+    let pi: u64 = 0u64
+    loop {
+        if pi >= pad_top { break }
+        rows.push(blank.clone())
+        pi = pi + 1u64
+    }
+    let bi = start
+    loop {
+        if bi >= body_lines.len() || rows.len() + 3u64 >= size.rows { break }
+        rows.push(margin(body_lines[bi], side, size.cols))
+        bi = bi + 1u64
+    }
+    let target = if size.rows > 3u64 { size.rows - 3u64 } else { 0u64 }
+    loop {
+        if rows.len() >= target { break }
+        rows.push(blank.clone())
+    }
+
+    // Composer rule
+    let mode_lbl = match state.mode {
+        .Insert => paint(p, .Accent, "INSERT"),
+        .Normal => paint(p, .Warn, "NORMAL"),
+    }
+    let tokens = state.session.estimate_tokens()
+    let comp_r = paint(p, .Dim, "${state.cfg.permission_mode.as_str()} · ${tokens} tok")
+    rows.push(margin(titled_rule(.Some(mode_lbl), .Some(comp_r), inner, p), side, size.cols))
+
+    // Prompt
+    let prompt = "${paint(p, .Accent, "ah")} ${paint(p, .Dim, "›")} ${state.editor.text}"
+    rows.push(margin(pad_cells(prompt, inner), side, size.cols))
+
+    // Footer
+    let fl = paint(p, .Dim, "h home · c chat · /demo · /help · Ctrl+C quit")
+    let fr = paint(p, .Dim, "persona:${state.session.persona}")
+    let flw = visible_width(fl)
+    let frw = visible_width(fr)
+    let footer = if flw + frw + 2u64 <= inner {
+        "${fl}${spaces(inner - flw - frw)}${fr}"
+    } else {
+        pad_cells(fl, inner)
+    }
+    rows.push(margin(footer, side, size.cols))
+
+    let clipped: Vec<str> = Vec.new()
+    let ri: u64 = 0u64
+    loop {
+        if ri >= rows.len() || ri >= size.rows { break }
+        clipped.push(rows[ri].clone())
+        ri = ri + 1u64
+    }
+    "\x1b[H${std.text.join(clipped, "\r\n")}"
+}
+
+pub fn render_parked(frame: str, size: Size, cursor_col: u64, last_painted: Option<Size>) -> (str, Option<Size>) {
+    let row = if size.rows > 1u64 { size.rows - 1u64 } else { 1u64 }
+    let raw_col = cursor_col + size.side_margin()
+    let col = if raw_col < 1u64 { 1u64 } else if raw_col > size.cols { size.cols } else { raw_col }
+    let with_cur = "${frame}\x1b[${row};${col}H"
+    let settled = if last_painted == .Some(size) { with_cur } else { "\x1b[2J${with_cur}" }
+    (settled, .Some(size))
+}
+
+priv fn margin(line: str, side: u64, cols: u64) -> str {
+    pad_cells("${spaces(side)}${line}", cols)
+}
+
+priv fn short_cwd(cwd: str) -> str {
+    let parts = cwd.split("/")
+    if parts.is_empty() { return cwd.clone() }
+    if parts.len() <= 2u64 { return cwd.clone() }
+    "…/${parts[parts.len() - 1u64]}"
+}
+
+priv fn render_home(state: TuiState, _inner: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .Title, "◆ AGENT HARNESS ◆"))
+    out.push(paint(p, .Dim, state.cfg.tagline))
+    out.push("")
+    out.push("  ${paint(p, .Label, "provider")}    ${state.cfg.provider}")
+    out.push("  ${paint(p, .Label, "model")}       ${state.cfg.model}")
+    out.push("  ${paint(p, .Label, "endpoint")}    ${state.cfg.endpoint_url}")
+    out.push("  ${paint(p, .Label, "permission")}  ${state.cfg.permission_mode.as_str()} (${state.approval_state.mode.as_str()})")
+    out.push("  ${paint(p, .Label, "session")}     ${state.session.messages.len()} msgs · ${state.session.turns} turns")
+    out.push("")
+    out.push(paint(p, .Dim, "Type a message to chat, /demo to run an offline effect-loop walkthrough,"))
+    out.push(paint(p, .Dim, "or /help for commands."))
+    out
+}
+
+priv fn render_chat(state: TuiState, inner: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    if state.transcript.is_empty() {
+        out.push(paint(p, .Dim, "No messages yet. Type a prompt below or run /demo."))
+        return out
+    }
+    for item in state.transcript {
+        let role_paint = match item.who {
+            "you" => paint(p, .Accent, "you"),
+            "assistant" => paint(p, .Ok, "assistant"),
+            "tool" => paint(p, .Warn, "tool"),
+            _ => paint(p, .Dim, item.who),
+        }
+        out.push(role_paint)
+        for ln in item.text.lines() {
+            out.push("  ${clip_plain(ln, if inner > 2u64 { inner - 2u64 } else { inner })}")
+        }
+        out.push("")
+    }
+    out
+}
+
+priv fn render_diag_body(state: TuiState, inner: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(paint(state.palette, .Label, "Resolved Configuration"))
+    out.push("  Provider:        ${state.cfg.provider}")
+    out.push("  Model:           ${clip_plain(state.cfg.model, inner)}")
+    out.push("  Endpoint:        ${state.cfg.endpoint_url}")
+    out.push("  Context Length:  ${state.cfg.context_length}")
+    out.push("  Max Tokens:      ${state.cfg.max_tokens}")
+    out.push("  Permission Mode: ${state.cfg.permission_mode.as_str()}")
+    out.push("  Execution Mode:  ${state.approval_state.mode.as_str()}")
+    out.push("  Tool Call Limit: ${state.max_tool_calls}")
+    out
+}
+
+priv fn render_help(p: Palette) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .Label, "Commands"))
+    out.push("  /home, /chat, /diagnose, /help   Switch view")
+    out.push("  /demo                            Run offline multi-turn loop with tool & audit")
+    out.push("  /mode <read-only|workspace-write|danger-full-access>")
+    out.push("  /exec <interactive|yolo>         Command approval mode")
+    out.push("  /persona <name>                  Switch persona label")
+    out.push("  /limit <n>                       Override per-query tool ceiling (max 500)")
+    out.push("  /clear                           Clear current chat transcript")
+    out.push("  /quit                            Exit TUI")
+    out
+}

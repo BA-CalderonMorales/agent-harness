@@ -1,0 +1,118 @@
+namespace agent_harness.cli
+
+@derive(Eq, Show)
+pub enum CliAction {
+    Version,
+    Help,
+    Diagnose,
+    Setup { models: bool, test_reply: bool, json_out: bool, help: bool },
+    Ask { prompt: str },
+    Tui,
+    Error { message: str },
+}
+
+pub const SETUP_USAGE: str = "usage: agent-harness setup [--models | --test] [--json]"
+pub const ASK_USAGE: str = "usage: agent-harness ask 'prompt' | agent-harness ask -"
+
+pub fn parse_args(args: Vec<str>) -> CliAction {
+    if args.is_empty() {
+        return .Tui
+    }
+    let first = args[0u64]
+    if first == "-v" || first == "--version" {
+        return .Version
+    }
+    if first == "-h" || first == "--help" {
+        return .Help
+    }
+    if first == "-d" || first == "--diagnose" {
+        return .Diagnose
+    }
+    if first == "setup" {
+        let models = false
+        let test_reply = false
+        let json_out = false
+        let help = false
+        let i: u64 = 1u64
+        loop {
+            if i >= args.len() { break }
+            let a = args[i]
+            if a == "--json" { json_out = true }
+            else if a == "--models" { models = true }
+            else if a == "--test" { test_reply = true }
+            else if a == "-h" || a == "--help" { help = true }
+            else { return .Error { message: SETUP_USAGE } }
+            i = i + 1u64
+        }
+        if models && test_reply {
+            return .Error { message: SETUP_USAGE }
+        }
+        return .Setup { models, test_reply, json_out, help }
+    }
+    if first == "ask" {
+        if args.len() != 2u64 {
+            return .Error { message: ASK_USAGE }
+        }
+        return .Ask { prompt: args[1u64].clone() }
+    }
+    .Error { message: "unknown flag or command: ${first}\nRun with --help for usage." }
+}
+
+pub fn help_text() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("Usage: agent-harness [options]")
+    lines.push("       agent-harness setup [--models | --test] [--json]  List status or test one local reply")
+    lines.push("       agent-harness ask <prompt|->   Send one prompt without tools or session history")
+    lines.push("")
+    lines.push("Agent Harness - AI-powered coding assistant (std-only Blood vertical slice)")
+    lines.push("")
+    lines.push("Options:")
+    lines.push("  -v, --version    Show version")
+    lines.push("  -h, --help       Show help")
+    lines.push("  -d, --diagnose   Diagnose configuration issues")
+    lines.push("")
+    lines.push("For more: https://github.com/BA-CalderonMorales/agent-harness")
+    std.text.join(lines, "\n")
+}
+
+pub fn version_text() -> str {
+    "agent-harness ${agent_harness.config.VERSION}\n  Build type: dev (blood std-only)\n"
+}
+
+pub fn mask_key(key: str) -> str {
+    if key.len() <= 8u64 {
+        return "***"
+    }
+    let head = key[0..4u64].clone()
+    let tail = key[(key.len() - 4u64)..key.len()].clone()
+    "${head}...${tail}"
+}
+
+pub fn sanitize_terminal_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == 27u8 {
+            // Skip ANSI escape sequences (ESC [ ... final byte).
+            i = i + 1u64
+            if i < n && s.byte(i) == 91u8 {
+                i = i + 1u64
+                loop {
+                    if i >= n { break }
+                    let eb = s.byte(i)
+                    i = i + 1u64
+                    if eb >= 64u8 && eb <= 126u8 { break }
+                }
+            }
+            continue
+        }
+        if b >= 32u8 || b == 10u8 || b == 9u8 {
+            out.push_byte(b)
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}

@@ -1,0 +1,237 @@
+namespace agent_harness.http
+
+@derive(Copy, Eq, Show)
+pub enum ProbeState {
+    Ready,
+    Warning,
+    Unreachable,
+}
+
+pub fn ProbeState.as_str(s: ProbeState) -> str {
+    match s {
+        .Ready => "listed",
+        .Warning => "warning",
+        .Unreachable => "unreachable",
+    }
+}
+
+@derive(Eq, Show)
+pub struct ProbeReport {
+    pub state: ProbeState,
+    pub detail: str,
+    pub models: Vec<str>,
+}
+
+pub fn list_models(
+    base_url: str,
+    api_key: str,
+    timeout_secs: u64,
+) -> Vec<str> needs { std.sys.Net, std.sys.Dns, std.sys.Process } fails { agent_harness.contracts.LlmError } {
+    let resp = try {
+        http_request("GET", base_url, "/models", api_key, "", timeout_secs)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+    }
+    if resp.status < 200u64 || resp.status >= 300u64 {
+        fail classify_http_error(resp.status, resp.body)
+    }
+    try {
+        decode_models_json(resp.body)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Provider { detail: message },
+    }
+}
+
+pub fn probe_local(base_url: str, selected_model: str) -> ProbeReport needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+    let res: Result<Vec<str>, str> = try {
+        .Ok(list_models(base_url, "", 3u64)?)
+    } catch {
+        e => .Err(e.detail()),
+    }
+    match res {
+        .Err(detail) => ProbeReport { state: .Unreachable, detail, models: Vec.new() },
+        .Ok(models) => {
+            if models.is_empty() {
+                return ProbeReport { state: .Warning, detail: "Server responded, but listed no models.", models }
+            }
+            for id in models {
+                if id == selected_model {
+                    return ProbeReport { state: .Ready, detail: "Server reachable. The first request may load the model.", models }
+                }
+            }
+            ProbeReport {
+                state: .Warning,
+                detail: "Selected model '${selected_model}' is not listed by ${base_url}.",
+                models,
+            }
+        },
+    }
+}
+
+pub fn chat_completion(
+    base_url: str,
+    api_key: str,
+    req: agent_harness.contracts.LlmRequest,
+    timeout_secs: u64,
+) -> agent_harness.contracts.LlmTurnResponse needs { std.sys.Net, std.sys.Dns, std.sys.Process } fails { agent_harness.contracts.LlmError } {
+    let body = encode_chat_request(req)
+    let resp = try {
+        http_request("POST", base_url, "/chat/completions", api_key, body, timeout_secs)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+    }
+    if resp.status < 200u64 || resp.status >= 300u64 {
+        fail classify_http_error(resp.status, resp.body)
+    }
+    decode_chat_response(resp.body)?
+}
+
+pub fn decode_models_json(body: str) -> Vec<str> fails { agent_harness.contracts.HarnessError } {
+    let out: Vec<str> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        if cur.opt_field("data")? is .Some(arr) {
+            if arr.kind()? == .Array {
+                let c = arr
+                loop {
+                    if c.next_elem()? is .Some(item) {
+                        if item.kind()? == .Object {
+                            let id = item.str_or("id", "")?
+                            if !id.is_empty() { out.push(id) }
+                        }
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.harness_err("invalid /models JSON response"),
+    }
+}
+
+pub fn encode_chat_request(req: agent_harness.contracts.LlmRequest) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"model\":")
+    agent_harness.state.push_json_escaped(mut out, req.model)
+    out.push_str(",\"stream\":false,\"max_tokens\":")
+    out.push_u64(req.max_tokens)
+    if req.temperature_set {
+        out.push_str(",\"temperature\":")
+        out.push_str("${req.temperature}")
+    }
+    out.push_str(",\"messages\":[")
+    let first = true
+    if !req.system_prompt.is_empty() {
+        out.push_str("{\"role\":\"system\",\"content\":")
+        agent_harness.state.push_json_escaped(mut out, req.system_prompt)
+        out.push_str("}")
+        first = false
+    }
+    for m in req.messages {
+        if !first { out.push_byte(44u8) }
+        first = false
+        out.push_str("{\"role\":")
+        agent_harness.state.push_json_escaped(mut out, m.role.as_str())
+        out.push_str(",\"content\":")
+        agent_harness.state.push_json_escaped(mut out, m.first_text())
+        out.push_str("}")
+    }
+    out.push_str("]}")
+    try { out.to_str()? } catch { std.Malformed { .. } => "{}" }
+}
+
+pub fn decode_chat_response(body: str) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        let usage = agent_harness.contracts.TokenUsage.zero()
+        if cur.opt_field("usage")? is .Some(uc) {
+            if uc.kind()? == .Object {
+                usage.input_tokens = uc.u64_or("prompt_tokens", 0u64)?
+                usage.output_tokens = uc.u64_or("completion_tokens", 0u64)?
+            }
+        }
+        let choices = cur.opt_field("choices")? ?? fail .Provider { detail: "missing choices in response" }
+        let first_choice = choices.next_elem()? ?? fail .Provider { detail: "empty choices in response" }
+        let finish_reason = first_choice.str_or("finish_reason", "stop")?
+        let msg_cur = first_choice.opt_field("message")? ?? fail .Provider { detail: "missing message in choice" }
+        let text = msg_cur.str_or("content", "")?
+        let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+        if msg_cur.opt_field("tool_calls")? is .Some(tc_arr) {
+            if tc_arr.kind()? == .Array {
+                let tc = tc_arr
+                loop {
+                    if tc.next_elem()? is .Some(item) {
+                        let id = item.str_or("id", "")?
+                        if item.opt_field("function")? is .Some(fc) {
+                            let name = fc.str_or("name", "")?
+                            let args = fc.str_or("arguments", "{}")?
+                            if !name.is_empty() {
+                                calls.push(agent_harness.contracts.ToolCall { id, name, input_json: args })
+                            }
+                        }
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+        let text_empty = text.is_empty()
+        let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+        if !text_empty {
+            blocks.push(.Text { text })
+        }
+        for c in calls {
+            blocks.push(.ToolUse { id: c.id.clone(), name: c.name.clone(), input_json: c.input_json.clone() })
+        }
+        let model = cur.str_or("model", "")?
+        let msg = agent_harness.contracts.Message {
+            uuid: cur.str_or("id", "")?,
+            role: .Assistant,
+            content: blocks,
+            timestamp: "",
+            stop_reason: finish_reason.clone(),
+            model,
+        }
+        if finish_reason == "length" && calls.is_empty() && text_empty {
+            fail .MaxOutputTokens { detail: "provider stopped at max_tokens" }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: msg,
+            tool_uses: calls,
+            usage,
+            stop_reason: finish_reason,
+        }
+    } catch {
+        std.json.Bad { .. } => fail .Provider { detail: "invalid JSON in chat completion response" },
+        agent_harness.contracts.LlmError.PromptTooLong { detail } => fail .PromptTooLong { detail },
+        agent_harness.contracts.LlmError.MaxOutputTokens { detail } => fail .MaxOutputTokens { detail },
+        agent_harness.contracts.LlmError.Transport { detail } => fail .Transport { detail },
+        agent_harness.contracts.LlmError.Provider { detail } => fail .Provider { detail },
+    }
+}
+
+pub fn classify_http_error(status: u64, body: str) -> agent_harness.contracts.LlmError {
+    let lower = body.replace("P", "p").replace("T", "t").replace("C", "c").replace("L", "l").replace("M", "m")
+    if lower.contains("prompt is too long")
+        || lower.contains("context length")
+        || lower.contains("maximum context")
+        || lower.contains("too many tokens") {
+        return .PromptTooLong { detail: "HTTP ${status}: ${body.trim()}" }
+    }
+    if lower.contains("max_tokens") || lower.contains("max output") {
+        return .MaxOutputTokens { detail: "HTTP ${status}: ${body.trim()}" }
+    }
+    .Provider { detail: "HTTP ${status}: ${body.trim()}" }
+}
+
+// Live LlmProvider layer backed by the std-only HTTP client.
+layer LiveOpenAi(base_url: str, api_key: str, timeout_secs: u64): agent_harness.contracts.LlmProvider needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+    fn stream(req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        chat_completion(base_url, api_key, req, timeout_secs)?
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } {
+        list_models(base_url, api_key, timeout_secs)?
+    }
+}

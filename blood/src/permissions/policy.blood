@@ -1,0 +1,53 @@
+namespace agent_harness.permissions
+
+// Live tool policy mirrors Go internal/runtime/permissions/tool_policy.go.
+pub fn is_read_only_tool(name: str) -> bool {
+    name == "read" || name == "glob" || name == "grep" || name == "search"
+        || name == "web_fetch" || name == "web_search"
+}
+
+pub fn is_dangerous_tool(name: str) -> bool {
+    name == "bash" || name == "write" || name == "edit"
+}
+
+pub fn is_state_only_tool(name: str) -> bool {
+    name == "todo_write"
+}
+
+// Mirrors Go internal/interface/approval/types.go:RequiresApproval.
+pub fn requires_approval(tool_name: str) -> bool {
+    tool_name == "bash" || tool_name == "shell" || tool_name == "write"
+        || tool_name == "edit" || tool_name == "delete" || tool_name == "rm"
+}
+
+pub fn format_command_for_display(tool_name: str, command: str) -> str {
+    if command.is_empty() {
+        return "[${tool_name}]"
+    }
+    if tool_name == "bash" || tool_name == "shell" {
+        return command.clone()
+    }
+    if command.len() > 100u64 {
+        let cut = command.floor_char_boundary(97u64)
+        return "${command[0..cut]}..."
+    }
+    command.clone()
+}
+
+pub fn is_always_safe_tool(tool_name: str) -> bool {
+    tool_name == "todo_write" || tool_name == "enter_plan_mode" || tool_name == "exit_plan_mode"
+}
+
+pub fn classify_action(tool_name: str) -> ClassifierResult {
+    if is_always_safe_tool(tool_name) {
+        return ClassifierResult { safe: true, reason: "always-safe tool" }
+    }
+    if tool_name == "read" || tool_name == "glob" || tool_name == "grep"
+        || tool_name == "web_fetch" || tool_name == "web_search" {
+        return ClassifierResult { safe: true, reason: "read-only operation" }
+    }
+    ClassifierResult {
+        safe: false,
+        reason: "classifier not implemented; defaulting to ask",
+    }
+}

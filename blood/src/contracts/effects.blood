@@ -1,0 +1,58 @@
+namespace agent_harness.contracts
+
+pub service LlmProvider {
+    fn stream(req: LlmRequest) -> LlmTurnResponse fails { LlmError }
+    fn list_models() -> Vec<str> fails { LlmError }
+}
+
+pub service ToolRuntime {
+    fn execute(call: ToolCall) -> ToolOutcome fails { ToolError }
+}
+
+pub service ApprovalGate {
+    fn request_approval(cmd: CommandInfo) -> ApprovalDecision
+    fn show_command(cmd: CommandInfo)
+}
+
+pub service CancelToken {
+    fn is_cancelled() -> bool
+}
+
+pub service EventSink {
+    fn emit(event: StreamEvent)
+}
+
+pub service AuditLog {
+    fn record(entry: AuditEntry) fails { AuditError }
+}
+
+// Strictly read-only host boundary for --version, --diagnose, and read-only setup.
+// Paths needing ReadOnlyHost structurally cannot write files, delete files, or exec processes.
+pub service ReadOnlyHost {
+    fn read_text(path: str) -> Option<str>
+    fn exists(path: str) -> bool
+    fn env_var(name: str) -> Option<str>
+    fn cwd() -> str
+}
+
+layer SystemReadOnly: ReadOnlyHost needs { std.sys.Fs, std.sys.Env } {
+    fn read_text(path: str) -> Option<str> {
+        try {
+            .Some(std.sys.Fs.read_text(path)?)
+        } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => .None,
+        }
+    }
+
+    fn exists(path: str) -> bool {
+        try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    }
+
+    fn env_var(name: str) -> Option<str> {
+        std.sys.Env.var(name)
+    }
+
+    fn cwd() -> str {
+        std.sys.Env.var("PWD") ?? "."
+    }
+}

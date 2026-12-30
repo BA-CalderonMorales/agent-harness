@@ -1,0 +1,118 @@
+namespace agent_harness.state
+
+@derive(Eq, Show)
+pub struct SessionRecord {
+    pub v: u64 = 1u64,
+    pub goal: str = "",
+    pub constraints: Vec<str> = Vec.new(),
+    pub verified: Vec<str> = Vec.new(),
+    pub pending: Vec<str> = Vec.new(),
+    pub denied: Vec<str> = Vec.new(),
+    pub last_user: str = "",
+    pub replied: bool = false,
+}
+
+pub fn SessionRecord.empty() -> SessionRecord {
+    SessionRecord {
+        v: 1u64,
+        goal: "",
+        constraints: Vec.new(),
+        verified: Vec.new(),
+        pending: Vec.new(),
+        denied: Vec.new(),
+        last_user: "",
+        replied: false,
+    }
+}
+
+pub fn SessionRecord.is_zero(r: SessionRecord) -> bool {
+    r.goal.is_empty()
+        && r.constraints.is_empty()
+        && r.verified.is_empty()
+        && r.pending.is_empty()
+        && r.denied.is_empty()
+        && r.last_user.is_empty()
+        && !r.replied
+}
+
+@derive(Eq, Show)
+pub struct Session {
+    pub id: str,
+    pub created_at: str,
+    pub updated_at: str,
+    pub messages: Vec<agent_harness.contracts.Message>,
+    pub model: str,
+    pub turns: u64 = 0u64,
+    pub version: u64 = 1u64,
+    pub plan_mode: bool = false,
+    pub persona: str = "developer",
+    pub tool_limit: u64 = 0u64,
+    pub record: SessionRecord,
+}
+
+pub fn new_session(id: str, created_at: str, model: str) -> Session {
+    Session {
+        id: id.clone(),
+        created_at: created_at.clone(),
+        updated_at: created_at.clone(),
+        messages: Vec.new(),
+        model: model.clone(),
+        turns: 0u64,
+        version: 1u64,
+        plan_mode: false,
+        persona: "developer",
+        tool_limit: 0u64,
+        record: SessionRecord.empty(),
+    }
+}
+
+pub fn Session.add_message(mut s: Session, move msg: agent_harness.contracts.Message, now: str) {
+    if msg.role == .User {
+        s.turns = s.turns + 1u64
+    }
+    s.messages.push(move msg)
+    s.updated_at = now.clone()
+}
+
+pub fn Session.estimate_tokens(s: Session) -> u64 {
+    agent_harness.contracts.estimate_tokens(s.messages)
+}
+
+pub fn Session.clear(s: Session, now: str) -> Session {
+    Session {
+        id: s.id.clone(),
+        created_at: s.created_at.clone(),
+        updated_at: now.clone(),
+        messages: Vec.new(),
+        model: s.model.clone(),
+        turns: 0u64,
+        version: s.version + 1u64,
+        plan_mode: s.plan_mode,
+        persona: s.persona.clone(),
+        tool_limit: s.tool_limit,
+        record: SessionRecord.empty(),
+    }
+}
+
+@derive(Eq, Show)
+pub struct SessionMetadata {
+    pub id: str,
+    pub created_at: str,
+    pub updated_at: str,
+    pub message_count: u64,
+    pub model: str,
+    pub turns: u64,
+    pub estimated_tokens: u64,
+}
+
+pub fn Session.metadata(s: Session) -> SessionMetadata {
+    SessionMetadata {
+        id: s.id.clone(),
+        created_at: s.created_at.clone(),
+        updated_at: s.updated_at.clone(),
+        message_count: s.messages.len(),
+        model: s.model.clone(),
+        turns: s.turns,
+        estimated_tokens: s.estimate_tokens(),
+    }
+}

@@ -1,0 +1,70 @@
+namespace agent_harness.cli
+
+test "parse_args handles version, help, diagnose, setup, ask, tui" {
+    assert parse_args(Vec.new()) == .Tui
+
+    let v: Vec<str> = Vec.new(); v.push("--version")
+    assert parse_args(v) == .Version
+
+    let d: Vec<str> = Vec.new(); d.push("-d")
+    assert parse_args(d) == .Diagnose
+
+    let s: Vec<str> = Vec.new(); s.push("setup"); s.push("--models"); s.push("--json")
+    assert parse_args(s) == .Setup { models: true, test_reply: false, json_out: true, help: false }
+
+    let s_bad: Vec<str> = Vec.new(); s_bad.push("setup"); s_bad.push("--models"); s_bad.push("--test")
+    assert parse_args(s_bad) is .Error { .. }
+
+    let a: Vec<str> = Vec.new(); a.push("ask"); a.push("hi")
+    assert parse_args(a) == .Ask { prompt: "hi" }
+
+    let a_bad: Vec<str> = Vec.new(); a_bad.push("ask")
+    assert a_bad.len() == 1u64
+    assert parse_args(a_bad) is .Error { .. }
+}
+
+test "mask_key and sanitize_terminal_text" {
+    assert mask_key("short") == "***"
+    assert mask_key("sk-test-1234567890") == "sk-t...7890"
+    assert sanitize_terminal_text("hi\x1b[31m red\x1b[0m!") == "hi red!"
+}
+
+test "diagnose runs purely through ReadOnlyHost and redacts api_key" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proj")?
+        std.sys.write_text("/proj/agent-harness.yml", "provider: openai\napi_key: \"sk-secret-value\"\nmodel: gpt-4o\n")?
+        std.sys.Env.TestControl.set("PWD", "/proj")
+        std.sys.Env.TestControl.set("AH_API_KEY", "sk-env-secret-9999")
+        let out = provide { agent_harness.contracts.SystemReadOnly } {
+            render_diagnose()
+        }
+        assert out.contains("Agent Harness Configuration Diagnostic")
+        assert out.contains("sk-e...9999")
+        assert !out.contains("sk-env-secret-9999")
+        assert !out.contains("sk-secret-value")
+        assert out.contains("<redacted>")
+        assert out.contains("Provider: openai")
+    }
+}
+
+test "setup hosted provider returns unverified JSON" {
+    let cfg = agent_harness.config.default_config()
+    cfg.provider = "openrouter"
+    cfg.model = "nvidia/nemotron-3-super-120b-a12b:free"
+    let r = SetupReport {
+        provider: cfg.provider,
+        model: cfg.model,
+        state: "unverified",
+        detail: "Hosted inference can incur fees. No prompt sent.",
+        next: "Open Home and press p to configure a provider. --test is local only.",
+    }
+    let j = encode_setup_json(r)
+    assert j.contains("\"state\":\"unverified\"")
+    assert j.contains("\"provider\":\"openrouter\"")
+}
+
+test "validate_ask_prompt rejects empty" {
+    let res = try validate_ask_prompt("   ")
+    assert res.is_err()
+    assert validate_ask_prompt("hello")? == "hello"
+}

@@ -1,0 +1,80 @@
+namespace agent_harness.config
+
+test "config precedence project < user < local < env" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proj/.agent-harness")?
+        std.sys.Fs.make_dir_all("/home/u/.config/agent-harness")?
+        std.sys.write_text("/proj/agent-harness.yml", "provider: local\nmodel: proj-model\ncontext_length: 4096\ntemperature: 0.1\npermission_mode: workspace-write\npermissions:\n  read: true\n  write: true\n  delete: false\n  execute: true\nalways_allow:\n  - read\n  - grep\n")?
+        std.sys.write_text("/home/u/.config/agent-harness/settings.json", "{\"provider\":\"openrouter\",\"model\":\"user-model\",\"temperature\":0}")?
+        std.sys.write_text("/proj/.agent-harness/settings.local.json", "{\"max_tokens\":2048,\"persona\":\"reviewer\"}")?
+
+        let cfg = load("/proj", "/home/u/.config/agent-harness")?
+        assert cfg.provider == "openrouter"
+        assert cfg.model == "user-model"
+        assert cfg.context_length == 4096u64
+        assert cfg.max_tokens == 2048u64
+        assert cfg.persona == "reviewer"
+        assert cfg.temperature == 0.0
+        assert cfg.temperature_set
+        assert cfg.permission_mode == .WorkspaceWrite
+        assert cfg.always_allow.len() == 2u64
+        assert cfg.loaded_entries.len() == 3u64
+    }
+}
+
+test "env provider switch resets file endpoint unless pinned" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proj")?
+        std.sys.write_text("/proj/agent-harness.yml", "provider: local\nendpoint_url: http://127.0.0.1:8080/v1\n")?
+        std.sys.Env.TestControl.set("AH_PROVIDER", "openai")
+        let cfg = load("/proj", "/cfg")?
+        assert cfg.provider == "openai"
+        assert cfg.provider_pinned
+        assert cfg.endpoint_url == "https://api.openai.com/v1"
+        assert cfg.model == "gpt-4o"
+
+        std.sys.Env.TestControl.set("AH_ENDPOINT_URL", "http://127.0.0.1:9999/v1")
+        let cfg2 = load("/proj", "/cfg")?
+        assert cfg2.endpoint_pinned
+        assert cfg2.endpoint_url == "http://127.0.0.1:9999/v1"
+    }
+}
+
+test "effective granular permissions preset vs explicit" {
+    let ro = default_config()
+    ro.permission_mode = .ReadOnly
+    let g_ro = effective_granular_permissions(ro)
+    assert g_ro.read && !g_ro.write && !g_ro.delete && !g_ro.execute
+
+    let ww = default_config()
+    ww.permission_mode = .WorkspaceWrite
+    let g_ww = effective_granular_permissions(ww)
+    assert g_ww.read && g_ww.write && !g_ww.delete && !g_ww.execute
+
+    let exp = default_config()
+    exp.permission_mode = .DangerFullAccess
+    exp.perm_read = true
+    exp.perm_explicit = true
+    let g_exp = effective_granular_permissions(exp)
+    assert g_exp.read && !g_exp.write && !g_exp.delete && !g_exp.execute
+}
+
+test "parses Go compat settings JSON fixtures" {
+    let v035 = "{\"context_length\":32768,\"endpoint_url\":\"http://127.0.0.1:8080/v1\",\"max_tokens\":4096,\"model\":\"ornith-q4\",\"perm_delete\":false,\"perm_execute\":true,\"perm_read\":true,\"perm_write\":true,\"permission_mode\":\"workspace-write\",\"persona\":\"developer\",\"provider\":\"local\",\"runtime\":\"llamacpp\",\"temperature\":0.2}"
+    let l1 = parse_json_layer(v035)?
+    let c1 = default_config()
+    apply_raw_layer(mut c1, l1)
+    assert c1.provider == "local"
+    assert c1.model == "ornith-q4"
+    assert c1.context_length == 32768u64
+
+    let v041 = "{\"context_length\":4096,\"endpoint_url\":\"http://127.0.0.1:13305/v1\",\"model\":\"qwen3.5-4b-FLM\",\"permission_mode\":\"danger-full-access\",\"provider\":\"lemonade\",\"reasoning_effort\":\"medium\",\"runtime\":\"lemonade\",\"temperature\":0,\"theme\":\"ember\"}"
+    let l2 = parse_json_layer(v041)?
+    let c2 = default_config()
+    apply_raw_layer(mut c2, l2)
+    assert c2.provider == "lemonade"
+    assert c2.permission_mode == .DangerFullAccess
+    assert c2.temperature == 0.0
+    assert c2.temperature_set
+    assert c2.theme == "ember"
+}

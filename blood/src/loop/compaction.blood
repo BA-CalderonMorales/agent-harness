@@ -1,0 +1,306 @@
+namespace agent_harness.loop
+
+@derive(Eq, Show)
+pub struct CompactionOutcome {
+    pub messages: Vec<agent_harness.contracts.Message>,
+    pub removed_count: u64 = 0u64,
+    pub cleared_count: u64 = 0u64,
+    pub cleared_sigs: Vec<str> = Vec.new(),
+    pub before_tokens: u64 = 0u64,
+    pub after_tokens: u64 = 0u64,
+    pub notice: str = "",
+}
+
+pub fn CompactionOutcome.changed(o: CompactionOutcome) -> bool {
+    o.removed_count > 0u64 || o.cleared_count > 0u64
+}
+
+pub fn tool_call_signature(name: str, input_json: str) -> str {
+    "${name}:${input_json.trim()}"
+}
+
+pub fn normalized_tool_name(name: str) -> str {
+    if name == "list_directory" { return "ls" }
+    if name == "search_files" { return "find" }
+    name.clone()
+}
+
+pub fn is_refetchable_read_tool(name: str) -> bool {
+    let n = normalized_tool_name(name)
+    n == "read" || n == "grep" || n == "glob" || n == "ls" || n == "ls_recursive" || n == "find"
+}
+
+@derive(Eq, Show)
+struct CallMeta {
+    name: str,
+    sig: str,
+}
+
+@derive(Copy, Eq, Show)
+struct ResultLoc {
+    msg_idx: u64,
+    blk_idx: u64,
+}
+
+// Mirrors Go internal/agent/loop/compaction/tool_clearing.go:ClearStaleToolResults.
+pub fn clear_stale_tool_results(
+    msgs: Vec<agent_harness.contracts.Message>,
+    keep_recent: u64,
+) -> (Vec<agent_harness.contracts.Message>, u64, Vec<str>) {
+    let calls: Map<str, CallMeta> = Map.new()
+    let all_results: Vec<ResultLoc> = Vec.new()
+    let mi: u64 = 0u64
+    for msg in msgs {
+        let bi: u64 = 0u64
+        for blk in msg.content {
+            match blk {
+                .ToolUse { id, name, input_json } => {
+                    if !id.is_empty() {
+                        calls.insert(id.clone(), CallMeta {
+                            name: name.clone(),
+                            sig: tool_call_signature(name, input_json),
+                        })
+                    }
+                },
+                .ToolResult { .. } => {
+                    all_results.push(ResultLoc { msg_idx: mi, blk_idx: bi })
+                },
+                _ => {},
+            }
+            bi = bi + 1u64
+        }
+        mi = mi + 1u64
+    }
+    if all_results.len() <= keep_recent {
+        return (msgs.clone(), 0u64, Vec.new())
+    }
+    let cutoff = all_results.len() - keep_recent
+    let out = msgs.clone()
+    let cleared: u64 = 0u64
+    let cleared_sigs: Vec<str> = Vec.new()
+    let ri: u64 = 0u64
+    loop {
+        if ri >= cutoff { break }
+        let loc = all_results[ri]
+        let blk = out[loc.msg_idx].content[loc.blk_idx].clone()
+        if blk is .ToolResult { tool_use_id, content, is_error } {
+            if !is_error && content.len() > TOOL_CLEARING_MIN_CHARS && !content.starts_with("[Cleared ") {
+                if calls.lookup(tool_use_id) is .Some(meta) {
+                    if is_refetchable_read_tool(meta.name) {
+                        let placeholder = "[Cleared ${meta.name} result (${content.len()} chars) — re-run ${meta.name} if needed]"
+                        if placeholder.len() < content.len() {
+                            let new_blk: agent_harness.contracts.ContentBlock = .ToolResult {
+                                tool_use_id: tool_use_id.clone(),
+                                content: placeholder,
+                                is_error: false,
+                            }
+                            try { let _ = std.Vec.replace(mut out[loc.msg_idx].content, loc.blk_idx, move new_blk)?; () } catch { std.NotFound => () }
+                            cleared = cleared + 1u64
+                            cleared_sigs.push(meta.sig.clone())
+                        }
+                    }
+                }
+            }
+        }
+        ri = ri + 1u64
+    }
+    if cleared == 0u64 {
+        return (msgs.clone(), 0u64, Vec.new())
+    }
+    (out, cleared, cleared_sigs)
+}
+
+pub fn drop_cleared_tool_signatures(executed: Map<str, u64>, cleared_sigs: Vec<str>) -> Map<str, u64> {
+    if executed.len() == 0u64 || cleared_sigs.is_empty() {
+        return executed.clone()
+    }
+    let drop_set: Set<str> = Set.new()
+    for s in cleared_sigs {
+        let _ = drop_set.insert(s.clone())
+    }
+    let out: Map<str, u64> = Map.new()
+    let keys = executed.keys_view()
+    for k in keys {
+        if !drop_set.contains(k) {
+            if executed.lookup(k) is .Some(v) {
+                out.insert(k.clone(), v)
+            }
+        }
+    }
+    out
+}
+
+pub fn compact_messages(
+    mut state: LoopState,
+    cfg: LoopConfig,
+    model: str,
+    force: bool,
+) -> CompactionOutcome needs { agent_harness.contracts.LlmProvider, agent_harness.contracts.CancelToken } fails { agent_harness.contracts.HarnessError } {
+    let limit = effective_context_limit(state, cfg)
+    if state.prompt_tokens >= limit {
+        fail agent_harness.contracts.harness_err("prompt overhead (${state.prompt_tokens} tokens) leaves no room in the ${limit}-token context window")
+    }
+    let message_budget = limit - state.prompt_tokens
+    let target = (message_budget * 8u64) / 10u64
+    let target = if target < 1u64 { 1u64 } else { target }
+    let current = agent_harness.contracts.estimate_tokens(state.messages)
+    if !force && current <= target {
+        return CompactionOutcome { messages: Vec.new(), removed_count: 0u64, cleared_count: 0u64, cleared_sigs: Vec.new(), before_tokens: current, after_tokens: current, notice: "" }
+    }
+    if state.messages.len() < 2u64 {
+        fail agent_harness.contracts.harness_err("cannot compact a history with fewer than two messages")
+    }
+    // Phase 1: Drop stale re-fetchable read/search tool payloads before lossy summarization.
+    let (cleared_msgs, cleared_n, cleared_sigs) = clear_stale_tool_results(state.messages, TOOL_CLEARING_KEEP_RECENT)
+    let working = state.messages.clone()
+    let active_cleared: u64 = 0u64
+    let active_sigs: Vec<str> = Vec.new()
+    if cleared_n > 0u64 {
+        let after_clear = agent_harness.contracts.estimate_tokens(cleared_msgs)
+        if after_clear < current {
+            if after_clear <= target {
+                state.messages = cleared_msgs.clone()
+                return CompactionOutcome {
+                    messages: cleared_msgs,
+                    removed_count: 0u64,
+                    cleared_count: cleared_n,
+                    cleared_sigs,
+                    before_tokens: current,
+                    after_tokens: after_clear,
+                    notice: "[Context trimmed: cleared ${cleared_n} stale tool result(s), ${current} estimated tokens -> ${after_clear}]",
+                }
+            }
+            working = cleared_msgs
+            active_cleared = cleared_n
+            active_sigs = cleared_sigs
+        }
+    }
+    // Phase 2: Retain recent suffix up to target/2 tokens (at least 1 message).
+    let recent_budget = if target / 2u64 < 1u64 { 1u64 } else { target / 2u64 }
+    let keep_start = working.len() - 1u64
+    let recent_tokens = agent_harness.contracts.estimate_message_tokens(working[keep_start])
+    loop {
+        if keep_start == 0u64 { break }
+        let next_tokens = agent_harness.contracts.estimate_message_tokens(working[keep_start - 1u64])
+        if recent_tokens + next_tokens > recent_budget { break }
+        keep_start = keep_start - 1u64
+        recent_tokens = recent_tokens + next_tokens
+    }
+    if keep_start == 0u64 {
+        if !force {
+            return CompactionOutcome { messages: Vec.new(), removed_count: 0u64, cleared_count: 0u64, cleared_sigs: Vec.new(), before_tokens: current, after_tokens: current, notice: "" }
+        }
+        keep_start = working.len() / 2u64
+        if keep_start < 1u64 { keep_start = 1u64 }
+    }
+    // Avoid splitting inside a tool-result message that references a preceding call.
+    loop {
+        if keep_start >= working.len() { break }
+        if !starts_with_tool_result(working[keep_start]) { break }
+        keep_start = keep_start + 1u64
+    }
+    if keep_start == 0u64 || keep_start >= working.len() {
+        fail agent_harness.contracts.harness_err("cannot compact the active tool turn within the context window")
+    }
+    if agent_harness.contracts.CancelToken.is_cancelled() {
+        fail agent_harness.contracts.harness_err("cancelled during compaction")
+    }
+    let transcript = render_transcript(working, keep_start)
+    let sum_msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    sum_msgs.push(agent_harness.contracts.Message.text_msg(.User, "Summarize this conversation concisely:\n${transcript}"))
+    let sum_req = agent_harness.contracts.LlmRequest {
+        messages: sum_msgs,
+        system_prompt: "Produce a factual, compact summary of prior decisions, files, errors, and open goals.",
+        tools: Vec.new(),
+        model: model.clone(),
+        max_tokens: 512u64,
+        temperature: 0.0,
+        temperature_set: true,
+        reasoning_effort: "low",
+    }
+    let resp = try {
+        agent_harness.contracts.LlmProvider.stream(sum_req)?
+    } catch {
+        agent_harness.contracts.LlmError.PromptTooLong { detail } => fail agent_harness.contracts.harness_err("prompt_too_long: ${detail}"),
+        agent_harness.contracts.LlmError.MaxOutputTokens { detail } => fail agent_harness.contracts.harness_err("summarizer max_output_tokens: ${detail}"),
+        agent_harness.contracts.LlmError.Transport { detail } => fail agent_harness.contracts.harness_err("summarizer transport error: ${detail}"),
+        agent_harness.contracts.LlmError.Provider { detail } => fail agent_harness.contracts.harness_err("summarizer error: ${detail}"),
+    }
+    let summary_text = resp.message.first_text().trim()
+    if summary_text.is_empty() {
+        fail agent_harness.contracts.harness_err("context summarizer returned an empty summary")
+    }
+    let compacted: Vec<agent_harness.contracts.Message> = Vec.new()
+    compacted.push(agent_harness.contracts.Message.text_msg(.System, "[Earlier conversation summarized]: ${summary_text}"))
+    let i = keep_start
+    loop {
+        if i >= working.len() { break }
+        compacted.push(working[i].clone())
+        i = i + 1u64
+    }
+    let after = agent_harness.contracts.estimate_tokens(compacted)
+    if after >= current {
+        fail agent_harness.contracts.harness_err("context summarization did not reduce the history (${current} before, ${after} after)")
+    }
+    if after > target {
+        fail agent_harness.contracts.harness_err("context summary exceeds the bounded target (${after}, target ${target})")
+    }
+    state.messages = compacted.clone()
+    CompactionOutcome {
+        messages: compacted,
+        removed_count: keep_start,
+        cleared_count: active_cleared,
+        cleared_sigs: active_sigs,
+        before_tokens: current,
+        after_tokens: after,
+        notice: "[Context compacted: summarized ${keep_start} older messages, ${current} estimated tokens -> ${after}]",
+    }
+}
+
+pub fn compact_after_refusal(
+    mut state: LoopState,
+    cfg: LoopConfig,
+    model: str,
+) -> CompactionOutcome needs { agent_harness.contracts.LlmProvider, agent_harness.contracts.CancelToken } fails { agent_harness.contracts.HarnessError } {
+    let refused = agent_harness.contracts.estimate_tokens(state.messages) + state.prompt_tokens
+    let limit = effective_context_limit(state, cfg)
+    if refused < limit { limit = refused }
+    let shrink: u64 = 0u64
+    loop {
+        state.context_limit = limit
+        let outcome = try {
+            compact_messages(mut state, cfg, model, true)?
+        } catch {
+            agent_harness.contracts.HarnessError { message } => {
+                if message.contains("prompt_too_long") && shrink < MAX_SUMMARY_SHRINKS && limit > 2u64 {
+                    limit = limit / 2u64
+                    shrink = shrink + 1u64
+                    continue
+                }
+                fail agent_harness.contracts.harness_err(message)
+            },
+        }
+        return outcome
+    }
+}
+
+priv fn starts_with_tool_result(msg: agent_harness.contracts.Message) -> bool {
+    for blk in msg.content {
+        if blk is .ToolResult { .. } {
+            return true
+        }
+    }
+    false
+}
+
+priv fn render_transcript(msgs: Vec<agent_harness.contracts.Message>, count: u64) -> str {
+    let lines: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= count || i >= msgs.len() { break }
+        let m = msgs[i]
+        lines.push("${m.role.as_str()}: ${m.first_text()}")
+        i = i + 1u64
+    }
+    std.text.join(lines, "\n")
+}

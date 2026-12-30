@@ -1,0 +1,75 @@
+namespace agent_harness.cli
+
+pub const MAX_ASK_PROMPT_BYTES: u64 = 1_048_576u64
+
+pub fn validate_ask_prompt(prompt: str) -> str fails { agent_harness.contracts.HarnessError } {
+    if prompt.len() > MAX_ASK_PROMPT_BYTES || prompt.trim().is_empty() {
+        fail agent_harness.contracts.harness_err("supply a nonempty prompt up to 1 MiB")
+    }
+    prompt.clone()
+}
+
+pub fn send_single_ask(
+    cfg: agent_harness.config.LayeredConfig,
+    prompt: str,
+) -> str needs { std.sys.Net, std.sys.Dns, std.sys.Process } fails { agent_harness.contracts.HarnessError } {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, prompt))
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs,
+        system_prompt: "",
+        tools: Vec.new(),
+        model: cfg.model.clone(),
+        max_tokens: cfg.max_tokens,
+        temperature: cfg.temperature,
+        temperature_set: cfg.temperature_set,
+        reasoning_effort: cfg.effort.clone(),
+    }
+    let resp = try {
+        agent_harness.http.chat_completion(cfg.endpoint_url, cfg.api_key, req, cfg.http_timeout_secs)?
+    } catch {
+        e => fail agent_harness.contracts.harness_err(sanitize_terminal_text(e.detail())),
+    }
+    let text = sanitize_terminal_text(resp.message.first_text())
+    if text.trim().is_empty() {
+        fail agent_harness.contracts.harness_err("no text returned · check the model and token limit")
+    }
+    text
+}
+
+pub fn run_ask(
+    cfg: agent_harness.config.LayeredConfig,
+    raw_prompt: str,
+) -> (u8, str) needs { std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Process } {
+    let prompt = if raw_prompt == "-" {
+        let buf = std.bytes.Bytes.new()
+        loop {
+            let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
+            if n == 0u64 { break }
+            if buf.len() > MAX_ASK_PROMPT_BYTES {
+                return (1u8, "supply a nonempty prompt up to 1 MiB\n")
+            }
+        }
+        try { buf.to_str()? } catch { std.Malformed { .. } => return (1u8, "stdin was not valid UTF-8\n") }
+    } else {
+        raw_prompt.clone()
+    }
+    let validated: Result<str, str> = try {
+        .Ok(validate_ask_prompt(prompt)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let p = match validated {
+        .Err(m) => return (1u8, "${m}\n"),
+        .Ok(v) => v,
+    }
+    let ans: Result<str, str> = try {
+        .Ok(send_single_ask(cfg, p)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match ans {
+        .Err(m) => (1u8, "${m}\n"),
+        .Ok(text) => (0u8, "${text}\n"),
+    }
+}

@@ -1,0 +1,80 @@
+namespace agent_harness.config
+
+pub const VERSION: str = "0.4.7"
+pub const DEFAULT_LEMONADE_ENDPOINT: str = "http://127.0.0.1:13305/v1"
+pub const DEFAULT_LEMONADE_MODEL: str = "gemma4-it-12b-FLM"
+pub const DEFAULT_TAGLINE: str = "Your workspace. Your models. Your way."
+pub const DEFAULT_PROVIDER: str = "local"
+pub const DEFAULT_RUNTIME: str = "llama.cpp"
+pub const DEFAULT_MODEL: str = "deepreinforce-ai/Ornith-1.0-9B-GGUF"
+pub const DEFAULT_ENDPOINT_URL: str = "http://127.0.0.1:8080/v1"
+pub const DEFAULT_CONTEXT_LENGTH: u64 = 8192u64
+pub const DEFAULT_MAX_TOKENS: u64 = 4096u64
+pub const DEFAULT_TEMPERATURE: f64 = 0.2
+pub const DEFAULT_EFFORT: str = "medium"
+pub const DEFAULT_LOCAL_SERVER_COMMAND: str = "llama-server -m ./models/ornith-1.0-9b-Q4_K_M.gguf -c 8192 --host 127.0.0.1 --port 8080"
+
+pub const DEFAULT_LOCAL_STREAM_IDLE_SECS: u64 = 1800u64
+pub const DEFAULT_LOCAL_HTTP_TIMEOUT_SECS: u64 = 2700u64
+pub const DEFAULT_REMOTE_STREAM_IDLE_SECS: u64 = 90u64
+pub const DEFAULT_REMOTE_HTTP_TIMEOUT_SECS: u64 = 120u64
+
+pub fn is_local_provider(provider: str) -> bool {
+    provider == "local" || provider == "ollama" || provider == "flm" || provider == "lemonade"
+}
+
+pub fn default_stream_idle_secs_for(provider: str) -> u64 {
+    if is_local_provider(provider) {
+        DEFAULT_LOCAL_STREAM_IDLE_SECS
+    } else {
+        DEFAULT_REMOTE_STREAM_IDLE_SECS
+    }
+}
+
+pub fn default_http_timeout_secs_for(provider: str) -> u64 {
+    if is_local_provider(provider) {
+        DEFAULT_LOCAL_HTTP_TIMEOUT_SECS
+    } else {
+        DEFAULT_REMOTE_HTTP_TIMEOUT_SECS
+    }
+}
+
+pub fn default_model_for_provider(provider: str) -> str {
+    match provider {
+        "openai" => "gpt-4o",
+        "anthropic" => "claude-3-5-sonnet-20241022",
+        "ollama" => "gemma4:2b",
+        "lemonade" => DEFAULT_LEMONADE_MODEL,
+        "flm" => "llama3.2:3b",
+        "local" => DEFAULT_MODEL,
+        "fireworks" => "accounts/fireworks/models/glm-5p3-flash",
+        "nvidia" => "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "omniroute" => "gemini-3.7-flash",
+        _ => "nvidia/nemotron-3-super-120b-a12b:free",
+    }
+}
+
+pub fn default_endpoint_for_provider(provider: str) -> str {
+    match provider {
+        "openai" => "https://api.openai.com/v1",
+        "anthropic" => "https://api.anthropic.com/v1",
+        "openrouter" => "https://openrouter.ai/api/v1",
+        "fireworks" => "https://api.fireworks.ai/inference/v1",
+        "nvidia" => "https://integrate.api.nvidia.com/v1",
+        "omniroute" => "https://api.cheaperinference.com/v1",
+        "ollama" => "http://127.0.0.1:11434/v1",
+        "lemonade" => DEFAULT_LEMONADE_ENDPOINT,
+        "flm" => "http://127.0.0.1:52625/v1",
+        "local" => DEFAULT_ENDPOINT_URL,
+        _ => DEFAULT_ENDPOINT_URL,
+    }
+}
+
+pub fn local_step(provider: str) -> str {
+    match provider {
+        "lemonade" => "Start Lemonade (`lemonade server` or the Lemonade tray app) and confirm it listens on http://127.0.0.1:13305/v1.",
+        "ollama" => "Start Ollama (`ollama serve`) and confirm it listens on http://127.0.0.1:11434/v1.",
+        "flm" => "Start FastFlowLM on http://127.0.0.1:52625/v1.",
+        _ => "Start your local OpenAI-compatible server on http://127.0.0.1:8080/v1 (or set AH_ENDPOINT_URL).",
+    }
+}

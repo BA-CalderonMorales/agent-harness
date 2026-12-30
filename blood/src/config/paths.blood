@@ -1,0 +1,47 @@
+namespace agent_harness.config
+
+pub fn config_home() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("AGENT_HARNESS_CONFIG_HOME") is .Some(v) && !v.is_empty() {
+        return v
+    }
+    if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(v) && !v.is_empty() {
+        return std.path.join(v, "agent-harness")
+    }
+    let home = std.sys.Env.var("HOME") ?? "."
+    if home.is_empty() {
+        return ".config/agent-harness"
+    }
+    std.path.join(home, ".config/agent-harness")
+}
+
+pub fn data_home() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("AGENT_HARNESS_DATA_HOME") is .Some(v) && !v.is_empty() {
+        return v
+    }
+    if std.sys.Env.var("XDG_DATA_HOME") is .Some(v) && !v.is_empty() {
+        return std.path.join(v, "agent-harness")
+    }
+    let home = std.sys.Env.var("HOME") ?? "."
+    if home.is_empty() {
+        return ".local/share/agent-harness"
+    }
+    std.path.join(home, ".local/share/agent-harness")
+}
+
+pub fn data_sessions() -> str needs { std.sys.Env } {
+    std.path.join(data_home(), "sessions")
+}
+
+pub fn config_home_ro() -> str needs { agent_harness.contracts.ReadOnlyHost } {
+    if agent_harness.contracts.ReadOnlyHost.env_var("AGENT_HARNESS_CONFIG_HOME") is .Some(v) && !v.is_empty() {
+        return v
+    }
+    if agent_harness.contracts.ReadOnlyHost.env_var("XDG_CONFIG_HOME") is .Some(v) && !v.is_empty() {
+        return std.path.join(v, "agent-harness")
+    }
+    let home = agent_harness.contracts.ReadOnlyHost.env_var("HOME") ?? "."
+    if home.is_empty() {
+        return ".config/agent-harness"
+    }
+    std.path.join(home, ".config/agent-harness")
+}

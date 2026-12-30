@@ -1,0 +1,255 @@
+namespace agent_harness.contracts
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    System,
+    User,
+    Assistant,
+}
+
+pub fn Role.as_str(r: Role) -> str {
+    match r {
+        .System => "system",
+        .User => "user",
+        .Assistant => "assistant",
+    }
+}
+
+pub fn Role.from_str(s: str) -> Role {
+    match s {
+        "system" => .System,
+        "assistant" => .Assistant,
+        _ => .User,
+    }
+}
+
+@derive(Eq, Show)
+pub enum ContentBlock {
+    Text { text: str },
+    Thinking { thinking: str, signature: str },
+    ToolUse { id: str, name: str, input_json: str },
+    ToolResult { tool_use_id: str, content: str, is_error: bool },
+}
+
+@derive(Eq, Show)
+pub struct Message {
+    pub uuid: str,
+    pub role: Role,
+    pub content: Vec<ContentBlock>,
+    pub timestamp: str = "",
+    pub stop_reason: str = "",
+    pub model: str = "",
+}
+
+pub fn Message.text_msg(role: Role, text: str) -> Message {
+    let blocks: Vec<ContentBlock> = Vec.new()
+    blocks.push(.Text { text: text.clone() })
+    Message { uuid: "", role, content: blocks, timestamp: "", stop_reason: "", model: "" }
+}
+
+pub fn Message.with_id(role: Role, uuid: str, text: str) -> Message {
+    let blocks: Vec<ContentBlock> = Vec.new()
+    blocks.push(.Text { text: text.clone() })
+    Message { uuid: uuid.clone(), role, content: blocks, timestamp: "", stop_reason: "", model: "" }
+}
+
+pub fn Message.first_text(m: Message) -> str {
+    for b in m.content {
+        if b is .Text { text } {
+            return text.clone()
+        }
+    }
+    ""
+}
+
+@derive(Copy, Eq, Show)
+pub struct TokenUsage {
+    pub input_tokens: u64 = 0u64,
+    pub output_tokens: u64 = 0u64,
+    pub cache_creation_tokens: u64 = 0u64,
+    pub cache_read_tokens: u64 = 0u64,
+}
+
+pub fn TokenUsage.zero() -> TokenUsage {
+    TokenUsage { input_tokens: 0u64, output_tokens: 0u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 }
+}
+
+pub fn TokenUsage.add(a: TokenUsage, b: TokenUsage) -> TokenUsage {
+    TokenUsage {
+        input_tokens: a.input_tokens + b.input_tokens,
+        output_tokens: a.output_tokens + b.output_tokens,
+        cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
+        cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TerminalReason {
+    Complete,
+    MaxTurns,
+    BlockingLimit,
+    UserInterrupt,
+    Error,
+}
+
+pub fn TerminalReason.as_str(r: TerminalReason) -> str {
+    match r {
+        .Complete => "complete",
+        .MaxTurns => "max_turns",
+        .BlockingLimit => "blocking_limit",
+        .UserInterrupt => "user_interrupt",
+        .Error => "error",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Terminal {
+    pub reason: TerminalReason,
+    pub message: Option<Message> = .None,
+    pub error: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub enum StreamEvent {
+    RequestStart,
+    TextDelta { delta: str },
+    ThinkingDelta { delta: str },
+    Message { message: Message },
+    ContextCompacted { messages: Vec<Message>, removed_count: u64, notice: str },
+    Error { message: str },
+    Terminal { reason: TerminalReason, message: Option<Message>, error: Option<str> },
+}
+
+@derive(Copy, Eq, Show)
+pub struct ToolCapabilities {
+    pub is_read_only: bool = false,
+    pub is_destructive: bool = false,
+    pub is_state_only: bool = false,
+}
+
+@derive(Eq, Show)
+pub struct ToolSpec {
+    pub name: str,
+    pub aliases: Vec<str>,
+    pub description: str,
+    pub capabilities: ToolCapabilities,
+    pub max_result_size_chars: u64 = 16000u64,
+}
+
+@derive(Eq, Show)
+pub struct ToolCall {
+    pub id: str,
+    pub name: str,
+    pub input_json: str,
+}
+
+@derive(Eq, Show)
+pub struct ToolOutcome {
+    pub content: str,
+    pub is_error: bool = false,
+}
+
+@derive(Eq, Show)
+pub struct LlmRequest {
+    pub messages: Vec<Message>,
+    pub system_prompt: str,
+    pub tools: Vec<ToolSpec>,
+    pub model: str,
+    pub max_tokens: u64,
+    pub temperature: f64 = 0.2,
+    pub temperature_set: bool = false,
+    pub reasoning_effort: str = "medium",
+}
+
+@derive(Eq, Show)
+pub struct LlmTurnResponse {
+    pub message: Message,
+    pub tool_uses: Vec<ToolCall>,
+    pub usage: TokenUsage,
+    pub stop_reason: str = "stop",
+}
+
+@derive(Copy, Eq, Show)
+pub enum ApprovalDecision {
+    Pending,
+    Approve,
+    Reject,
+    ApproveAll,
+    RejectAll,
+}
+
+pub fn ApprovalDecision.as_str(d: ApprovalDecision) -> str {
+    match d {
+        .Pending => "pending",
+        .Approve => "approve",
+        .Reject => "reject",
+        .ApproveAll => "approve-all",
+        .RejectAll => "reject-all",
+    }
+}
+
+pub fn ApprovalDecision.is_approved(d: ApprovalDecision) -> bool {
+    d == .Approve || d == .ApproveAll
+}
+
+pub fn ApprovalDecision.is_final(d: ApprovalDecision) -> bool {
+    d != .Pending
+}
+
+@derive(Eq, Show)
+pub struct CommandInfo {
+    pub id: str,
+    pub tool_name: str,
+    pub display_name: str,
+    pub command: str,
+    pub description: str = "",
+    pub preview: str = "",
+    pub is_destructive: bool = false,
+}
+
+@derive(Eq, Show)
+pub struct AuditEntry {
+    pub event: str,
+    pub tool_call_id: str,
+    pub tool_name: str,
+    pub input_json: str,
+    pub behavior: str,
+    pub message: str,
+    pub duration_ms: u64 = 0u64,
+}
+
+@derive(Eq, Show)
+pub enum LlmError {
+    PromptTooLong { detail: str },
+    MaxOutputTokens { detail: str },
+    Transport { detail: str },
+    Provider { detail: str },
+}
+
+pub fn LlmError.detail(e: LlmError) -> str {
+    match e {
+        .PromptTooLong { detail } => detail.clone(),
+        .MaxOutputTokens { detail } => detail.clone(),
+        .Transport { detail } => detail.clone(),
+        .Provider { detail } => detail.clone(),
+    }
+}
+
+@derive(Eq, Show)
+pub struct ToolError {
+    pub message: str,
+}
+
+@derive(Eq, Show)
+pub struct AuditError {
+    pub message: str,
+}
+
+@derive(Eq, Show)
+pub struct HarnessError {
+    pub message: str,
+}
+
+pub fn harness_err(message: str) -> HarnessError {
+    HarnessError { message: message.clone() }
+}

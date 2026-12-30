@@ -1,0 +1,49 @@
+namespace agent_harness.http
+
+test "parse_url extracts scheme host port and base path" {
+    let u1 = parse_url("http://127.0.0.1:8080/v1/")?
+    assert !u1.is_https
+    assert u1.host == "127.0.0.1"
+    assert u1.port == 8080u16
+    assert u1.base_path == "/v1"
+    assert join_endpoint_path(u1.base_path, "/models") == "/v1/models"
+
+    let u2 = parse_url("https://api.openai.com/v1")?
+    assert u2.is_https
+    assert u2.host == "api.openai.com"
+    assert u2.port == 443u16
+    assert u2.host_header == "api.openai.com"
+}
+
+test "parse_http_response decodes plain and chunked bodies" {
+    let plain = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello world"
+    let r1 = parse_http_response(plain)?
+    assert r1.status == 200u64
+    assert r1.body == "hello world"
+
+    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
+    let r2 = parse_http_response(chunked)?
+    assert r2.status == 200u64
+    assert r2.body == "hello world"
+}
+
+test "decode_models_json and decode_chat_response" {
+    let m_json = "{\"object\":\"list\",\"data\":[{\"id\":\"model-a\"},{\"id\":\"model-b\"}]}"
+    let ids = decode_models_json(m_json)?
+    assert ids.len() == 2u64
+    assert ids[0u64] == "model-a"
+    assert ids[1u64] == "model-b"
+
+    let c_json = "{\"id\":\"resp-1\",\"model\":\"model-a\",\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3},\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"OK\"}}]}"
+    let resp = decode_chat_response(c_json)?
+    assert resp.message.first_text() == "OK"
+    assert resp.usage.input_tokens == 7u64
+    assert resp.usage.output_tokens == 3u64
+}
+
+test "classify_http_error detects prompt_too_long" {
+    let e = classify_http_error(400u64, "{\"error\":\"maximum context length exceeded\"}")
+    assert e is .PromptTooLong { .. }
+    let e2 = classify_http_error(500u64, "server boom")
+    assert e2 is .Provider { .. }
+}

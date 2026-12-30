@@ -1,0 +1,122 @@
+namespace agent_harness.permissions
+
+priv fn bash_spec() -> agent_harness.contracts.ToolSpec {
+    let aliases: Vec<str> = Vec.new()
+    aliases.push("BashTool")
+    agent_harness.contracts.ToolSpec {
+        name: "bash",
+        aliases,
+        description: "shell execution",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    }
+}
+
+priv fn read_spec() -> agent_harness.contracts.ToolSpec {
+    agent_harness.contracts.ToolSpec {
+        name: "read",
+        aliases: Vec.new(),
+        description: "read file",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: true, is_destructive: false, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    }
+}
+
+test "permission stack deny beats allow beats ask beats mode" {
+    let ctx = empty_context()
+    ctx.always_allow_rules.push(PermissionRule { tool_name: "bash", rule_content: "git *", behavior: .Allow, source: .UserSettings })
+    ctx.always_deny_rules.push(PermissionRule { tool_name: "bash", rule_content: "git push *", behavior: .Deny, source: .PolicySettings })
+    ctx.always_ask_rules.push(PermissionRule { tool_name: "BashTool", rule_content: "rm *", behavior: .Ask, source: .ProjectSettings })
+
+    let d1 = evaluate(bash_spec(), "{\"command\":\"git push origin main\"}", ctx, .None)
+    assert d1.behavior == .Deny
+    assert d1.decision_reason == "policySettings"
+
+    let d2 = evaluate(bash_spec(), "{\"command\":\"git status\"}", ctx, .None)
+    assert d2.behavior == .Allow
+    assert d2.decision_reason == "userSettings"
+
+    let d3 = evaluate(bash_spec(), "{\"command\":\"rm -rf tmp\"}", ctx, .None)
+    assert d3.behavior == .Ask
+    assert d3.decision_reason == "projectSettings"
+}
+
+test "modes dontAsk, bypassPermissions, and auto" {
+    let ctx = empty_context()
+    ctx.mode = .DontAsk
+    assert evaluate(read_spec(), "{\"file_path\":\"a.go\"}", ctx, .None).behavior == .Allow
+    assert evaluate(bash_spec(), "{\"command\":\"ls\"}", ctx, .None).behavior == .Ask
+
+    ctx.mode = .BypassPermissions
+    ctx.is_bypass_permissions_available = false
+    assert evaluate(bash_spec(), "{\"command\":\"ls\"}", ctx, .None).behavior == .Ask
+    ctx.is_bypass_permissions_available = true
+    assert evaluate(bash_spec(), "{\"command\":\"ls\"}", ctx, .None).behavior == .Allow
+
+    ctx.mode = .Auto
+    assert evaluate(read_spec(), "{\"file_path\":\"a.go\"}", ctx, .None).behavior == .Ask
+}
+
+test "merge permission decisions truth table" {
+    let allow = PermissionDecision { behavior: .Allow, message: "g", decision_reason: "", updated_input_json: .None }
+    let ask = PermissionDecision { behavior: .Ask, message: "check", decision_reason: "", updated_input_json: .None }
+    let deny = PermissionDecision { behavior: .Deny, message: "blocked", decision_reason: "", updated_input_json: .None }
+    assert merge_permission_decisions(deny, allow).behavior == .Deny
+    assert merge_permission_decisions(allow, deny).behavior == .Deny
+    assert merge_permission_decisions(allow, ask).behavior == .Ask
+    assert merge_permission_decisions(ask, allow).behavior == .Ask
+    assert merge_permission_decisions(allow, allow).behavior == .Allow
+}
+
+test "denial tracker triggers fallback at three denials and resets on allow" {
+    let d = DenialTrackingState { consecutive_denials: 0u64, should_fallback_to_prompting: false }
+    d.record_denial()
+    d.record_denial()
+    assert !d.should_fallback_to_prompting
+    d.record_denial()
+    assert d.should_fallback_to_prompting
+    d.record_allow()
+    assert d.consecutive_denials == 0u64
+    assert !d.should_fallback_to_prompting
+}
+
+layer ApproveAllGate: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        .ApproveAll
+    }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+}
+
+layer RejectAllGate: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        .RejectAll
+    }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+}
+
+test "approval state caches ApproveAll and RejectAll patterns" {
+    let st = new_approval_state(.Interactive)
+    let cmd = agent_harness.contracts.CommandInfo { id: "1", tool_name: "bash", display_name: "bash", command: "go test ./..." }
+    provide { ApproveAllGate } {
+        let out = check_approval(mut st, cmd)
+        assert out.decision == .Approve
+        assert st.approved_patterns.contains("go test ./...")
+    }
+    // Cached pattern approves even under RejectAllGate.
+    provide { RejectAllGate } {
+        let out2 = check_approval(mut st, cmd)
+        assert out2.decision == .Approve
+        let cmd2 = agent_harness.contracts.CommandInfo { id: "2", tool_name: "bash", display_name: "bash", command: "rm -rf /" }
+        let out3 = check_approval(mut st, cmd2)
+        assert out3.decision == .Reject
+        assert st.rejected_patterns.contains("rm -rf /")
+    }
+}
+
+test "wildcard matcher handles star and question mark" {
+    assert match_wildcard("*", "anything")
+    assert match_wildcard("git *", "git status")
+    assert !match_wildcard("git *", "cargo test")
+    assert match_wildcard("foo?.go", "foob.go")
+    assert !match_wildcard("foo?.go", "foobar.go")
+}

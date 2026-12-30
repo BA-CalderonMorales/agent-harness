@@ -1,0 +1,164 @@
+namespace agent_harness.cli
+
+// Uses strictly ReadOnlyHost: structurally cannot write files, delete files, or exec processes.
+pub fn render_diagnose() -> str needs { agent_harness.contracts.ReadOnlyHost } {
+    let lines: Vec<str> = Vec.new()
+    lines.push("Agent Harness Configuration Diagnostic")
+    lines.push("")
+
+    let cwd = agent_harness.contracts.ReadOnlyHost.cwd()
+    let cfg_home = agent_harness.config.config_home_ro()
+
+    // 1. Environment Variables
+    lines.push("Environment Variables")
+    let env_names: Vec<str> = Vec.new()
+    env_names.push("AH_API_KEY")
+    env_names.push("AGENT_HARNESS_API_KEY")
+    env_names.push("AH_PROVIDER")
+    env_names.push("AGENT_HARNESS_PROVIDER")
+    env_names.push("AH_RUNTIME")
+    env_names.push("AGENT_HARNESS_RUNTIME")
+    env_names.push("AH_MODEL")
+    env_names.push("AGENT_HARNESS_MODEL")
+    env_names.push("AH_MODEL_PATH")
+    env_names.push("AGENT_HARNESS_MODEL_PATH")
+    env_names.push("AH_ENDPOINT_URL")
+    env_names.push("AGENT_HARNESS_ENDPOINT_URL")
+    env_names.push("AH_CONTEXT_LENGTH")
+    env_names.push("AGENT_HARNESS_CONTEXT_LENGTH")
+    env_names.push("AH_TEMPERATURE")
+    env_names.push("AGENT_HARNESS_TEMPERATURE")
+    env_names.push("AH_MAX_TOKENS")
+    env_names.push("AGENT_HARNESS_MAX_TOKENS")
+    env_names.push("AH_WORKSPACE_PATH")
+    env_names.push("AGENT_HARNESS_WORKSPACE_PATH")
+    env_names.push("AH_LOCAL_SERVER_COMMAND")
+    env_names.push("AGENT_HARNESS_LOCAL_SERVER_COMMAND")
+    env_names.push("OPENROUTER_API_KEY")
+    env_names.push("OPENAI_API_KEY")
+    env_names.push("ANTHROPIC_API_KEY")
+    env_names.push("OLLAMA_HOST")
+    let any_env = false
+    for name in env_names {
+        if agent_harness.contracts.ReadOnlyHost.env_var(name) is .Some(val) && !val.is_empty() {
+            any_env = true
+            lines.push("  ✓ ${name} = ${mask_key(val)}")
+        }
+    }
+    if !any_env {
+        lines.push("  ! No configuration env vars set")
+    }
+    lines.push("")
+
+    // 2. Config Files
+    lines.push("Config Files")
+    let entries = agent_harness.config.discover(cwd, cfg_home)
+    let any_file = false
+    for entry in entries {
+        if agent_harness.contracts.ReadOnlyHost.exists(entry.path) {
+            any_file = true
+            lines.push("  ✓ [${entry.source.as_str()}] ${entry.path} (exists)")
+            if agent_harness.contracts.ReadOnlyHost.read_text(entry.path) is .Some(data) {
+                let preview = data.trim()
+                if preview.len() > 200u64 {
+                    let cut = preview.floor_char_boundary(200u64)
+                    preview = "${preview[0..cut]}..."
+                }
+                let plines = preview.lines()
+                let li: u64 = 0u64
+                loop {
+                    if li >= plines.len() { break }
+                    if li > 5u64 {
+                        lines.push("      ... (${plines.len() - 6u64} more lines)")
+                        break
+                    }
+                    let pl = plines[li].clone()
+                    if pl.contains("api_key") {
+                        let colon: Option<u64> = try { .Some(pl.find(":")?) } catch { std.NotFound => .None }
+                        if colon is .Some(ci) {
+                            pl = "${pl[0..ci]}: \"<redacted>\""
+                        }
+                    }
+                    lines.push("      ${pl}")
+                    li = li + 1u64
+                }
+            }
+        } else {
+            lines.push("  - [${entry.source.as_str()}] ${entry.path} (missing)")
+        }
+    }
+    if !any_file {
+        lines.push("  ! No config files found")
+    }
+    lines.push("")
+
+    let cfg_res: Result<agent_harness.config.LayeredConfig, str> = try {
+        .Ok(agent_harness.config.load_ro(cwd, cfg_home)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+
+    // 3. Secure Credential Store
+    lines.push("Secure Credential Store")
+    match cfg_res {
+        .Ok(cfg) => {
+            if agent_harness.config.is_local_provider(cfg.provider) {
+                lines.push("  ✓ Skipped for local provider")
+            } else {
+                lines.push("  ! Secure credential store not implemented in std-only Blood slice")
+            }
+        },
+        .Err(_) => {
+            lines.push("  - Skipped (config load error)")
+        },
+    }
+    lines.push("")
+
+    // 4. Resolved Configuration
+    lines.push("Resolved Configuration")
+    match cfg_res {
+        .Err(msg) => {
+            lines.push("  ✗ Failed to load config: ${msg}")
+        },
+        .Ok(cfg) => {
+            lines.push("  Provider: ${or_default(cfg.provider, "(not set)")}")
+            lines.push("  Runtime: ${or_default(cfg.runtime, "(not set)")}")
+            lines.push("  Model: ${or_default(cfg.model, "(not set)")}")
+            lines.push("  Model Path: ${or_default(cfg.model_path, "(not set)")}")
+            lines.push("  Endpoint URL: ${or_default(cfg.endpoint_url, "(provider default)")}")
+            lines.push("  Context Length: ${cfg.context_length}")
+            lines.push("  Temperature: ${cfg.temperature}")
+            lines.push("  Max Tokens: ${cfg.max_tokens}")
+            lines.push("  Workspace Path: ${or_default(cfg.workspace_path, "(current directory)")}")
+            if agent_harness.config.is_local_provider(cfg.provider) {
+                lines.push("  API Key: (not required) (local provider)")
+            } else if !cfg.api_key.is_empty() {
+                lines.push("  API Key: ${mask_key(cfg.api_key)} (from config files or env)")
+            } else {
+                lines.push("  API Key: (not set) - will trigger interactive setup")
+            }
+            lines.push("  Permission Mode: ${cfg.permission_mode.as_str()}")
+            lines.push("")
+
+            // 5. Recommendations
+            lines.push("Recommendations")
+            if agent_harness.config.is_local_provider(cfg.provider) {
+                lines.push("  1. Start the configured local OpenAI-compatible server before chatting:")
+                lines.push("     ${or_default(cfg.server_command, "llama-server -m /path/to/model.gguf -c 8192 --port 8080")}")
+                lines.push("  2. Confirm the endpoint URL matches the running server.")
+            } else if cfg.api_key.is_empty() {
+                lines.push("  1. Set AH_API_KEY or AGENT_HARNESS_API_KEY in your environment")
+                lines.push("  2. Or create a config file at ${std.path.join(cfg_home, "settings.json")}")
+            } else {
+                lines.push("  Configuration looks complete. If issues persist, check:")
+                lines.push("  - Is the API key valid?")
+                lines.push("  - Is the provider URL reachable?")
+            }
+        },
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+priv fn or_default(s: str, def: str) -> str {
+    if s.is_empty() { def.clone() } else { s.clone() }
+}

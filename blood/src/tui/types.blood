@@ -1,0 +1,148 @@
+namespace agent_harness.tui
+
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub cols: u64,
+    pub rows: u64,
+}
+
+pub fn Size.inner_cols(s: Size) -> u64 {
+    if s.cols > 100u64 { 96u64 } else if s.cols > 4u64 { s.cols - 4u64 } else { s.cols }
+}
+
+pub fn Size.side_margin(s: Size) -> u64 {
+    let inner = s.inner_cols()
+    if s.cols > inner { (s.cols - inner) / 2u64 } else { 0u64 }
+}
+
+pub fn Size.body_rows(s: Size) -> u64 {
+    if s.rows > 5u64 { s.rows - 5u64 } else { 1u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Title,
+    Accent,
+    Label,
+    Dim,
+    Rule,
+    Ok,
+    Warn,
+    Err,
+    Plain,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Palette {
+    pub color: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub enum View {
+    Home,
+    Chat,
+    Diagnose,
+    Help,
+}
+
+pub fn View.title(v: View) -> str {
+    match v {
+        .Home => "Home",
+        .Chat => "Chat",
+        .Diagnose => "Diagnose",
+        .Help => "Help",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum InputMode {
+    Insert,
+    Normal,
+}
+
+@derive(Eq, Show)
+pub struct Editor {
+    pub text: str,
+    pub cursor: u64,
+}
+
+pub fn editor_new() -> Editor {
+    Editor { text: "", cursor: 0u64 }
+}
+
+pub fn Editor.insert_str(mut e: Editor, s: str) {
+    let before = e.text[0..e.cursor].clone()
+    let after = e.text[e.cursor..e.text.len()].clone()
+    e.text = "${before}${s}${after}"
+    e.cursor = before.len() + s.len()
+}
+
+pub fn Editor.backspace(mut e: Editor) {
+    if e.cursor == 0u64 { return }
+    let prev = e.text.floor_char_boundary(e.cursor - 1u64)
+    let before = e.text[0..prev].clone()
+    let after = e.text[e.cursor..e.text.len()].clone()
+    e.text = "${before}${after}"
+    e.cursor = prev
+}
+
+pub fn Editor.move_left(mut e: Editor) {
+    if e.cursor == 0u64 { return }
+    e.cursor = e.text.floor_char_boundary(e.cursor - 1u64)
+}
+
+pub fn Editor.move_right(mut e: Editor) {
+    if e.cursor >= e.text.len() { return }
+    let dec = std.text.decode_char(e.text, e.cursor)
+    let next = e.cursor + dec.len
+    e.cursor = if next > e.text.len() { e.text.len() } else { next }
+}
+
+pub fn Editor.clear(mut e: Editor) {
+    e.text = ""
+    e.cursor = 0u64
+}
+
+@derive(Eq, Show)
+pub struct TranscriptItem {
+    pub who: str,
+    pub text: str,
+}
+
+@derive(Eq, Show)
+pub struct TuiState {
+    pub palette: Palette,
+    pub view: View,
+    pub mode: InputMode,
+    pub editor: Editor,
+    pub cfg: agent_harness.config.LayeredConfig,
+    pub cwd: str,
+    pub session: agent_harness.state.Session,
+    pub transcript: Vec<TranscriptItem>,
+    pub approval_state: agent_harness.permissions.ApprovalState,
+    pub status: str,
+    pub scroll: u64,
+    pub max_tool_calls: u64,
+    pub last_size: Size,
+    pub last_painted: Option<Size>,
+    pub should_quit: bool,
+}
+
+@derive(Eq, Show)
+pub enum Key {
+    Char { text: str },
+    Enter,
+    Backspace,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Esc,
+    Tab,
+    CtrlC,
+    CtrlD,
+    Resized,
+    Dead,
+}

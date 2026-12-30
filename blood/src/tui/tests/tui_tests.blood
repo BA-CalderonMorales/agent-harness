@@ -1,0 +1,38 @@
+namespace agent_harness.tui
+
+test "renders calm 4-zone Home and Chat frames at 80x24 and 60x20" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "ornith-q4"
+    cfg.endpoint_url = "http://127.0.0.1:8080/v1"
+    let st = new_tui_state(cfg, "/home/dev/agent-harness", false, Size { cols: 80u64, rows: 24u64 })
+    let home = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert home.contains("Agent Harness")
+    assert home.contains("Home")
+    assert home.contains("INSERT")
+    assert home.contains("ornith-q4")
+    assert home.contains("persona:developer")
+
+    let _ = apply_command(mut st, "/mode workspace-write")
+    assert st.cfg.permission_mode == .WorkspaceWrite
+    let _ = apply_command(mut st, "/persona reviewer")
+    assert st.session.persona == "reviewer"
+    let _ = apply_command(mut st, "/limit 999")
+    assert st.max_tool_calls == 500u64
+
+    let _ = apply_command(mut st, "/demo")
+    assert st.view == .Chat
+    assert st.transcript.len() >= 3u64
+    let chat = render_frame(st, Size { cols: 60u64, rows: 20u64 })
+    assert chat.contains("Chat")
+    assert chat.contains("package.blood")
+}
+
+test "apply_command clear and quit" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    let _ = apply_command(mut st, "/demo")
+    let _ = apply_command(mut st, "/clear")
+    assert st.transcript.is_empty()
+    let _ = apply_command(mut st, "/quit")
+    assert st.should_quit
+}

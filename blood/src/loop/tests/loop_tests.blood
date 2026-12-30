@@ -1,0 +1,332 @@
+namespace agent_harness.loop
+
+priv fn test_tools() -> Vec<agent_harness.contracts.ToolSpec> {
+    let out: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+    out.push(agent_harness.contracts.ToolSpec {
+        name: "read",
+        aliases: Vec.new(),
+        description: "read file",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: true, is_destructive: false, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    })
+    out.push(agent_harness.contracts.ToolSpec {
+        name: "bash",
+        aliases: Vec.new(),
+        description: "run shell command",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    })
+    out
+}
+
+priv fn base_params(prompt: str) -> QueryParams {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, prompt))
+    QueryParams {
+        messages: msgs,
+        system_prompt: "You are concise.",
+        system_context: Map.new(),
+        tools: test_tools(),
+        model: "mock-model",
+        max_output_tokens: 0u64,
+        temperature: 0.0,
+        temperature_set: true,
+        reasoning_effort: "low",
+        max_turns: 10u64,
+        max_tool_calls: 20u64,
+        prompt_tokens: 10u64,
+    }
+}
+
+service ScriptedState {
+    fn next_step() -> u64
+    fn push_event(ev: agent_harness.contracts.StreamEvent)
+    fn push_audit(entry: agent_harness.contracts.AuditEntry)
+}
+
+struct SharedLog {
+    step: u64 = 0u64,
+    events: Vec<agent_harness.contracts.StreamEvent> = Vec.new(),
+    audits: Vec<agent_harness.contracts.AuditEntry> = Vec.new(),
+}
+
+layer MemoryScripted(state: std.sync.Shared<std.sync.Mutex<SharedLog>>): ScriptedState {
+    fn next_step() -> u64 {
+        state.with_mutex { mut s =>
+            let cur = s.step
+            s.step = s.step + 1u64
+            cur
+        }
+    }
+    fn push_event(ev: agent_harness.contracts.StreamEvent) {
+        state.with_mutex { mut s =>
+            s.events.push(ev.clone())
+        }
+    }
+    fn push_audit(entry: agent_harness.contracts.AuditEntry) {
+        state.with_mutex { mut s =>
+            s.audits.push(entry.clone())
+        }
+    }
+}
+
+layer CaptureEvents: agent_harness.contracts.EventSink needs { ScriptedState } {
+    fn emit(event: agent_harness.contracts.StreamEvent) {
+        ScriptedState.push_event(event)
+    }
+}
+
+layer MemoryAudit: agent_harness.contracts.AuditLog needs { ScriptedState } {
+    fn record(entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {
+        ScriptedState.push_audit(entry)
+    }
+}
+
+layer FailingAudit: agent_harness.contracts.AuditLog {
+    fn record(_entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {
+        fail agent_harness.contracts.AuditError { message: "disk full" }
+    }
+}
+
+layer NeverCancel: agent_harness.contracts.CancelToken {
+    fn is_cancelled() -> bool { false }
+}
+
+layer AlwaysCancel: agent_harness.contracts.CancelToken {
+    fn is_cancelled() -> bool { true }
+}
+
+layer AutoApprove: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+}
+
+layer MockTools: agent_harness.contracts.ToolRuntime {
+    fn execute(call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+        if call.input_json.contains("missing") {
+            return agent_harness.contracts.ToolOutcome { content: "file not found", is_error: true }
+        }
+        agent_harness.contracts.ToolOutcome { content: "ok:${call.name}", is_error: false }
+    }
+}
+
+layer OneToolThenDoneLlm: agent_harness.contracts.LlmProvider needs { ScriptedState } {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let step = ScriptedState.next_step()
+        if step == 0u64 {
+            let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+            calls.push(agent_harness.contracts.ToolCall { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+            let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+            blocks.push(.ToolUse { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+            let msg = agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "mock" }
+            return agent_harness.contracts.LlmTurnResponse {
+                message: msg,
+                tool_uses: calls,
+                usage: agent_harness.contracts.TokenUsage { input_tokens: 10u64, output_tokens: 5u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+                stop_reason: "tool_use",
+            }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "a2", "all done"),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage { input_tokens: 12u64, output_tokens: 4u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+layer MaxTokensRecoverLlm: agent_harness.contracts.LlmProvider needs { ScriptedState } {
+    fn stream(req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let step = ScriptedState.next_step()
+        if step == 0u64 {
+            fail .MaxOutputTokens { detail: "hit 8192" }
+        }
+        assert req.max_tokens == 16384u64
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "a1", "recovered"),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage.zero(),
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+layer RepeatedReadFailLlm: agent_harness.contracts.LlmProvider needs { ScriptedState } {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let step = ScriptedState.next_step()
+        if step < 2u64 {
+            let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+            calls.push(agent_harness.contracts.ToolCall { id: "r${step}", name: "read", input_json: "{\"file_path\":\"missing.go\"}" })
+            let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+            blocks.push(.ToolUse { id: "r${step}", name: "read", input_json: "{\"file_path\":\"missing.go\"}" })
+            let msg = agent_harness.contracts.Message { uuid: "a${step}", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "mock" }
+            return agent_harness.contracts.LlmTurnResponse { message: msg, tool_uses: calls, usage: agent_harness.contracts.TokenUsage.zero(), stop_reason: "tool_use" }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "a2", "adapted"),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage.zero(),
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+layer InfiniteSameToolLlm: agent_harness.contracts.LlmProvider {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+        calls.push(agent_harness.contracts.ToolCall { id: "b1", name: "bash", input_json: "{\"command\":\"echo hi\"}" })
+        let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+        blocks.push(.ToolUse { id: "b1", name: "bash", input_json: "{\"command\":\"echo hi\"}" })
+        let msg = agent_harness.contracts.Message { uuid: "ab", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "mock" }
+        agent_harness.contracts.LlmTurnResponse { message: msg, tool_uses: calls, usage: agent_harness.contracts.TokenUsage.zero(), stop_reason: "tool_use" }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+test "multi-turn tool dispatch accumulates usage and audits all 4 phases" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("check main.go"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .Complete
+        assert res.turns == 2u64
+        assert res.tool_calls == 1u64
+        assert res.usage.input_tokens == 22u64
+        assert res.usage.output_tokens == 9u64
+    }
+    let audit_n = log.with_mutex { mut s => s.audits.len() }
+    std.sync.Shared.release_mutex(move log)
+    assert audit_n == 4u64
+}
+
+test "max_output_tokens recovery doubles limit and retries" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    provide { MemoryScripted(log), MaxTokensRecoverLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("write essay"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .Complete
+        if res.terminal.message is .Some(m) {
+            assert m.first_text() == "recovered"
+        } else {
+            assert false
+        }
+    }
+    std.sync.Shared.release_mutex(move log)
+}
+
+test "repeated failed read-only tool gets one corrective recovery turn" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    perm.mode = .DontAsk
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    provide { MemoryScripted(log), RepeatedReadFailLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("read missing"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .Complete
+        assert res.turns == 3u64
+    }
+    std.sync.Shared.release_mutex(move log)
+}
+
+test "repetition guard hard-stops duplicate write tool and settles call" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Yolo)
+    provide { MemoryScripted(log), InfiniteSameToolLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("loop"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .BlockingLimit
+        assert res.turns == 2u64
+    }
+    std.sync.Shared.release_mutex(move log)
+}
+
+test "cancellation stops query immediately with UserInterrupt" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, AlwaysCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("hi"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .UserInterrupt
+    }
+    std.sync.Shared.release_mutex(move log)
+}
+
+test "fail-closed audit blocks tool execution" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Yolo)
+    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, FailingAudit } {
+        let res = run_query(base_params("hi"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .Complete
+        let saw_blocked = false
+        for m in res.messages {
+            for b in m.content {
+                if b is .ToolResult { content, is_error, .. } {
+                    if is_error && content.contains("durable proposal audit failed") {
+                        saw_blocked = true
+                    }
+                }
+            }
+        }
+        assert saw_blocked
+    }
+    std.sync.Shared.release_mutex(move log)
+}
+
+test "clear_stale_tool_results keeps newest three and drops cleared sigs" {
+    let big = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= 400u64 { break }
+        big.push_byte(120u8)
+        i = i + 1u64
+    }
+    let payload = big.to_str()?
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    let k: u64 = 0u64
+    loop {
+        if k >= 4u64 { break }
+        let use_blk: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+        use_blk.push(.ToolUse { id: "t${k}", name: "read", input_json: "{\"file_path\":\"f${k}.go\"}" })
+        msgs.push(agent_harness.contracts.Message { uuid: "u${k}", role: .Assistant, content: use_blk, timestamp: "", stop_reason: "", model: "" })
+        msgs.push(tool_result_msg("t${k}", payload, false))
+        k = k + 1u64
+    }
+    let (cleared, n, sigs) = clear_stale_tool_results(msgs, 3u64)
+    assert n == 1u64
+    assert sigs.len() == 1u64
+    assert cleared.len() == 8u64
+
+    let exec: Map<str, u64> = Map.new()
+    exec.insert(sigs[0u64].clone(), 1u64)
+    exec.insert("other", 1u64)
+    let after = drop_cleared_tool_signatures(exec, sigs)
+    assert after.len() == 1u64
+    assert after.contains("other")
+}
+
+test "determinism: 20 repeated multi-turn runs produce identical traces" {
+    let baseline: Vec<agent_harness.contracts.StreamEvent> = Vec.new()
+    let run: u64 = 0u64
+    loop {
+        if run >= 20u64 { break }
+        let log = std.sync.Shared.new_mutex(SharedLog {})
+        let perm = agent_harness.permissions.empty_context()
+        let appr = agent_harness.permissions.new_approval_state(.Interactive)
+        provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+            let _ = run_query(base_params("check main.go"), default_loop_config(), perm, mut appr)
+        }
+        let evs = log.with_mutex { mut s => s.events.clone() }
+        std.sync.Shared.release_mutex(move log)
+        if run == 0u64 {
+            baseline = evs
+        } else {
+            assert evs == baseline
+        }
+        run = run + 1u64
+    }
+}

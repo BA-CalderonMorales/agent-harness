@@ -1,0 +1,33 @@
+namespace agent_harness.contracts
+
+// Matches Go internal/pkg/messages.EstimateTokens:
+// sum byte lengths of every supported content block field, divide by 4 rounded up.
+pub fn estimate_tokens(msgs: Vec<Message>) -> u64 {
+    let chars: u64 = 0u64
+    for msg in msgs {
+        for block in msg.content {
+            match block {
+                .Text { text } => {
+                    chars = chars + text.len()
+                },
+                .Thinking { thinking, signature } => {
+                    chars = chars + thinking.len() + signature.len()
+                },
+                .ToolUse { id, name, input_json } => {
+                    chars = chars + id.len() + name.len() + input_json.len()
+                },
+                .ToolResult { tool_use_id, content, is_error } => {
+                    let flag_len: u64 = if is_error { 4u64 } else { 5u64 }
+                    chars = chars + tool_use_id.len() + content.len() + flag_len
+                },
+            }
+        }
+    }
+    (chars + 3u64) / 4u64
+}
+
+pub fn estimate_message_tokens(msg: Message) -> u64 {
+    let one: Vec<Message> = Vec.new()
+    one.push(msg.clone())
+    estimate_tokens(one)
+}

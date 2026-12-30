@@ -4,6 +4,14 @@
 /agent-harness
 /models/
 
+# Blood toolchain artifacts
+blood/.blood-store/
+blood/target/
+blood/.blood/
+blood/agent-harness
+blood/agent-harness-*
+blood/*.k2
+
 # Go
 *.exe
 *.dll

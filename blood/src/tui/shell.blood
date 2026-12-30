@@ -1,0 +1,311 @@
+namespace agent_harness.tui
+
+layer DemoCancel: agent_harness.contracts.CancelToken {
+    fn is_cancelled() -> bool { false }
+}
+
+layer DemoAutoApprove: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+}
+
+layer DemoAudit: agent_harness.contracts.AuditLog {
+    fn record(_entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {}
+}
+
+layer NoopEvents: agent_harness.contracts.EventSink {
+    fn emit(_ev: agent_harness.contracts.StreamEvent) {}
+}
+
+layer DemoTools: agent_harness.contracts.ToolRuntime {
+    fn execute(call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+        agent_harness.contracts.ToolOutcome {
+            content: "tool '${call.name}' executed with ${call.input_json}",
+            is_error: false,
+        }
+    }
+}
+
+struct DemoCounter { n: u64 = 0u64 }
+
+service DemoStep {
+    fn next() -> u64
+}
+
+layer DemoStepMem(counter: std.sync.Shared<std.sync.Mutex<DemoCounter>>): DemoStep {
+    fn next() -> u64 {
+        counter.with_mutex { mut c =>
+            let cur = c.n
+            c.n = c.n + 1u64
+            cur
+        }
+    }
+}
+
+layer DemoLlm: agent_harness.contracts.LlmProvider needs { DemoStep } {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let s = DemoStep.next()
+        if s == 0u64 {
+            let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+            calls.push(agent_harness.contracts.ToolCall {
+                id: "demo-1",
+                name: "read",
+                input_json: "{\"file_path\":\"package.blood\"}",
+            })
+            let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+            blocks.push(.ToolUse { id: "demo-1", name: "read", input_json: "{\"file_path\":\"package.blood\"}" })
+            return agent_harness.contracts.LlmTurnResponse {
+                message: agent_harness.contracts.Message { uuid: "d1", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "demo" },
+                tool_uses: calls,
+                usage: agent_harness.contracts.TokenUsage { input_tokens: 18u64, output_tokens: 12u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+                stop_reason: "tool_use",
+            }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "d2", "Blood std-only loop finished cleanly: permission check, audit log, and tool dispatch all succeeded."),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage { input_tokens: 28u64, output_tokens: 16u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+pub fn apply_command(mut state: TuiState, raw: str) -> bool {
+    let input = raw.trim()
+    if input.is_empty() { return false }
+    if input == "/quit" || input == "/exit" || input == "quit" || input == "exit" {
+        state.should_quit = true
+        return false
+    }
+    if input == "/home" { state.view = .Home; state.scroll = 0u64; state.status = ""; return false }
+    if input == "/chat" { state.view = .Chat; state.scroll = 0u64; state.status = ""; return false }
+    if input == "/diagnose" { state.view = .Diagnose; state.scroll = 0u64; state.status = ""; return false }
+    if input == "/help" || input == "?" { state.view = .Help; state.scroll = 0u64; state.status = ""; return false }
+    if input == "/clear" {
+        state.transcript = Vec.new()
+        state.session = state.session.clear("")
+        state.status = "cleared"
+        return false
+    }
+    if input.starts_with("/persona ") {
+        let p = input[9..input.len()].trim()
+        if !p.is_empty() {
+            state.session.persona = p.clone()
+            state.status = "persona=${p}"
+        }
+        return false
+    }
+    if input.starts_with("/mode ") {
+        let m = input[6..input.len()].trim()
+        let parsed: Option<agent_harness.config.PermissionMode> = try {
+            .Some(agent_harness.config.parse_permission_mode(m)?)
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => .None,
+        }
+        if parsed is .Some(pm) {
+            state.cfg.permission_mode = pm
+            state.status = "mode=${pm.as_str()}"
+        } else {
+            state.status = "unknown mode"
+        }
+        return false
+    }
+    if input.starts_with("/exec ") {
+        let em = input[6..input.len()].trim()
+        let parsed: Option<agent_harness.permissions.ExecutionMode> = try {
+            .Some(agent_harness.permissions.parse_execution_mode(em)?)
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => .None,
+        }
+        if parsed is .Some(mode) {
+            state.approval_state.mode = mode
+            state.status = "exec=${mode.as_str()}"
+        } else {
+            state.status = "unknown exec mode"
+        }
+        return false
+    }
+    if input.starts_with("/limit ") {
+        let ns = input[7..input.len()].trim()
+        if agent_harness.config.try_parse_u64(ns) is .Some(n) && n > 0u64 {
+            let clamped = if n > agent_harness.loop.MAX_TOOL_LIMIT { agent_harness.loop.MAX_TOOL_LIMIT } else { n }
+            state.max_tool_calls = clamped
+            state.status = "limit=${clamped}"
+        } else {
+            state.status = "invalid limit"
+        }
+        return false
+    }
+    if input == "/demo" {
+        run_demo_turn(mut state)
+        return false
+    }
+    true
+}
+
+pub fn run_demo_turn(mut state: TuiState) {
+    state.view = .Chat
+    state.transcript.push(TranscriptItem { who: "you", text: "/demo (offline loop walkthrough)" })
+    let specs: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+    specs.push(agent_harness.contracts.ToolSpec {
+        name: "read",
+        aliases: Vec.new(),
+        description: "read workspace file",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: true, is_destructive: false, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    })
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "inspect package.blood"))
+    let params = agent_harness.loop.QueryParams {
+        messages: msgs,
+        system_prompt: "demo",
+        system_context: Map.new(),
+        tools: specs,
+        model: "demo",
+        max_output_tokens: 1024u64,
+        temperature: 0.0,
+        temperature_set: true,
+        reasoning_effort: "low",
+        max_turns: 5u64,
+        max_tool_calls: state.max_tool_calls,
+        prompt_tokens: 10u64,
+    }
+    let perm = agent_harness.permissions.empty_context()
+    perm.mode = .DontAsk
+    let counter = std.sync.Shared.new_mutex(DemoCounter {})
+    let res = provide { DemoStepMem(counter), DemoLlm, DemoTools, DemoAutoApprove, DemoCancel, NoopEvents, DemoAudit } {
+        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
+    }
+    std.sync.Shared.release_mutex(move counter)
+    for m in res.messages {
+        for b in m.content {
+            match b {
+                .ToolUse { name, input_json, .. } => {
+                    state.transcript.push(TranscriptItem { who: "tool", text: "→ ${name} ${input_json}" })
+                },
+                .ToolResult { content, .. } => {
+                    state.transcript.push(TranscriptItem { who: "tool", text: "← ${content}" })
+                },
+                .Text { text } => {
+                    if m.role == .Assistant {
+                        state.transcript.push(TranscriptItem { who: "assistant", text: text.clone() })
+                    }
+                },
+                _ => {},
+            }
+        }
+    }
+    state.status = "demo · ${res.turns} turns · ${res.tool_calls} tool · ${res.usage.input_tokens + res.usage.output_tokens} tok"
+}
+
+pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: bool, sz: Size) -> TuiState {
+    let exec_mode = if cfg.execution_mode == "yolo" {
+        agent_harness.permissions.ExecutionMode.Yolo
+    } else {
+        agent_harness.permissions.ExecutionMode.Interactive
+    }
+    let sess = agent_harness.state.new_session("tui-session", "", cfg.model)
+    if !cfg.persona.is_empty() {
+        sess.persona = cfg.persona.clone()
+    }
+    TuiState {
+        palette: Palette { color },
+        view: .Home,
+        mode: .Insert,
+        editor: editor_new(),
+        cfg: cfg.clone(),
+        cwd: cwd.clone(),
+        session: sess,
+        transcript: Vec.new(),
+        approval_state: agent_harness.permissions.new_approval_state(exec_mode),
+        status: "",
+        scroll: 0u64,
+        max_tool_calls: 100u64,
+        last_size: sz,
+        last_painted: .None,
+        should_quit: false,
+    }
+}
+
+pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { std.sys.Host } {
+    if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
+        let st = new_tui_state(cfg, cwd, false, Size { cols: 80u64, rows: 24u64 })
+        write_out("${render_frame(st, Size { cols: 80u64, rows: 24u64 })}\n")
+        return 0u8
+    }
+    let sz = term_size()
+    let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
+    let raw_mode = raw_enter()
+    alt_enter()
+    defer alt_leave()
+    loop {
+        let cur_sz = term_size()
+        state.last_size = cur_sz
+        let frame = render_frame(state, cur_sz)
+        let cursor_col = 6u64 + visible_width(state.editor.text[0..state.editor.cursor])
+        let (settled, lp) = render_parked(frame, cur_sz, cursor_col, state.last_painted)
+        state.last_painted = lp
+        write_out(settled)
+        if state.should_quit { break }
+
+        let key = read_key_polled(cur_sz)
+        match key {
+            .CtrlC | .CtrlD => break,
+            .Dead => break,
+            .Resized => { state.last_painted = .None },
+            .Esc => {
+                state.mode = match state.mode { .Insert => .Normal, .Normal => .Insert }
+            },
+            .Backspace => { state.editor.backspace() },
+            .Left => { state.editor.move_left() },
+            .Right => { state.editor.move_right() },
+            .Up => { state.scroll = state.scroll + 1u64 },
+            .Down => { if state.scroll > 0u64 { state.scroll = state.scroll - 1u64 } },
+            .Char { text } => {
+                if state.mode == .Normal {
+                    if text == "h" { state.view = .Home; state.scroll = 0u64 }
+                    else if text == "c" { state.view = .Chat; state.scroll = 0u64 }
+                    else if text == "d" { state.view = .Diagnose; state.scroll = 0u64 }
+                    else if text == "q" { break }
+                    else if text == "i" { state.mode = .Insert }
+                } else {
+                    state.editor.insert_str(text)
+                }
+            },
+            .Enter => {
+                let submitted = state.editor.text.clone()
+                state.editor.clear()
+                let send_to_llm = apply_command(mut state, submitted)
+                if send_to_llm {
+                    handle_chat_submit(mut state, submitted)
+                }
+            },
+            _ => {},
+        }
+    }
+    if raw_mode is .Some(m) { raw_leave(m) }
+    0u8
+}
+
+priv fn handle_chat_submit(mut state: TuiState, prompt: str) needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+    state.view = .Chat
+    state.transcript.push(TranscriptItem { who: "you", text: prompt.clone() })
+    state.session.add_message(move agent_harness.contracts.Message.text_msg(.User, prompt), "")
+    let reply_res: Result<str, str> = try {
+        .Ok(agent_harness.cli.send_single_ask(state.cfg, prompt)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match reply_res {
+        .Ok(text) => {
+            state.session.add_message(move agent_harness.contracts.Message.text_msg(.Assistant, text), "")
+            state.transcript.push(TranscriptItem { who: "assistant", text })
+            state.status = "ok"
+        },
+        .Err(err) => {
+            state.transcript.push(TranscriptItem { who: "system", text: "error: ${err} (try /demo for offline walkthrough)" })
+            state.status = "error"
+        },
+    }
+}
