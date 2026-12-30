@@ -49,8 +49,8 @@ func (app *App) refreshProjectsUI(ta *tui.App) {
 	if ta == nil {
 		return
 	}
-	ta.RefreshProjects(app.buildProjectEntries())
-	ta.RefreshSessions(app.getSessionInfos())
+	ta.Send(tui.ProjectsRefreshedMsg{Entries: app.buildProjectEntries()})
+	ta.Send(tui.SessionsRefreshedMsg{Sessions: app.getSessionInfos()})
 }
 
 type tuiProjectsDelegate struct {

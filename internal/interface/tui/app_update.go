@@ -277,7 +277,11 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	// -------------------------------------------------------------------------
 	case SessionAutoApprovedMsg:
 		a.SetSessionAutoApproved(msg.Enabled)
-		return a, nil
+		return a, a.listenForMessages()
+
+	case ProjectsRefreshedMsg:
+		a.projectsModel.SetProjects(msg.Entries)
+		return a, a.listenForMessages()
 
 	case AgentSteerRequestMsg:
 		a.ShowStatus("Steering turn…", "info")

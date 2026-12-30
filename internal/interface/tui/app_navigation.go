@@ -163,6 +163,8 @@ func (a *App) scrollActiveView(lines int) {
 		a.homeModel.Scroll(lines)
 	case viewChat:
 		a.chatModel.Scroll(lines)
+	case viewProjects:
+		a.projectsModel.Scroll(lines)
 	case viewSessions:
 		a.sessionsModel.Scroll(lines)
 	case viewLogs:
@@ -190,6 +192,8 @@ func (a *App) gotoActiveViewTop() {
 		a.homeModel.GotoTop()
 	case viewChat:
 		a.chatModel.GotoTop()
+	case viewProjects:
+		a.projectsModel.GotoTop()
 	case viewSessions:
 		a.sessionsModel.GotoTop()
 	case viewLogs:
@@ -205,6 +209,8 @@ func (a *App) gotoActiveViewBottom() {
 		a.homeModel.GotoBottom()
 	case viewChat:
 		a.chatModel.GotoBottom()
+	case viewProjects:
+		a.projectsModel.GotoBottom()
 	case viewSessions:
 		a.sessionsModel.GotoBottom()
 	case viewLogs:

@@ -304,7 +304,7 @@ func (m HomeModel) ConsumesEsc() bool {
 // CapturesAllKeys returns whether this view should receive all keys
 // before global shortcuts are applied.
 func (m HomeModel) CapturesAllKeys() bool {
-	return false
+	return m.deleting >= 0
 }
 
 // Scroll moves the cursor. Single steps wrap, matching the Settings tab;

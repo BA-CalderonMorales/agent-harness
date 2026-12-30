@@ -130,6 +130,11 @@ type SessionsRefreshedMsg struct {
 	NoticeType string
 }
 
+// ProjectsRefreshedMsg updates the Projects tab entries via the async message loop.
+type ProjectsRefreshedMsg struct {
+	Entries []ProjectEntry
+}
+
 // SwitchViewMsg requests switching the active tab view (0=Home, 1=Chat, 2=Sessions, 3=Settings)
 type SwitchViewMsg struct {
 	View viewID

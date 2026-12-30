@@ -114,6 +114,7 @@ var navigateKeyBindings = []keyBinding{
 		Keys:        []string{"t"},
 		Action:      "toggle tool details",
 		Description: "Collapse or expand the tool run details",
+		When:        func(a *App) bool { return a.activeView == viewChat },
 		Run: func(a *App) (tea.Cmd, bool) {
 			a.chatModel.ToggleToolsCollapsed()
 			return nil, true
@@ -132,8 +133,8 @@ var navigateKeyBindings = []keyBinding{
 	{
 		Keys:        []string{"h"},
 		Action:      "home",
-		Description: "Go to Home from anywhere but Sessions",
-		When:        func(a *App) bool { return a.activeView != viewSessions },
+		Description: "Go to Home from anywhere but Sessions/Projects",
+		When:        func(a *App) bool { return a.activeView != viewSessions && a.activeView != viewProjects },
 		Run: func(a *App) (tea.Cmd, bool) {
 			return a.switchView(viewHome), true
 		},
@@ -141,8 +142,8 @@ var navigateKeyBindings = []keyBinding{
 	{
 		Keys:        []string{"c"},
 		Action:      "chat",
-		Description: "Go to Chat from anywhere but Sessions",
-		When:        func(a *App) bool { return a.activeView != viewSessions },
+		Description: "Go to Chat from anywhere but Sessions/Projects",
+		When:        func(a *App) bool { return a.activeView != viewSessions && a.activeView != viewProjects },
 		Run: func(a *App) (tea.Cmd, bool) {
 			return a.switchView(viewChat), true
 		},
@@ -151,6 +152,7 @@ var navigateKeyBindings = []keyBinding{
 		Keys:        []string{"l"},
 		Action:      "login",
 		Description: "Open the login wizard when the provider is not ready, otherwise the next tab",
+		When:        func(a *App) bool { return a.activeView != viewProjects },
 		Run: func(a *App) (tea.Cmd, bool) {
 			// Routed as a UserCommandMsg (not a direct handler call):
 			// handleKeys works on a copy, and a synchronous handler

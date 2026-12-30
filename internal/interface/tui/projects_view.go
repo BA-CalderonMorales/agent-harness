@@ -31,7 +31,12 @@ func (m ProjectsModel) View() string {
 	}
 
 	var body string
-	if m.width >= 88 && len(m.projects) > 0 {
+	if len(m.projects) == 0 {
+		body = RenderEmptyState(ViewPort{Width: m.width, Height: bodyH}, EmptyState{
+			Title:       "Create Project",
+			Description: "Type a project name below and press Enter to save.",
+		})
+	} else if m.width >= 88 {
 		leftW := m.width * 40 / 100
 		rightW := m.width - leftW - 3
 		left := m.renderProjectList(leftW, bodyH)

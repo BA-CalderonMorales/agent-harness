@@ -61,7 +61,7 @@ func (m *ProjectsModel) Blur()                          { m.focused = false }
 func (m ProjectsModel) Init() tea.Cmd                   { return nil }
 func (m ProjectsModel) ConsumesTab() bool               { return m.focused && len(m.projects) > 0 && m.inputMode == projectInputNone }
 func (m ProjectsModel) ConsumesEsc() bool               { return m.inputMode != projectInputNone || m.confirmingDelete }
-func (m ProjectsModel) CapturesAllKeys() bool           { return m.inputMode != projectInputNone }
+func (m ProjectsModel) CapturesAllKeys() bool           { return m.inputMode != projectInputNone || m.confirmingDelete }
 
 // SetProjects replaces the project entries while keeping cursors in bounds.
 func (m *ProjectsModel) SetProjects(entries []ProjectEntry) {
@@ -88,6 +88,48 @@ func (m *ProjectsModel) clampSessionCursor() {
 	}
 }
 
+// Scroll moves the active pane cursor by lines.
+func (m *ProjectsModel) Scroll(lines int) {
+	if len(m.projects) == 0 {
+		return
+	}
+	if m.paneFocus == 0 {
+		m.projCursor = max(0, min(len(m.projects)-1, m.projCursor+lines))
+		m.sessCursor = 0
+		m.clampSessionCursor()
+		return
+	}
+	ss := m.projects[m.projCursor].Sessions
+	if len(ss) == 0 {
+		m.sessCursor = 0
+		return
+	}
+	m.sessCursor = max(0, min(len(ss)-1, m.sessCursor+lines))
+}
+
+// GotoTop jumps the active pane cursor to the first item.
+func (m *ProjectsModel) GotoTop() {
+	if m.paneFocus == 0 {
+		m.projCursor = 0
+		m.sessCursor = 0
+		return
+	}
+	m.sessCursor = 0
+}
+
+// GotoBottom jumps the active pane cursor to the last item.
+func (m *ProjectsModel) GotoBottom() {
+	if len(m.projects) == 0 {
+		return
+	}
+	if m.paneFocus == 0 {
+		m.projCursor = len(m.projects) - 1
+		m.sessCursor = 0
+		return
+	}
+	m.sessCursor = max(0, len(m.projects[m.projCursor].Sessions)-1)
+}
+
 func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -99,14 +141,16 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.inputMode != projectInputNone {
-			return m.handleInputKey(msg), nil
+			return m.handleInputKey(msg)
 		}
 		if m.confirmingDelete {
 			switch msg.String() {
 			case "y":
 				m.confirmingDelete = false
 				if len(m.projects) > 0 && m.delegate != nil {
-					m.delegate.OnProjectDelete(m.projects[m.projCursor].ID)
+					del := m.delegate
+					id := m.projects[m.projCursor].ID
+					return m, func() tea.Msg { del.OnProjectDelete(id); return nil }
 				}
 			case "n", "esc":
 				m.confirmingDelete = false
@@ -115,23 +159,9 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "up", "k":
-			if m.paneFocus == 0 {
-				if m.projCursor > 0 {
-					m.projCursor--
-					m.sessCursor = 0
-				}
-			} else if m.sessCursor > 0 {
-				m.sessCursor--
-			}
+			m.Scroll(-1)
 		case "down", "j":
-			if m.paneFocus == 0 {
-				if m.projCursor < len(m.projects)-1 {
-					m.projCursor++
-					m.sessCursor = 0
-				}
-			} else if len(m.projects) > 0 && m.sessCursor < len(m.projects[m.projCursor].Sessions)-1 {
-				m.sessCursor++
-			}
+			m.Scroll(1)
 		case "tab", "l", "right":
 			if len(m.projects) > 0 {
 				m.paneFocus = 1 - m.paneFocus
@@ -153,7 +183,9 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 			}
 		case "c":
 			if len(m.projects) > 0 && m.delegate != nil {
-				m.delegate.OnProjectNewChat(m.projects[m.projCursor].ID)
+				del := m.delegate
+				id := m.projects[m.projCursor].ID
+				return m, func() tea.Msg { del.OnProjectNewChat(id); return nil }
 			}
 		case "d":
 			if len(m.projects) > 0 {
@@ -163,7 +195,9 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 			if m.paneFocus == 1 && len(m.projects) > 0 && m.delegate != nil {
 				ss := m.projects[m.projCursor].Sessions
 				if m.sessCursor < len(ss) {
-					m.delegate.OnProjectUnfileSession(ss[m.sessCursor].ID)
+					del := m.delegate
+					sid := ss[m.sessCursor].ID
+					return m, func() tea.Msg { del.OnProjectUnfileSession(sid); return nil }
 				}
 			}
 		case "enter":
@@ -171,7 +205,9 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 				if m.paneFocus == 1 {
 					ss := m.projects[m.projCursor].Sessions
 					if m.sessCursor < len(ss) {
-						m.delegate.OnProjectOpenSession(ss[m.sessCursor].ID)
+						del := m.delegate
+						sid := ss[m.sessCursor].ID
+						return m, func() tea.Msg { del.OnProjectOpenSession(sid); return nil }
 					}
 				} else {
 					m.paneFocus = 1
@@ -183,7 +219,7 @@ func (m ProjectsModel) Update(msg tea.Msg) (ProjectsModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m ProjectsModel) handleInputKey(msg tea.KeyMsg) ProjectsModel {
+func (m ProjectsModel) handleInputKey(msg tea.KeyMsg) (ProjectsModel, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyEsc:
 		m.inputMode = projectInputNone
@@ -194,18 +230,21 @@ func (m ProjectsModel) handleInputKey(msg tea.KeyMsg) ProjectsModel {
 		m.inputMode = projectInputNone
 		m.inputBuf = ""
 		if m.delegate != nil {
+			del := m.delegate
 			switch mode {
 			case projectInputCreate:
 				if val != "" {
-					m.delegate.OnProjectCreate(val, "")
+					return m, func() tea.Msg { del.OnProjectCreate(val, ""); return nil }
 				}
 			case projectInputRename:
 				if val != "" && len(m.projects) > 0 {
-					m.delegate.OnProjectRename(m.projects[m.projCursor].ID, val)
+					id := m.projects[m.projCursor].ID
+					return m, func() tea.Msg { del.OnProjectRename(id, val); return nil }
 				}
 			case projectInputDescribe:
 				if len(m.projects) > 0 {
-					m.delegate.OnProjectDescribe(m.projects[m.projCursor].ID, val)
+					id := m.projects[m.projCursor].ID
+					return m, func() tea.Msg { del.OnProjectDescribe(id, val); return nil }
 				}
 			}
 		}
@@ -217,5 +256,5 @@ func (m ProjectsModel) handleInputKey(msg tea.KeyMsg) ProjectsModel {
 	case tea.KeyRunes, tea.KeySpace:
 		m.inputBuf += msg.String()
 	}
-	return m
+	return m, nil
 }

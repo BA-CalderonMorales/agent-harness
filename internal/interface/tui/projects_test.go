@@ -35,31 +35,47 @@ func TestProjectsModelKeysAndLayout(t *testing.T) {
 	for _, r := range "Docs" {
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	var cmd tea.Cmd
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		cmd()
+	}
 	if del.created != "Docs" {
 		t.Fatalf("created = %q, want Docs", del.created)
 	}
 
 	// New chat in selected project
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	if cmd != nil {
+		cmd()
+	}
 	if del.newChat != "p1" {
 		t.Fatalf("newChat = %q, want p1", del.newChat)
 	}
 
 	// Switch to sessions pane, open & unfile
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil {
+		cmd()
+	}
 	if del.opened != "s1" {
 		t.Fatalf("opened = %q, want s1", del.opened)
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
+	if cmd != nil {
+		cmd()
+	}
 	if del.unfiled != "s1" {
 		t.Fatalf("unfiled = %q, want s1", del.unfiled)
 	}
 
 	// Delete confirm
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if cmd != nil {
+		cmd()
+	}
 	if del.deleted != "p1" {
 		t.Fatalf("deleted = %q, want p1", del.deleted)
 	}
