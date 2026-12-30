@@ -1,0 +1,27 @@
+namespace agent_harness.tui
+
+// Calm chat header with optional right-aligned context utilization meter.
+pub fn render_chat_header_line(state: TuiState, pad: str, inner_w: u64, width: u64) -> str {
+    let p = state.palette
+    let proj_badge = match agent_harness.projects.project_for_session(state.projects, state.session.id) {
+        .Some(pr) => "  ${paint(p, .Info, "[${pr.name}]")}",
+        .None => "",
+    }
+    let left = "${pad}${paint(p, .BoldPrimary, "Chat")}  ${paint(p, .Muted, short_model_name(state.cfg.model))}${proj_badge}"
+    if state.session.messages.is_empty() {
+        return clip_to_width(left, width)
+    }
+    let limit = if state.cfg.context_length > 0u64 { state.cfg.context_length } else { 8192u64 }
+    let used = agent_harness.contracts.estimate_tokens(state.session.messages)
+    let pct = (used * 100u64) / limit
+    if pct > 100u64 { pct = 100u64 }
+    let role = if pct >= 85u64 { Role.Error } else if pct >= 65u64 { Role.Warning } else { Role.Muted }
+    let meter = paint(p, role, "ctx ${pct}%")
+    let lw = visible_width(left)
+    let mw = visible_width(meter)
+    let right_edge = pad.len() + inner_w
+    if lw + 2u64 + mw <= right_edge {
+        return clip_to_width("${left}${spaces(right_edge - lw - mw)}${meter}", width)
+    }
+    clip_to_width(left, width)
+}

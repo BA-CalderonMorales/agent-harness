@@ -376,3 +376,17 @@ test "session-wide approval via s/5 or /approve-all updates UI and resets cleanl
     let _ = apply_command(mut st, "/clear")
     assert !st.session_auto_approved
 }
+
+test "chat header shows calm context meter only when messages exist" {
+    let cfg = agent_harness.config.default_config()
+    cfg.context_length = 1000u64
+    let sz = Size { cols: 100u64, rows: 24u64 }
+    let st = new_tui_state(cfg, "/repo", false, sz)
+    let h_empty = render_chat_header_line(st, "  ", 96u64, 100u64)
+    assert !h_empty.contains("ctx ")
+
+    st.session.add_message(move agent_harness.contracts.Message.text_msg(.User, "hello world this is a message with enough characters to register"), "")
+    let h_used = render_chat_header_line(st, "  ", 96u64, 100u64)
+    assert h_used.contains("ctx ")
+    assert h_used.contains("%")
+}
