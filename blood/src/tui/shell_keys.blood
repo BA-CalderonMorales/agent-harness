@@ -236,6 +236,14 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             ":" => { state.overlay = .Palette { state: PaletteState {} } },
             "i" => { switch_view(mut state, .Chat) },
             "/" => { switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64 },
+            "f" => {
+                if state.view == .Logs {
+                    state.logs_filter = (state.logs_filter + 1u64) % 3u64
+                    state.logs_cursor = 0u64
+                    state.logs_detail_open = false
+                    flash(mut state, "logs filter: ${logs_filter_label(state.logs_filter)}", "info")
+                }
+            },
             "t" => { state.tools_collapsed = !state.tools_collapsed; flash(mut state, if state.tools_collapsed { "tools collapsed" } else { "tools expanded" }, "info") },
             "e" => {
                 if state.view == .Home || state.view == .Sessions {
@@ -277,25 +285,16 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             },
             "n" => {
                 if state.home_delete_confirm.is_some() || state.sessions_delete_confirm.is_some() {
-                    state.home_delete_confirm = .None
-                    state.sessions_delete_confirm = .None
-                } else {
-                    let _ = apply_command(mut state, "/clear")
-                    switch_view(mut state, .Chat)
-                }
+                    state.home_delete_confirm = .None; state.sessions_delete_confirm = .None
+                } else { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) }
             },
             "g" => { state.scroll = 9999u64 },
             "G" => { state.scroll = 0u64 },
-            "q" => {
-                if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
-                else { state.should_quit = true }
-            },
+            "q" => { if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false } else { state.should_quit = true } },
             " " => {
                 if state.view == .Settings {
                     let entries = settings_entries(state)
-                    if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" {
-                        return .Some(.OpenModelPicker)
-                    }
+                    if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
                     cycle_selected_setting(mut state)
                 }
             },
@@ -340,7 +339,7 @@ priv fn handle_normal_move(mut state: TuiState, down: bool) {
             else { if state.sessions_cursor > 0u64 { state.sessions_cursor = state.sessions_cursor - 1u64 } }
         },
         .Logs => {
-            let n = state.audit_log.len()
+            let n = filtered_audit_entries(state).len()
             if n == 0u64 { return }
             if down { if state.logs_cursor + 1u64 < n { state.logs_cursor = state.logs_cursor + 1u64 } }
             else { if state.logs_cursor > 0u64 { state.logs_cursor = state.logs_cursor - 1u64 } }
@@ -381,7 +380,7 @@ priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
             }
         },
         .Logs => {
-            if !state.audit_log.is_empty() { state.logs_detail_open = !state.logs_detail_open }
+            if !filtered_audit_entries(state).is_empty() { state.logs_detail_open = !state.logs_detail_open }
         },
         .Settings => {
             let entries = settings_entries(state)

@@ -1,0 +1,133 @@
+namespace agent_harness.tui
+
+pub fn render_sessions_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
+    let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
+    let out: Vec<str> = Vec.new()
+    let count = state.saved_sessions.len()
+    let noun = if count == 1u64 { "saved session" } else { "saved sessions" }
+    out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Sessions")}  ${paint(p, .Dim, "(${count} ${noun})")}", width))
+    out.push("")
+
+    if state.saved_sessions.is_empty() {
+        out.push("${pad}${paint(p, .BoldText, "No saved sessions yet.")}")
+        out.push("")
+        out.push("${pad}${paint(p, .Dim, "Start a conversation to persist your first session.")}")
+        out.push("${pad}  ${paint(p, .Info, "2")}  ${paint(p, .Dim, "Open Chat")}")
+        out.push("${pad}  ${paint(p, .Info, "n")}  ${paint(p, .Dim, "Start a new chat")}")
+        fill_sessions_footer(mut out, height, "${pad}${paint(p, .Dim, "2 chat · n new · 1-6 tabs · ? help")}", width)
+        return out
+    }
+
+    let body_h = if height > 3u64 { height - 3u64 } else { 1u64 }
+    let sel_idx = if state.sessions_cursor < count { state.sessions_cursor } else { 0u64 }
+
+    if iw >= 76u64 {
+        let list_w = iw / 2u64 - 2u64
+        let det_w = iw - list_w - 3u64
+        let left_lines = build_session_list_lines(state, sel_idx, list_w, body_h)
+        let right_lines = build_session_detail_lines(state, state.saved_sessions[sel_idx], det_w)
+        let div = paint(p, .Border, "│")
+        let row: u64 = 0u64
+        loop {
+            if row >= body_h { break }
+            let l = if row < left_lines.len() { left_lines[row].clone() } else { "" }
+            let r = if row < right_lines.len() { right_lines[row].clone() } else { "" }
+            out.push(clip_to_width("${pad}${pad_cells(clip_to_width(l, list_w), list_w)} ${div} ${clip_to_width(r, det_w)}", width))
+            row = row + 1u64
+        }
+    } else {
+        for ln in build_session_list_lines(state, sel_idx, iw, body_h) {
+            out.push(clip_to_width("${pad}${ln}", width))
+        }
+    }
+    let hint = if state.sessions_delete_confirm.is_some() {
+        "y confirm delete · n / esc cancel"
+    } else {
+        "j/k move · enter open · m project · n new · d delete · e export"
+    }
+    fill_sessions_footer(mut out, height, "${pad}${paint(p, .Dim, hint)}", width)
+    out
+}
+
+priv fn build_session_list_lines(state: TuiState, sel_idx: u64, max_w: u64, max_rows: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .BoldText, "All Sessions"))
+    let cap = if max_rows > 1u64 { max_rows - 1u64 } else { 1u64 }
+    let start = if state.saved_sessions.len() > cap && sel_idx >= cap {
+        sel_idx + 1u64 - cap
+    } else {
+        0u64
+    }
+    let i = start
+    let shown: u64 = 0u64
+    loop {
+        if i >= state.saved_sessions.len() || shown >= cap { break }
+        let s = state.saved_sessions[i]
+        let sel = i == sel_idx
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let raw_title = if !s.title.is_empty() { s.title } else { s.id }
+        let badge = match agent_harness.projects.project_for_session(state.projects, s.id) {
+            .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
+            .None => "",
+        }
+        let active = if s.id == state.session.id { paint(p, .Success, " [active]") } else { "" }
+        let del = if state.sessions_delete_confirm == .Some(i) { paint(p, .Error, " [delete? y/n]") } else { "" }
+        let tags_w = visible_width(badge) + visible_width(active) + visible_width(del)
+        let title_w = if max_w > tags_w + 4u64 { max_w - tags_w - 4u64 } else { 8u64 }
+        let t_s = clip_ellipsis(raw_title, title_w)
+        let styled_t = if sel { paint(p, .BoldAccent, t_s) } else { t_s }
+        out.push(clip_to_width("${lead}${styled_t}${badge}${active}${del}", max_w))
+        i = i + 1u64
+        shown = shown + 1u64
+    }
+    out
+}
+
+priv fn build_session_detail_lines(state: TuiState, s: SessionListItem, max_w: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    let title = if !s.title.is_empty() { s.title } else { s.id }
+    out.push(paint(p, .BoldPrimary, clip_ellipsis(title, max_w)))
+    out.push(paint(p, .Border, repeat_char("─", if max_w > 2u64 { max_w - 2u64 } else { 4u64 })))
+    let proj_s = match agent_harness.projects.project_for_session(state.projects, s.id) {
+        .Some(pr) => paint(p, .Info, pr.name),
+        .None => paint(p, .Muted, "none (press m to file)"),
+    }
+    out.push("${paint(p, .Dim, "id       ")} ${clip_ellipsis(s.id, if max_w > 10u64 { max_w - 10u64 } else { 8u64 })}")
+    out.push("${paint(p, .Dim, "project  ")} ${proj_s}")
+    out.push("${paint(p, .Dim, "model    ")} ${clip_ellipsis(s.model, if max_w > 10u64 { max_w - 10u64 } else { 8u64 })}")
+    out.push("${paint(p, .Dim, "activity ")} ${s.msg_count} msgs · ${s.turns} turns")
+    if !s.last_preview.is_empty() {
+        out.push("")
+        out.push(paint(p, .Dim, "Last message:"))
+        let line_n: u64 = 0u64
+        for ln in wrap_plain_lines(s.last_preview, if max_w > 2u64 { max_w - 2u64 } else { 8u64 }) {
+            if line_n >= 4u64 { break }
+            out.push(paint(p, .Muted, ln))
+            line_n = line_n + 1u64
+        }
+    }
+    out
+}
+
+priv fn fill_sessions_footer(mut out: Vec<str>, height: u64, hint: str, width: u64) {
+    if height <= 1u64 { return }
+    let body_max = height - 1u64
+    let res: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= out.len() || i >= body_max { break }
+        res.push(out[i].clone())
+        i = i + 1u64
+    }
+    loop {
+        if res.len() >= body_max { break }
+        res.push("")
+    }
+    res.push(clip_to_width(hint, width))
+    out = res
+}

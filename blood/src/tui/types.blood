@@ -251,6 +251,7 @@ pub struct TuiState {
     pub sessions_cursor: u64,
     pub sessions_delete_confirm: Option<u64>,
     pub logs_cursor: u64,
+    pub logs_filter: u64 = 0u64,
     pub logs_detail_open: bool,
     pub settings_cursor: u64,
     pub input_history: Vec<str>,

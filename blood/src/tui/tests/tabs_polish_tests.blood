@@ -1,0 +1,85 @@
+namespace agent_harness.tui
+
+test "all 6 polished tabs obey frame invariants across 40x15, 80x24, 100x28, and 120x32" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "qwen3.5-dflash2-4b-FLM"
+    cfg.provider = "lemonade"
+    let st = new_tui_state(cfg, "/home/dev/repo", false, Size { cols: 100u64, rows: 28u64 })
+    st.saved_sessions.push(SessionListItem {
+        id: "chat-1", path: "/s/1.jsonl", model: "qwen3.5-dflash2-4b-FLM", turns: 3u64, msg_count: 6u64,
+        updated_at: "2026-12-30", title: "Summarize README.md", last_preview: "Here are the two bullet points.",
+    })
+    st.audit_log.push(agent_harness.contracts.AuditEntry {
+        event: "start", tool_call_id: "c1", tool_name: "read", input_json: "{}", behavior: "allow", message: "README.md", duration_ms: 12u64,
+    })
+    st.audit_log.push(agent_harness.contracts.AuditEntry {
+        event: "decision", tool_call_id: "c2", tool_name: "bash", input_json: "{}", behavior: "deny", message: "Denied by rule", duration_ms: 0u64,
+    })
+    let _ = agent_harness.projects.create_project(mut st.projects, "DFlash Eval", "", "now")
+    let pid = st.projects.projects[0u64].id.clone()
+    let _ = agent_harness.projects.assign_session(mut st.projects, pid, "chat-1", "now")
+
+    let views: Vec<View> = Vec.new()
+    views.push(.Home); views.push(.Chat); views.push(.Projects)
+    views.push(.Sessions); views.push(.Logs); views.push(.Settings)
+
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 100u64, rows: 28u64 })
+    sizes.push(Size { cols: 120u64, rows: 32u64 })
+
+    for v in views {
+        switch_view(mut st, v)
+        for sz in sizes {
+            let f = render_frame(st, sz)
+            let rows = f.split("\r\n")
+            assert rows.len() == sz.rows
+            for ln in rows {
+                let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+                assert visible_width(clean) <= sz.cols
+            }
+        }
+    }
+
+    // Check rich tab-specific details at 100x28.
+    let sz100 = Size { cols: 100u64, rows: 28u64 }
+
+    switch_view(mut st, .Home)
+    let home_f = render_frame(st, sz100)
+    assert home_f.contains("Summarize README.md")
+    assert home_f.contains("1 · 1 stored")
+
+    switch_view(mut st, .Projects)
+    let proj_f = render_frame(st, sz100)
+    assert proj_f.contains("1 project · 1 stored chat")
+    assert proj_f.contains("Summarize README.md")
+
+    switch_view(mut st, .Sessions)
+    let sess_f = render_frame(st, sz100)
+    assert sess_f.contains("All Sessions")
+    assert sess_f.contains("Here are the two bullet points.")
+    assert sess_f.contains("DFlash Eval")
+
+    switch_view(mut st, .Logs)
+    let logs_f = render_frame(st, sz100)
+    assert logs_f.contains("BEHAVIOR")
+    assert logs_f.contains("12ms")
+    let _ = step_key(mut st, .Char { text: "f" }) // denies/errors
+    assert st.logs_filter == 1u64
+    let filtered = filtered_audit_entries(st)
+    assert filtered.len() == 1u64
+    assert filtered[0u64].behavior == "deny"
+    let _ = step_key(mut st, .Char { text: "f" }) // tool runs
+    assert st.logs_filter == 2u64
+    let runs = filtered_audit_entries(st)
+    assert runs.len() == 1u64
+    assert runs[0u64].tool_name == "read"
+
+    switch_view(mut st, .Settings)
+    let set_f = render_frame(st, sz100)
+    assert set_f.contains("Connection")
+    assert set_f.contains("Safety & Loop")
+    assert set_f.contains("Appearance")
+    assert set_f.contains("LLM backend provider")
+}
