@@ -63,3 +63,49 @@ test "bash runs command in workspace and reports exit status" {
         assert fail_r.is_error
     }
 }
+
+test "edit and read return self-healing line-numbered and sibling hints" {
+    provide { std.sys.MemFs } {
+        let src = "def alpha():\n    return 1\n\ndef beta(name):\n    val = name.strip()\n    return val\n\ndef gamma():\n    return 1\n"
+        let _ = tool_write("/ws", "{\"file_path\":\"names.py\",\"content\":\"${src.replace("\n", "\\n")}\"}")?
+        let _ = tool_write("/ws", "{\"file_path\":\"test_names.py\",\"content\":\"pass\\n\"}")?
+
+        let miss_read = try tool_read("/ws", "{\"file_path\":\"tests_names.py\"}")
+        match miss_read {
+            .Err(agent_harness.contracts.ToolError { message }) => {
+                assert message.contains("nearby files:")
+                assert message.contains("test_names.py")
+            },
+            .Ok(_) => assert false,
+        }
+
+        let miss_edit = try tool_edit("/ws", "{\"file_path\":\"names.py\",\"old_string\":\"def beta(name):\\n    WRONG\",\"new_string\":\"ok\"}")
+        match miss_edit {
+            .Err(agent_harness.contracts.ToolError { message }) => {
+                assert message.contains("Closest lines:")
+                assert message.contains("4| def beta(name):")
+            },
+            .Ok(_) => assert false,
+        }
+
+        let dup_edit = try tool_edit("/ws", "{\"file_path\":\"names.py\",\"old_string\":\"return 1\",\"new_string\":\"return 2\"}")
+        match dup_edit {
+            .Err(agent_harness.contracts.ToolError { message }) => {
+                assert message.contains("matches 2 times")
+                assert message.contains("lines 2, 9")
+            },
+            .Ok(_) => assert false,
+        }
+
+        assert nearby_file_hint("/ws", "../../etc/passwd") == ""
+
+        let utf8_miss = try tool_read("/ws", "{\"file_path\":\"ab日.txt\"}")
+        match utf8_miss {
+            .Err(agent_harness.contracts.ToolError { message }) => {
+                assert message.contains("cannot read ab日.txt")
+                assert message.contains("nearby files:")
+            },
+            .Ok(_) => assert false,
+        }
+    }
+}

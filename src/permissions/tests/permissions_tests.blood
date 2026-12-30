@@ -144,3 +144,13 @@ test "wildcard matcher handles star and question mark" {
     assert match_wildcard("foo?.go", "foob.go")
     assert !match_wildcard("foo?.go", "foobar.go")
 }
+
+test "format_command_for_display produces human-readable summaries" {
+    assert format_command_for_display("bash", "{\"command\":\"python -m unittest -v\"}") == "python -m unittest -v"
+    assert format_command_for_display("write", "{\"file_path\":\"names.py\",\"content\":\"def f():\\n    return 1\\n\"}") == "write names.py (2 lines)"
+    assert format_command_for_display("write", "{\"file_path\":\"empty.py\",\"content\":\"\"}") == "write empty.py"
+    assert format_command_for_display("edit", "{\"file_path\":\"names.py\",\"old_string\":\"a\",\"new_string\":\"b\"}") == "edit names.py"
+    assert format_command_for_display("edit", "{\"file_path\":\"names.py\",\"old_string\":\"a\",\"new_string\":\"b\",\"replace_all\":true}") == "edit names.py (replace_all)"
+    assert format_command_for_display("delete", "{\"file_path\":\"old.txt\"}") == "delete old.txt"
+    assert format_command_for_display("bash", "git status") == "git status"
+}

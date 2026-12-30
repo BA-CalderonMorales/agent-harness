@@ -6,7 +6,10 @@ pub fn tool_read(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutco
     let text = try {
         std.sys.Fs.read_text(full)?
     } catch {
-        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}" },
+        std.sys.IoError { .. } => {
+            let hint = nearby_file_hint(cwd, file_path)
+            fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}${hint}" }
+        },
         std.Malformed { .. } => fail agent_harness.contracts.ToolError { message: "${file_path} is not valid UTF-8" },
     }
     let lines = text.lines()
@@ -60,15 +63,20 @@ pub fn tool_edit(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutco
     let text = try {
         std.sys.Fs.read_text(full)?
     } catch {
-        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}" },
+        std.sys.IoError { .. } => {
+            let hint = nearby_file_hint(cwd, file_path)
+            fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}${hint}" }
+        },
         std.Malformed { .. } => fail agent_harness.contracts.ToolError { message: "${file_path} is not valid UTF-8" },
     }
     let count = count_occurrences(text, old_s)
     if count == 0u64 {
-        fail agent_harness.contracts.ToolError { message: "old_string not found in ${file_path}" }
+        fail agent_harness.contracts.ToolError { message: edit_not_found_hint(file_path, text, old_s) }
     }
     if count > 1u64 && !replace_all {
-        fail agent_harness.contracts.ToolError { message: "old_string matches ${count} times in ${file_path}; provide more context or set replace_all=true" }
+        let where_s = edit_multi_match_lines(text, old_s)
+        let loc = if where_s.is_empty() { "" } else { " (${where_s})" }
+        fail agent_harness.contracts.ToolError { message: "old_string matches ${count} times in ${file_path}${loc}; provide more context or set replace_all=true" }
     }
     let updated = if replace_all {
         text.replace(old_s, new_s)

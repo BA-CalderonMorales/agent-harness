@@ -31,6 +31,8 @@ def objective(report):
         required |= {"hidden_checks_pass", "implementation_changed"}
     else:
         required |= {"independent_tests_pass", "names_changed"}
+    if "helpers_preserved" in checks:
+        required.add("helpers_preserved")
     return (report.get("status") == "needs_review" and required <= checks.keys()
             and all(checks.values()))
 

@@ -162,7 +162,7 @@ pub fn run_agent_headless(
     let params = agent_harness.loop.QueryParams {
         messages: msgs,
         system_prompt: sys_prompt,
-        system_context: Map.new(),
+        system_context: agent_harness.loop.build_workspace_context(cwd),
         tools: agent_harness.tools.builtin_tool_specs(),
         model: cfg.model.clone(),
         max_output_tokens: cfg.max_tokens,

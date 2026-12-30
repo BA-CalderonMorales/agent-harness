@@ -99,6 +99,7 @@ def run_case(name, directory, binary, model, source, timeout, case_override=None
             if terminal.first_start is not None and terminal.last_settlement is not None:
                 report["model_task_seconds"] = terminal.last_settlement - terminal.first_start
             report["approval_decisions"] = terminal.decisions
+            report["tool_calls"] = sum(1 for e in terminal.events if e["type"] == "tool_start")
             report["resources"] = terminal.meter.result()
         events = terminal.events if terminal else []
         report["journey_seconds"] = time.monotonic() - start
@@ -157,8 +158,15 @@ def run_batch(selection, model, prepare_only=False, timeout=240):
                 summary["cases"].append({"case": name, "status": "interrupted", "report": f"{name}/report.json"})
                 summary["cases"].extend({"case": n, "status": "not_run", "report": None} for n in selection[i+1:])
                 break
+            peak_raw = report.get("resources", {}).get("peak_sampled_rss_mib")
+            peak_mib = round(peak_raw, 2) if isinstance(peak_raw, (int, float)) else None
             summary["cases"].append({"case": name, "status": report["status"],
-                                     "report": f"{name}/report.json", "checks": report["verification"]["checks"]})
+                                     "report": f"{name}/report.json", "checks": report["verification"]["checks"],
+                                     "first_text_event_seconds": report.get("first_text_event_seconds"),
+                                     "model_task_seconds": report.get("model_task_seconds"),
+                                     "peak_rss_mib": peak_mib,
+                                     "tool_calls": report.get("tool_calls", 0),
+                                     "approvals": len(report.get("approval_decisions", []))})
     summary["counts"] = {s: sum(c["status"] == s for c in summary["cases"]) for s in base.STATUSES}
     summary["finished_at"] = base.timestamp()
     base.save(directory, summary, "summary.json")

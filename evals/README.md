@@ -9,8 +9,8 @@ network-less workspace (`grader/`).
 evals/
 ├── tasks/          # what is measured (cases.json, generated task families)
 ├── sandbox/        # untrusted containment wall (bwrap, PTY, FIFO protocol, limits)
-├── grader/         # host-owned verification (O_NOFOLLOW copy, hidden checks)
-├── runners/        # interactive.py, unattended.py, campaign.py (A/B gate)
+├── grader/         # host-owned verification (O_NOFOLLOW copy, hidden checks, diagnose.py)
+├── runners/        # interactive.py, unattended.py, campaign.py, ratchet.py
 ├── reports/        # recorded live-model observations and baselines
 ├── profiles/       # environment configs (lemonade/, openshell/)
 └── tests/          # boundary security tests and real-binary PTY journeys
@@ -33,6 +33,9 @@ make eval-live CASE="greeting coding recovery weather cancel" MODEL=qwen3.5-dfla
 # Paired A/B comparison of any two compiled binaries (retain / reject / canary)
 make eval-ab BASELINE=/path/to/a CANDIDATE=/path/to/b
 
+# Bounded monotonic self-improvement ratchet (isolated worktree -> gates -> paired A/B)
+make eval-ratchet MODEL=auto FAMILIES="bugfix edit_target paths"
+
 # List tasks or record a human review verdict
 python3 evals/runners/interactive.py list
 python3 evals/runners/interactive.py review evals/results/<batch>/<case>/report.json
@@ -46,6 +49,7 @@ run artifacts stay under ignored `evals/results/`.
 
 | Report | Scope |
 |---|---|
+| [v0.5.1 improvements](reports/v0.5.1-improvements.md) | Live 5-case before/after and paired A/B campaign vs `v0.5.0` |
 | [v0.5.0 live baseline](reports/v0.5.0-baseline.md) | Unattended 5-case run on `qwen3.5-dflash2-4b-FLM` (Lemonade) |
 | [NPU comparison](reports/npu.md) | Historical six-model Lemonade comparison |
 | [Starting baseline](reports/baseline.md) | Earlier `qwen3.5-4b-FLM` evidence and trial log |

@@ -260,7 +260,8 @@ pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) 
         }
     }
     if st.cmd.tool_name == "bash" || st.cmd.tool_name == "BashTool" || st.cmd.tool_name == "shell" {
-        let risk = assess_bash_risk(st.cmd.command)
+        let risk_cmd = agent_harness.permissions.extract_raw_bash_command(st.cmd.command)
+        let risk = assess_bash_risk(risk_cmd)
         if !risk.is_empty() {
             detail_lines.push("")
             let r_role = if risk.starts_with("HIGH") { Role.Error } else { Role.Warning }

@@ -264,20 +264,69 @@ pub fn meaningful_query_tokens(query: str) -> Vec<str> {
     out
 }
 
-// Filters out generic single-keyword/geo-default misses (e.g. Seattle for "weather in Omaha NE",
-// or Facepunch's game for "Rust async trait docs") when a query has 2+ meaningful terms.
+priv fn is_all_digits(tok: str) -> bool {
+    if tok.is_empty() { return false }
+    let i: u64 = 0u64
+    loop {
+        if i >= tok.len() { break }
+        let b = tok.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn is_generic_or_date_token(tok: str) -> bool {
+    if is_all_digits(tok) { return true }
+    match tok {
+        "today" | "tonight" | "tomorrow" | "yesterday" | "january" | "february"
+        | "march" | "april" | "may" | "june" | "july" | "august" | "september"
+        | "october" | "november" | "december" | "jan" | "feb" | "mar" | "apr"
+        | "jun" | "jul" | "aug" | "sep" | "oct" | "nov" | "dec" | "weather"
+        | "forecast" | "temperature" | "temps" | "conditions" | "hourly"
+        | "radar" | "climate" | "guide" | "tutorial" | "example" | "examples"
+        | "review" | "reviews" | "price" | "best" | "top" | "wiki" => true,
+        _ => false,
+    }
+}
+
+// Filters out generic single-keyword and geo-default misses (e.g. Monroe, MI for
+// "weather in Omaha NE 2026-12-30", or Facepunch's game for "Rust async trait docs")
+// by requiring entity tokens to match rather than generic/date words.
 pub fn filter_relevant_results(query: str, results: Vec<WebSearchResult>) -> Vec<WebSearchResult> {
     let terms = meaningful_query_tokens(query)
     if terms.len() < 2u64 { return results.clone() }
-    let needed: u64 = 2u64
+    let entities: Vec<str> = Vec.new()
+    let long_entities: Vec<str> = Vec.new()
+    for t in terms {
+        if !is_generic_or_date_token(t) {
+            entities.push(t.clone())
+            if t.len() >= 3u64 { long_entities.push(t.clone()) }
+        }
+    }
     let out: Vec<WebSearchResult> = Vec.new()
     for r in results {
         let hay_tokens = split_query_tokens("${r.title} ${r.url} ${r.snippet}")
-        let hits: u64 = 0u64
+        let total_hits: u64 = 0u64
         for t in terms {
-            if hay_tokens.contains(t) { hits = hits + 1u64 }
+            if hay_tokens.contains(t) { total_hits = total_hits + 1u64 }
         }
-        if hits >= needed {
+        let entity_hits: u64 = 0u64
+        for e in entities {
+            if hay_tokens.contains(e) { entity_hits = entity_hits + 1u64 }
+        }
+        let long_hits: u64 = 0u64
+        for le in long_entities {
+            if hay_tokens.contains(le) { long_hits = long_hits + 1u64 }
+        }
+        let keep = if long_entities.len() == 1u64 {
+            long_hits == 1u64 && total_hits >= 2u64
+        } else if long_entities.len() >= 2u64 {
+            entity_hits >= 2u64
+        } else {
+            total_hits >= 2u64
+        }
+        if keep {
             out.push(r.clone())
         }
     }

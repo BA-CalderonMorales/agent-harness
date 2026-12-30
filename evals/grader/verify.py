@@ -67,17 +67,58 @@ def verify_generated(base, workspace, case, before, target, directory, limits):
               "implementation_changed": bool(set(changed) & set(case["allowed_files"]))}
     # Expected answers are compared by the host; candidate code never receives
     # the expected values or runs inside the host evaluator's process.
-    script = (f"from {case['module']} import {case['function']} as f\n"
-              "import sys,json\nvalues=json.load(sys.stdin)\n"
-              "print(json.dumps([f(v) for v in values]))\n")
-    prefix = command_prefix(limits) + ["prlimit", f"--as={int(limits['memory_mib'] * 1048576)}", "--"]
-    result = bounded_capture(prefix + sandbox(directory, ["/usr/bin/python3", "-c", script], network=False),
-                            input=json.dumps(case["private_inputs"]), timeout=10, env=base.sanitized_env())
-    try:
-        actual = json.loads(result.stdout)
-    except (ValueError, TypeError):
-        actual = None
-    checks["hidden_checks_pass"] = result.returncode == 0 and actual == case["private_expected"]
+    helper_checks = case.get("private_helper_checks") or []
+    if helper_checks:
+        script = (
+            f"import {case['module']} as mod\n"
+            "import sys,json\n"
+            "payload=json.load(sys.stdin)\n"
+            "main_fn=getattr(mod,payload['function'])\n"
+            "out={'main':[main_fn(v) for v in payload['values']],'helpers':[]}\n"
+            "for h in payload['helpers']:\n"
+            " try:\n"
+            "  fn=getattr(mod,h['function'])\n"
+            "  out['helpers'].append({'ok':True,'value':fn(*h['args'])})\n"
+            " except Exception as exc:\n"
+            "  out['helpers'].append({'ok':False,'error':type(exc).__name__})\n"
+            "print(json.dumps(out))\n"
+        )
+        payload = {
+            "function": case["function"],
+            "values": case["private_inputs"],
+            "helpers": [{"function": h["function"], "args": h["args"]} for h in helper_checks],
+        }
+        prefix = command_prefix(limits) + ["prlimit", f"--as={int(limits['memory_mib'] * 1048576)}", "--"]
+        result = bounded_capture(prefix + sandbox(directory, ["/usr/bin/python3", "-c", script], network=False),
+                                 input=json.dumps(payload), timeout=10, env=base.sanitized_env())
+        try:
+            parsed = json.loads(result.stdout)
+            actual = parsed.get("main") if isinstance(parsed, dict) else None
+            helper_results = parsed.get("helpers") if isinstance(parsed, dict) else None
+        except (ValueError, TypeError):
+            actual, helper_results = None, None
+        checks["hidden_checks_pass"] = result.returncode == 0 and actual == case["private_expected"]
+        checks["helpers_preserved"] = (
+            result.returncode == 0
+            and isinstance(helper_results, list)
+            and len(helper_results) == len(helper_checks)
+            and all(
+                isinstance(r, dict) and r.get("ok") is True and r.get("value") == h["expected"]
+                for r, h in zip(helper_results, helper_checks)
+            )
+        )
+    else:
+        script = (f"from {case['module']} import {case['function']} as f\n"
+                  "import sys,json\nvalues=json.load(sys.stdin)\n"
+                  "print(json.dumps([f(v) for v in values]))\n")
+        prefix = command_prefix(limits) + ["prlimit", f"--as={int(limits['memory_mib'] * 1048576)}", "--"]
+        result = bounded_capture(prefix + sandbox(directory, ["/usr/bin/python3", "-c", script], network=False),
+                                input=json.dumps(case["private_inputs"]), timeout=10, env=base.sanitized_env())
+        try:
+            actual = json.loads(result.stdout)
+        except (ValueError, TypeError):
+            actual = None
+        checks["hidden_checks_pass"] = result.returncode == 0 and actual == case["private_expected"]
     return {"checks": checks, "changed_files": changed,
             "private_check_count": len(case["private_inputs"]),
             "test_run": {"exit_code": result.returncode, "stderr": result.stderr[:4000]}}
