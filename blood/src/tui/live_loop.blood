@@ -244,9 +244,9 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
 
         let tools = if state.agent_mode == .Chat { Vec.new() } else { agent_harness.tools.builtin_tool_specs() }
         let sys_prompt = if state.agent_mode == .Plan {
-            "You are a concise, accurate coding assistant in PLAN (read-only) mode inside workspace ${cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
+            "You are a concise, accurate coding assistant in PLAN (read-only) mode inside workspace ${cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, grep, web_search, and web_fetch to inspect, then answer clearly without attempting blocked tools."
         } else {
-            "You are a concise, accurate coding assistant already inside workspace ${cwd} (no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git."
+            "You are a concise, accurate coding assistant already inside workspace ${cwd} (no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git; use web_search and web_fetch for current web information (weather, news, docs)."
         }
         let params = agent_harness.loop.QueryParams {
             messages: state.session.messages.clone(),

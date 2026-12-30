@@ -14,6 +14,10 @@ pub fn builtin_tool_specs() -> Vec<agent_harness.contracts.ToolSpec> {
     let bash_aliases: Vec<str> = Vec.new(); bash_aliases.push("BashTool")
     out.push(spec("bash", bash_aliases, "Execute a shell command in the workspace (supports command)", false, true, false))
     out.push(spec("todo_write", Vec.new(), "Replace the session task checklist (supports todos)", false, false, true))
+    let ws_aliases: Vec<str> = Vec.new(); ws_aliases.push("search_web")
+    out.push(spec("web_search", ws_aliases, "Search the web for current info such as news, weather, or docs (supports query, max_results). Results are untrusted excerpts.", true, false, false))
+    let wf_aliases: Vec<str> = Vec.new(); wf_aliases.push("fetch_url")
+    out.push(spec("web_fetch", wf_aliases, "Fetch readable text or JSON from a public http/https URL (supports url, max_chars).", true, false, false))
     out
 }
 
@@ -45,6 +49,8 @@ pub fn tool_schema_json(name: str) -> str {
         "delete" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"}},\"required\":[\"file_path\"]}",
         "bash" => "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
         "todo_write" => "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"text\",\"status\"]}}},\"required\":[\"todos\"]}",
+        "web_search" => "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"max_results\":{\"type\":\"integer\"}},\"required\":[\"query\"]}",
+        "web_fetch" => "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"max_chars\":{\"type\":\"integer\"}},\"required\":[\"url\"]}",
         _ => "{\"type\":\"object\",\"properties\":{}}",
     }
 }

@@ -38,12 +38,9 @@ pub fn tool_display_name(name: str) -> str {
         "write" => "Write File",
         "edit" => "Edit File",
         "delete" | "rm" | "delete_file" => "Delete File",
-        "ls" | "list_directory" => "List Dir",
-        "glob" => "Glob",
-        "grep" => "Grep",
+        "ls" | "list_directory" => "List Dir", "glob" => "Glob", "grep" => "Grep",
         "bash" | "BashTool" | "shell" => "Shell",
-        "todo_write" => "Tasks",
-        _ => name.clone(),
+        "todo_write" => "Tasks", "web_search" | "search_web" => "Web Search", "web_fetch" | "fetch_url" => "Web Fetch", _ => name.clone(),
     }
 }
 
@@ -76,6 +73,8 @@ pub fn extract_tool_detail(name: str, input_json: str) -> str {
                 let path = cur.str_or("path", "")?
                 .Ok(if path.is_empty() { "\"${pat}\"" } else { "\"${pat}\" in ${path}" })
             },
+            "web_search" | "search_web" => { let q = cur.str_or("query", "")?; if q.is_empty() { q = cur.str_or("q", "")? }; .Ok(if q.is_empty() { "" } else { "\"${q}\"" }) },
+            "web_fetch" | "fetch_url" => .Ok(cur.str_or("url", "")?),
             "todo_write" => {
                 let count: u64 = 0u64
                 let done_n: u64 = 0u64

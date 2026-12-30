@@ -52,6 +52,8 @@ priv fn short_tool_arg(input_json: str) -> str {
         let fp = cur.str_or("file_path", "")?
         if fp.is_empty() { fp = cur.str_or("path", "")? }
         if fp.is_empty() { fp = cur.str_or("pattern", "")? }
+        if fp.is_empty() { fp = cur.str_or("query", "")? }
+        if fp.is_empty() { fp = cur.str_or("url", "")? }
         if fp.is_empty() { fp = cur.str_or("command", "")? }
         .Ok(fp)
     } catch {
@@ -151,9 +153,9 @@ pub fn run_agent_headless(
         }
     }
     let sys_prompt = if yes {
-        "You are a concise coding assistant running headlessly inside workspace ${cwd} (already your working directory; no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git. Complete the task and summarize clearly."
+        "You are a concise coding assistant running headlessly inside workspace ${cwd} (already your working directory; no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git; use web_search/web_fetch for current web info."
     } else {
-        "You are a concise coding assistant running headlessly in read-only PLAN mode inside workspace ${cwd}. Writes, edits, deletes, and bash are disabled — use read, ls, glob, and grep to inspect, then answer clearly."
+        "You are a concise coding assistant running headlessly in read-only PLAN mode inside workspace ${cwd}. Writes, edits, deletes, and bash are disabled — use read, ls, glob, grep, web_search, and web_fetch to inspect, then answer clearly."
     }
     let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
     msgs.push(agent_harness.contracts.Message.text_msg(.User, p))

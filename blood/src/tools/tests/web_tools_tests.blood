@@ -60,3 +60,51 @@ test "url_encode/decode and extract_readable_html clean markup" {
     assert text.contains("& sunny.")
     assert text.contains("Clear sky")
 }
+
+test "parse_searxng_results and parse_ddg_lite_results extract safe public URLs" {
+    let sx = "{\"results\":[{\"title\":\"Omaha Weather\",\"url\":\"https://wttr.in/Omaha,NE\",\"content\":\"<b>32F</b> sunny\"},{\"title\":\"Bad\",\"url\":\"file:///etc/passwd\",\"content\":\"nope\"}]}"
+    let sr = parse_searxng_results(sx, 5u64)?
+    assert sr.len() == 1u64
+    assert sr[0u64].title == "Omaha Weather"
+    assert sr[0u64].url == "https://wttr.in/Omaha,NE"
+    assert sr[0u64].snippet == "32F sunny"
+
+    let ddg = "<table><tr><td><a rel=\"nofollow\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.weather.gov%2Foax%2F&amp;rut=abc\" class='result-link'>Omaha/Valley, NE - <b>NWS</b></a></td></tr><tr><td class='result-snippet'>Partly sunny, high <b>38F</b>.</td></tr></table>"
+    assert !is_bot_challenge_html(ddg)
+    let dr = parse_ddg_lite_results(ddg, 5u64)
+    assert dr.len() == 1u64
+    assert dr[0u64].url == "https://www.weather.gov/oax/"
+    assert dr[0u64].title == "Omaha/Valley, NE - NWS"
+    assert dr[0u64].snippet == "Partly sunny, high 38F."
+    let fmt = format_search_results("weather omaha", "DuckDuckGo Lite", dr)
+    assert fmt.contains("untrusted web excerpts")
+    assert fmt.contains("https://www.weather.gov/oax/")
+
+    assert is_bot_challenge_html("<div class=\"anomaly-modal\">Select all squares</div>")
+}
+
+test "tool_web_fetch rejects private/loopback URLs without opt-in" {
+    provide { std.sys.Host } {
+        let r1 = try tool_web_fetch("{\"url\":\"http://127.0.0.1:13305/v1/models\"}")
+        assert r1.is_err()
+        let r2 = try tool_web_fetch("{\"url\":\"http://169.254.169.254/latest/meta-data/\"}")
+        assert r2.is_err()
+    }
+}
+
+test "builtin catalog exposes read-only web_search and web_fetch with UI labels" {
+    let specs = builtin_tool_specs()
+    let found_s = false
+    let found_f = false
+    for sp in specs {
+        if sp.name == "web_search" { assert sp.capabilities.is_read_only; assert !sp.capabilities.is_destructive; found_s = true }
+        if sp.name == "web_fetch" { assert sp.capabilities.is_read_only; assert !sp.capabilities.is_destructive; found_f = true }
+    }
+    assert found_s && found_f
+    assert tool_schema_json("web_search").contains("query")
+    assert tool_schema_json("web_fetch").contains("url")
+    assert agent_harness.tui.tool_display_name("web_search") == "Web Search"
+    assert agent_harness.tui.tool_display_name("web_fetch") == "Web Fetch"
+    assert agent_harness.tui.extract_tool_detail("web_search", "{\"query\":\"omaha weather\"}") == "\"omaha weather\""
+    assert agent_harness.tui.extract_tool_detail("web_fetch", "{\"url\":\"https://wttr.in/Omaha\"}") == "https://wttr.in/Omaha"
+}

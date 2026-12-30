@@ -1,6 +1,6 @@
 namespace agent_harness.tools
 
-layer WorkspaceTools(cwd: str, todos: std.sync.Shared<std.sync.Mutex<Vec<TodoItem>>>): agent_harness.contracts.ToolRuntime needs { std.sys.Fs, std.sys.Process } {
+layer WorkspaceTools(cwd: str, todos: std.sync.Shared<std.sync.Mutex<Vec<TodoItem>>>): agent_harness.contracts.ToolRuntime needs { std.sys.Fs, std.sys.Process, std.sys.Dns, std.sys.Env } {
     fn execute(call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
         match call.name {
             "read" => tool_read(cwd, call.input_json)?,
@@ -11,6 +11,8 @@ layer WorkspaceTools(cwd: str, todos: std.sync.Shared<std.sync.Mutex<Vec<TodoIte
             "glob" => tool_glob(cwd, call.input_json)?,
             "grep" => tool_grep(cwd, call.input_json)?,
             "bash" | "BashTool" => tool_bash(cwd, call.input_json)?,
+            "web_search" | "search_web" => tool_web_search(call.input_json)?,
+            "web_fetch" | "fetch_url" => tool_web_fetch(call.input_json)?,
             "todo_write" => {
                 todos.with_mutex { mut list =>
                     tool_todo_write(mut list, call.input_json)?
