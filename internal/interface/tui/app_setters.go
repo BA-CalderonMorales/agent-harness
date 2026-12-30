@@ -136,6 +136,11 @@ func (a *App) SetSessionAutoApproved(enabled bool) {
 	a.homeModel.SetSessionAutoApproved(enabled)
 }
 
+// SetHardwareInfo forwards detected machine info and current model fit badge to Home.
+func (a *App) SetHardwareInfo(summary, fitBadge string) {
+	a.homeModel.SetHardwareInfo(summary, fitBadge)
+}
+
 // SetRuntimeContext sets compact runtime metadata for the bottom status line.
 func (a *App) SetRuntimeContext(provider, effortProfile, workspacePath string) {
 	if a.provider != provider {

@@ -2,22 +2,46 @@ package main
 
 import (
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/hardware"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/llm"
 )
 
-// getModelItems returns available models for TUI.
+// getModelItems returns available models for TUI, ranked by hardware fit for local providers.
 func (app *App) getModelItems() []tui.ModelItem {
 	provider := app.config.Provider
 	if provider == "" {
 		provider = config.DefaultProvider
 	}
 
-	return getModelsForProvider(provider, app.session.Model)
+	items := getModelsForProvider(provider, app.session.Model)
+	if !config.IsLocalProvider(provider) || len(items) == 0 {
+		return items
+	}
+	hw := hardware.Detect()
+	type scored struct {
+		item  tui.ModelItem
+		score int
+	}
+	ranked := make([]scored, len(items))
+	for i, it := range items {
+		fit := hardware.EvaluateModelFit(hw, provider, it.ID)
+		it.FitBadge = fit.Badge
+		ranked[i] = scored{item: it, score: fit.Score}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return ranked[i].score > ranked[j].score
+	})
+	out := make([]tui.ModelItem, len(ranked))
+	for i, r := range ranked {
+		out[i] = r.item
+	}
+	return out
 }
 
 // applyCatalogContext syncs config.ContextLength with the catalog budget for

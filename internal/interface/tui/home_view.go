@@ -378,6 +378,9 @@ func (m *HomeModel) renderProjectCard(width int) string {
 	if m.lastDecodeTPS > 0 {
 		writeField("Last speed", fmt.Sprintf("%.1f tok/s", m.lastDecodeTPS))
 	}
+	if m.modelFitBadge != "" {
+		writeField("Model fit", m.modelFitBadge)
+	}
 
 	b.WriteString("\n")
 	return b.String()

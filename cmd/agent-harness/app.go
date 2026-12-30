@@ -13,6 +13,7 @@ import (
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/diag"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/hardware"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/skills"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/state"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/approval"
@@ -185,6 +186,9 @@ func (app *App) run() error {
 	tuiApp.SetChatModel(app.session.Model)
 	tuiApp.SetChatPersona(app.session.Persona)
 	tuiApp.SetRuntimeContext(app.config.Provider, app.config.Effort, app.cwd)
+	hw := hardware.Detect()
+	fit := hardware.EvaluateModelFit(hw, app.config.Provider, app.session.Model)
+	tuiApp.SetHardwareInfo(hw.Summary(), fit.Badge)
 	// Reduced motion is a setting, not a preference of the moment: it
 	// has to reach the interface before the first frame is drawn.
 	tuiApp.SetReducedMotion(app.config.ReducedMotion)

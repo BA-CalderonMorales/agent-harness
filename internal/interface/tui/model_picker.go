@@ -23,6 +23,7 @@ type ModelItem struct {
 	Description string
 	ContextLen  int
 	IsDefault   bool
+	FitBadge    string
 }
 
 // ModelPickerModel is the interactive model picker
@@ -377,11 +378,16 @@ func (m ModelPickerModel) renderModelLine(model ModelItem, isSelected, showProvi
 	}
 
 	line := indicator + providerLabel + displayName + defaultTag
-	if hint := config.ModelHint(model.Provider, model.ID); hint != "" {
-		task, _, _ := strings.Cut(hint, " · ")
+	tag := model.FitBadge
+	if tag == "" {
+		if hint := config.ModelHint(model.Provider, model.ID); hint != "" {
+			tag, _, _ = strings.Cut(hint, " · ")
+		}
+	}
+	if tag != "" {
 		left := max(lipgloss.Width(line)+2, 35)
-		if left+lipgloss.Width(task) <= m.viewport.Width-2 {
-			line += strings.Repeat(" ", left-lipgloss.Width(line)) + task
+		if left+lipgloss.Width(tag) <= m.viewport.Width-2 {
+			line += strings.Repeat(" ", left-lipgloss.Width(line)) + tag
 		}
 	}
 

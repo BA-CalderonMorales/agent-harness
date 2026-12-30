@@ -50,8 +50,9 @@ type HomeModel struct {
 	lastDecodeTPS       float64
 	sessionAutoApproved bool
 	setupRequired       bool
-	machine         string
-	unreadableCount int
+	machine             string
+	modelFitBadge       string
+	unreadableCount     int
 
 	// deleting indexes the pending session deletion; -1 when idle. The
 	// y/n confirm mirrors the Sessions tab — same verb, same safety.
@@ -163,6 +164,12 @@ func (m *HomeModel) SetLastDecodeTPS(tps float64) {
 // SetSessionAutoApproved records whether commands are auto-approved for this session.
 func (m *HomeModel) SetSessionAutoApproved(enabled bool) {
 	m.sessionAutoApproved = enabled
+}
+
+// SetHardwareInfo updates the machine summary and current model fit badge on Home.
+func (m *HomeModel) SetHardwareInfo(summary, fitBadge string) {
+	m.machine = summary
+	m.modelFitBadge = fitBadge
 }
 
 // SetSetupRequired shows the setup banner when the provider probe reports

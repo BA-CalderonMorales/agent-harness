@@ -9,6 +9,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/hardware"
 	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin/web"
 	"golang.org/x/term"
 )
@@ -176,6 +177,21 @@ func runDiagnose() error {
 		fmt.Printf("  Permission Mode: %s\n", layeredConfig.PermissionMode.String())
 		fmt.Printf("  Web Search: %s\n", web.ActiveSearchProvider())
 	}
+	fmt.Println()
+
+	// 4b. Hardware & Model Fit
+	hw := hardware.Detect()
+	fmt.Println(cliInfoStyle.Render("Hardware & Model Fit"))
+	fmt.Printf("  Machine: %s\n", hw.FullSummary())
+	if layeredConfig != nil && layeredConfig.Model != "" {
+		fit := hardware.EvaluateModelFit(hw, layeredConfig.Provider, layeredConfig.Model)
+		fmt.Printf("  Current Model Fit: [%s] %s\n", fit.Badge, fit.Reason)
+	}
+	prov := ""
+	if layeredConfig != nil {
+		prov = layeredConfig.Provider
+	}
+	fmt.Printf("  Guidance: %s\n", hardware.TierGuidance(hw, prov))
 	fmt.Println()
 
 	// 5. Local runtime checks
