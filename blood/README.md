@@ -35,6 +35,21 @@ blood run agent_harness.bench.main --release
 
 On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
+### Quick Make Targets
+
+From the repository root:
+
+```bash
+make blood-run                                    # build if stale & launch 6-tab TUI
+make blood-verify                                 # <= 400-line check, blood check, blood test
+make blood-ask PROMPT="explain git rebase"        # stream one answer
+make blood-agent PROMPT="summarize README.md"     # headless read-only agent loop
+make blood-agent PROMPT="fix calc.py" RUN_ARGS="--yes"
+make blood-setup                                  # probe server & rank models by hardware
+make blood-diagnose                               # ReadOnlyHost diagnostic
+make blood-install                                # install agent-harness-blood + ahb shortcut
+```
+
 ## Benchmarks (Linux x86_64, AMD Ryzen AI 7 PRO 350)
 
 ### Binary Size & Cold Start (20 runs each)
