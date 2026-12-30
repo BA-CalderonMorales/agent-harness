@@ -88,7 +88,7 @@ eval-gate: build
 
 eval-live: build
 	@printf '==> Running live unattended evals\n'
-	@python3 evals/runners/interactive.py run $(or $(CASE),greeting coding) --unattended --model "$(or $(MODEL),qwen3.5-dflash2-4b-FLM)" --timeout "$(or $(TIMEOUT),120)"
+	@python3 evals/runners/interactive.py run $(or $(CASE),greeting coding) --unattended --model "$(or $(MODEL),auto)" --timeout "$(or $(TIMEOUT),120)"
 
 eval-ab:
 	@if [ -z "$(strip $(BASELINE))" ] || [ -z "$(strip $(CANDIDATE))" ]; then \

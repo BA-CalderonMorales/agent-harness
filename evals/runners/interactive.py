@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "evals/tasks/cases.json").read_text())
 RESULTS = ROOT / "evals/results"
 DEFAULT_MODEL = "gemma4-it-12b-FLM"
-ENDPOINT = "http://127.0.0.1:13305/v1"
+ENDPOINT = os.environ.get("AGENT_HARNESS_EVAL_ENDPOINT", "http://127.0.0.1:13305/v1")
 STATUSES = ("needs_review", "fail", "blocked", "interrupted", "not_run")
 VERDICTS = ("pass", "fail", "capability_gap", "unreviewed")
 CATEGORIES = ("responsiveness", "tool_arguments", "recovery", "permissions",
@@ -211,6 +211,29 @@ def make_env(case_dir, model):
     return env
 
 
+def resolve_model(requested):
+    """Resolve --model auto from the user's settings.json (read-only) and live endpoint."""
+    if requested and requested != "auto":
+        return requested
+    configured = None
+    settings_path = Path(os.environ.get("AGENT_HARNESS_CONFIG_HOME", str(Path.home() / ".config/agent-harness"))) / "settings.json"
+    if settings_path.is_file():
+        try:
+            configured = json.loads(settings_path.read_text()).get("model")
+        except (OSError, ValueError, TypeError, AttributeError):
+            configured = None
+    try:
+        with urllib.request.urlopen(ENDPOINT + "/models", timeout=3) as response:
+            ids = [m["id"] for m in json.load(response).get("data", []) if isinstance(m, dict) and m.get("id")]
+        if configured and configured in ids:
+            return configured
+        if ids:
+            return ids[0]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return configured or DEFAULT_MODEL
+
+
 def preflight(model):
     try:
         with urllib.request.urlopen(ENDPOINT + "/models", timeout=3) as response:
@@ -376,9 +399,19 @@ def print_summary(summary):
     print(f"\nBatch: {summary['evidence']}")
     built = "once" if summary.get("binary_sha256") else "not run"
     print(f"Status: {summary['status']} | model: {summary['model']} | build: {built}")
-    for item in summary["cases"]:
-        extra = f" ({item.get('reason') or item.get('blocker')})" if item.get("reason") or item.get("blocker") else ""
-        print(f"  {item['status']:<14} {item['case']}{extra}")
+    if summary.get("automation") == "real-tui-pty" and any("peak_rss_mib" in c for c in summary["cases"]):
+        print(f"  {'case':<12} {'status':<13} {'1st_txt':>8} {'task_s':>8} {'rss_mib':>8} {'tools':>6} {'appr':>5}")
+        for item in summary["cases"]:
+            ft = f"{item['first_text_event_seconds']:.2f}s" if isinstance(item.get("first_text_event_seconds"), (int, float)) else "-"
+            ts = f"{item['model_task_seconds']:.2f}s" if isinstance(item.get("model_task_seconds"), (int, float)) else "-"
+            rss = f"{item['peak_rss_mib']:.1f}" if isinstance(item.get("peak_rss_mib"), (int, float)) else "-"
+            tools = str(item["tool_calls"]) if item.get("tool_calls") is not None else "-"
+            appr = str(item["approvals"]) if item.get("approvals") is not None else "-"
+            print(f"  {item['case']:<12} {item['status']:<13} {ft:>8} {ts:>8} {rss:>8} {tools:>6} {appr:>5}")
+    else:
+        for item in summary["cases"]:
+            extra = f" ({item.get('reason') or item.get('blocker')})" if item.get("reason") or item.get("blocker") else ""
+            print(f"  {item['status']:<14} {item['case']}{extra}")
     counts = ", ".join(f"{status}={count}" for status, count in summary["counts"].items() if count)
     print(f"Counts: {counts or 'none'}")
     if summary["status"] == "blocked":
@@ -532,11 +565,12 @@ def main(argv=None):
         return 2
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    model = resolve_model(args.model)
     if args.unattended:
         from runners.unattended import run_batch as run_unattended
-        summary = run_unattended(selection, args.model, args.prepare_only, args.timeout)
+        summary = run_unattended(selection, model, args.prepare_only, args.timeout)
     else:
-        summary = run_batch(selection, args.model, args.prepare_only)
+        summary = run_batch(selection, model, args.prepare_only)
     print_summary(summary)
     return exit_code(summary)
 

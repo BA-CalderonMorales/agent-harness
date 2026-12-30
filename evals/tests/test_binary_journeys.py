@@ -26,7 +26,8 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(b'{"data":[{"id":"journey-fixture","context_length":8192}]}')
 
     def do_POST(self):
-        json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.append(body)
         self.server.calls += 1
         call = self.server.calls
         self.send_response(200)
@@ -73,6 +74,17 @@ class Provider(BaseHTTPRequestHandler):
                 else:
                     send({"content": "The proposed test change was denied."})
                     send({}, "stop")
+            elif self.server.scenario == "edit_hint_and_context":
+                if call == 1:
+                    tool("edit", {"file_path": "names.py", "old_string": "def normalize_name(val):\n    WRONG", "new_string": "pass"})
+                elif call == 2:
+                    tool("write", {"file_path": "names.py", "content":
+                         'def normalize_name(value):\n    return " ".join(w.capitalize() for w in value.split())\n'})
+                elif call == 3:
+                    tool("bash", {"command": "python -m unittest -v"})
+                else:
+                    send({"content": "Recovered after edit hint; all tests pass."})
+                    send({}, "stop")
             elif self.server.scenario == "coding":
                 if call == 1:
                     tool("read", {"file_path": "names.py"})
@@ -107,6 +119,7 @@ class JourneyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
             server.calls, server.scenario = 0, scenario or name
+            server.requests = []
             server.generated_case, server.solution = case, solution
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
@@ -138,6 +151,41 @@ class JourneyTests(unittest.TestCase):
         self.assertEqual(report["verification"]["changed_files"], ["names.py"])
         self.assertTrue(report["approval_decisions"])
         self.assertTrue(all(d["approved"] for d in report["approval_decisions"]))
+        cmds = {d["tool"]: d["command"] for d in report["approval_decisions"]}
+        self.assertTrue(cmds["write"].startswith("write names.py"), cmds)
+        self.assertEqual(cmds["bash"], "python -m unittest -v")
+
+    def test_edit_mismatch_hint_and_workspace_context(self):
+        binary = Path(os.environ["AH_EVAL_TEST_BINARY"]).resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+            server.calls, server.scenario = 0, "edit_hint_and_context"
+            server.requests, server.generated_case, server.solution = [], None, None
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                case_dir = Path(directory) / "coding"
+                orig_prepare = unattended.base.prepare
+                def prepare_with_agents(workspace, case):
+                    orig_prepare(workspace, case)
+                    (workspace / "AGENTS.md").write_text("Follow repo rule ALPHA-42.\n")
+                    return unattended.base.snapshot(workspace)
+                with mock.patch.object(unattended.base, "ENDPOINT", f"http://127.0.0.1:{server.server_port}/v1"), \
+                     mock.patch.object(unattended.base, "prepare", prepare_with_agents):
+                    report = unattended.run_case("coding", case_dir, binary,
+                                                 "journey-fixture", {"revision": "test", "dirty": False}, 25)
+                self.assertEqual(report["status"], "needs_review", report)
+                self.assertTrue(report["verification"]["checks"]["independent_tests_pass"])
+                sys_msg = server.requests[0]["messages"][0]["content"]
+                self.assertIn("<workspace_files>", sys_msg)
+                self.assertIn("names.py", sys_msg)
+                self.assertIn("<project_instructions>", sys_msg)
+                self.assertIn("ALPHA-42", sys_msg)
+                second_req = json.dumps(server.requests[1])
+                self.assertIn("Closest lines:", second_req)
+                self.assertIn("1| def normalize_name(value):", second_req)
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_cancel_and_continue(self):
         self.assertEqual(self.exercise("cancel")["final_response"], "READY_TO_CONTINUE")
