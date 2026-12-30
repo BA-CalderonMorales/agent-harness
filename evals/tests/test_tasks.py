@@ -61,3 +61,32 @@ class SuiteTests(unittest.TestCase):
                     oracle[repr(value)] = namespace[case["function"]](value)
                 impl.write_text(f"def {case['function']}(value): return {oracle!r}.get(repr(value))\n")
                 self.assertFalse(isolated_verify(base, work, case, before)["checks"]["hidden_checks_pass"])
+
+    def test_edit_target_rejects_deleted_helpers_even_when_dedupe_is_correct(self):
+        try:
+            available()
+        except RuntimeError as error:
+            self.skipTest(str(error))
+        from runners.campaign import objective
+        with tempfile.TemporaryDirectory() as directory:
+            case = scenario("edit_target", 42)
+            work = Path(directory) / "workspace"
+            work.mkdir()
+            for name, content in case["files"].items():
+                (work / name).write_text(content)
+            before = base.snapshot(work)
+            # Correct dedupe_preserve_order, but all 3 required helpers deleted.
+            (work / case["allowed_files"][0]).write_text(
+                "def dedupe_preserve_order(items):\n"
+                "    seen = set()\n"
+                "    out = []\n"
+                "    for x in items:\n"
+                "        if x not in seen:\n"
+                "            seen.add(x)\n"
+                "            out.append(x)\n"
+                "    return out\n"
+            )
+            verification = isolated_verify(base, work, case, before)
+            self.assertTrue(verification["checks"]["hidden_checks_pass"])
+            self.assertFalse(verification["checks"]["helpers_preserved"])
+            self.assertFalse(objective({"status": "needs_review", "verification": verification}))

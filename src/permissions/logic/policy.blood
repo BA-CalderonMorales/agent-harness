@@ -23,6 +23,25 @@ pub fn requires_approval(tool_name: str) -> bool {
         || tool_name == "delete" || tool_name == "rm" || tool_name == "delete_file"
 }
 
+// Decodes the complete command string from bash tool JSON without display truncation,
+// so risk assessment always inspects the full command.
+pub fn extract_raw_bash_command(command: str) -> str {
+    let trimmed = command.trim()
+    if trimmed.starts_with("{") {
+        let parsed: Result<Option<str>, str> = try {
+            let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+            let c = cur.str_or("command", "")?.trim()
+            if c.is_empty() { .Ok(.None) } else { .Ok(.Some(c)) }
+        } catch {
+            std.json.Bad { .. } => .Err(""),
+        }
+        if parsed is .Ok(.Some(full)) {
+            return full
+        }
+    }
+    command.clone()
+}
+
 pub fn format_command_for_display(tool_name: str, command: str) -> str {
     let trimmed = command.trim()
     if trimmed.is_empty() {

@@ -7,7 +7,7 @@ or markdown improvement briefs.
 import json
 from pathlib import Path
 
-PRIVATE_KEYS = {"private_inputs", "private_expected"}
+PRIVATE_KEYS = {"private_inputs", "private_expected", "private_helper_checks"}
 
 
 def strip_private(value):

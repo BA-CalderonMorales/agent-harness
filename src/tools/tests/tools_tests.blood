@@ -98,5 +98,14 @@ test "edit and read return self-healing line-numbered and sibling hints" {
         }
 
         assert nearby_file_hint("/ws", "../../etc/passwd") == ""
+
+        let utf8_miss = try tool_read("/ws", "{\"file_path\":\"ab日.txt\"}")
+        match utf8_miss {
+            .Err(agent_harness.contracts.ToolError { message }) => {
+                assert message.contains("cannot read ab日.txt")
+                assert message.contains("nearby files:")
+            },
+            .Ok(_) => assert false,
+        }
     }
 }

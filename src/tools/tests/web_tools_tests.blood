@@ -224,17 +224,42 @@ test "weather query detection, location extraction, and Open-Meteo JSON parsing"
     assert reg1 == "ne"
     assert us_state_name("ne") == "nebraska"
 
+    let (city_sf, reg_sf) = extract_weather_location("weather in San Francisco")
+    assert city_sf == "san francisco" && reg_sf == ""
+    let (city_ny, reg_ny) = extract_weather_location("weather in New York")
+    assert city_ny == "new york" && reg_ny == ""
+    let (city_om, reg_om) = extract_weather_location("weather in Omaha")
+    assert city_om == "omaha" && reg_om == ""
+    let (city_or, reg_or) = extract_weather_location("weather in Portland OR")
+    assert city_or == "portland" && reg_or == "or"
+    let (city_in, reg_in) = extract_weather_location("weather in Bloomington IN")
+    assert city_in == "bloomington" && reg_in == "in"
+    let (city_me, reg_me) = extract_weather_location("weather in Portland ME today")
+    assert city_me == "portland" && reg_me == "me"
+
     let geo_json = "{\"results\":[{\"name\":\"Omaha\",\"admin1\":\"Arkansas\",\"country\":\"United States\",\"country_code\":\"US\",\"latitude\":36.4534,\"longitude\":-93.1871,\"timezone\":\"America/Chicago\"},{\"name\":\"Omaha\",\"admin1\":\"Nebraska\",\"country\":\"United States\",\"country_code\":\"US\",\"latitude\":41.2586,\"longitude\":-95.9378,\"timezone\":\"America/Chicago\"}]}"
     let place = parse_open_meteo_geocode(geo_json, "ne") ?? GeoPlace { name: "", admin1: "", country: "", country_code: "", latitude: 0.0, longitude: 0.0, timezone: "" }
     assert place.admin1 == "Nebraska"
     assert place.country_code == "US"
 
-    let fc_json = "{\"current\":{\"time\":\"2026-12-30T14:45\",\"temperature_2m\":32.4,\"apparent_temperature\":23.1,\"relative_humidity_2m\":74,\"wind_speed_10m\":10.6,\"weather_code\":2},\"daily\":{\"time\":[\"2026-12-30\"],\"weather_code\":[2],\"temperature_2m_max\":[36.2],\"temperature_2m_min\":[24.8],\"precipitation_probability_max\":[10]}}"
-    let res = parse_open_meteo_forecast(place, "https://api.open-meteo.com/v1/forecast?lat=41", fc_json) ?? WebSearchResult { title: "", url: "", snippet: "" }
+    let ar_only = "{\"results\":[{\"name\":\"Omaha\",\"admin1\":\"Arkansas\",\"country\":\"United States\",\"country_code\":\"US\",\"latitude\":36.4534,\"longitude\":-93.1871,\"timezone\":\"America/Chicago\"}]}"
+    assert parse_open_meteo_geocode(ar_only, "ne").is_none()
+
+    let fc_json = "{\"current\":{\"time\":\"2026-12-30T14:45\",\"temperature_2m\":32.4,\"apparent_temperature\":23.1,\"relative_humidity_2m\":74,\"wind_speed_10m\":10.6,\"weather_code\":2},\"daily\":{\"time\":[\"2026-12-30\",\"2026-12-31\"],\"weather_code\":[2,71],\"temperature_2m_max\":[36.2,29.0],\"temperature_2m_min\":[24.8,18.0],\"precipitation_probability_max\":[10,60]}}"
+    let res = parse_open_meteo_forecast(place, "https://api.open-meteo.com/v1/forecast?lat=41", fc_json, 0u64, "") ?? WebSearchResult { title: "", url: "", snippet: "" }
     assert res.title == "Weather for Omaha, Nebraska, United States (2026-12-30)"
     assert res.snippet.contains("Partly cloudy")
     assert res.snippet.contains("32°F")
     assert res.snippet.contains("High 36°F / Low 25°F")
     assert res.snippet.contains("precip 10%")
     assert res.snippet.contains("41.2586, -95.9378")
+
+    let res_tmr = parse_open_meteo_forecast(place, "https://api.open-meteo.com/v1/forecast?lat=41", fc_json, 1u64, "") ?? WebSearchResult { title: "", url: "", snippet: "" }
+    assert res_tmr.title == "Weather for Omaha, Nebraska, United States (2026-12-31)"
+    assert res_tmr.snippet.contains("Tomorrow (2026-12-31):")
+    assert res_tmr.snippet.contains("High 29°F / Low 18°F")
+    assert res_tmr.snippet.contains("precip 60%")
+    assert parse_open_meteo_forecast(place, "https://api.open-meteo.com/v1/forecast?lat=41", fc_json, 0u64, "2027-01-05").is_none()
+    assert requested_forecast_day_offset("weather in Omaha NE tomorrow") == .Ok(1u64)
+    assert requested_forecast_day_offset("weather in Omaha NE next week").is_err()
 }

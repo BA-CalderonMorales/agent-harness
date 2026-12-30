@@ -119,7 +119,7 @@ priv fn file_ext(name: str) -> str {
 
 priv fn file_stem_prefix(name: str) -> str {
     let low = lower_ascii_hint(name)
-    if low.len() >= 3u64 { low[0..3u64].clone() } else { low }
+    if low.len() >= 3u64 { low[0..low.floor_char_boundary(3u64)].clone() } else { low }
 }
 
 priv fn is_hint_ignored(name: str) -> bool {

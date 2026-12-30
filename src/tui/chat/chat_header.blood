@@ -8,10 +8,10 @@ pub fn render_chat_header_line(state: TuiState, pad: str, inner_w: u64, width: u
         .None => "",
     }
     let left = "${pad}${paint(p, .BoldPrimary, "Chat")}  ${paint(p, .Muted, short_model_name(state.cfg.model))}${proj_badge}"
-    if state.session.messages.is_empty() {
+    if state.session.messages.is_empty() || state.cfg.context_length == 0u64 {
         return clip_to_width(left, width)
     }
-    let limit = if state.cfg.context_length > 0u64 { state.cfg.context_length } else { 8192u64 }
+    let limit = state.cfg.context_length
     let used = agent_harness.contracts.estimate_tokens(state.session.messages)
     let pct = (used * 100u64) / limit
     if pct > 100u64 { pct = 100u64 }

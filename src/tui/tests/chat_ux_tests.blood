@@ -389,4 +389,25 @@ test "chat header shows calm context meter only when messages exist" {
     let h_used = render_chat_header_line(st, "  ", 96u64, 100u64)
     assert h_used.contains("ctx ")
     assert h_used.contains("%")
+
+    // Unknown context_length (0) hides the meter instead of inventing an 8,192 limit.
+    st.cfg.context_length = 0u64
+    let h_unknown = render_chat_header_line(st, "  ", 96u64, 100u64)
+    assert !h_unknown.contains("ctx ")
+}
+
+test "approval overlay detects bash risk beyond display truncation boundary" {
+    let pad = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let raw_json = "{\"command\":\"echo ${pad} && rm -rf tmp/cache\"}"
+    let cmd = agent_harness.contracts.CommandInfo {
+        id: "c-risk",
+        tool_name: "bash",
+        display_name: agent_harness.permissions.format_command_for_display("bash", raw_json),
+        command: raw_json,
+        is_destructive: true,
+    }
+    let st = ApprovalDialogState { cmd }
+    let ui = new_tui_state(agent_harness.config.default_config(), "/repo", false, Size { cols: 100u64, rows: 24u64 })
+    let ov = render_approval_overlay(st, Size { cols: 100u64, rows: 24u64 }, ui.palette)
+    assert ov.contains("HIGH RISK")
 }

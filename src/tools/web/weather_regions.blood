@@ -1,0 +1,169 @@
+namespace agent_harness.tools
+
+pub fn us_state_name(abbr: str) -> str {
+    match abbr.lower().trim() {
+        "al" => "alabama", "ak" => "alaska", "az" => "arizona", "ar" => "arkansas",
+        "ca" => "california", "co" => "colorado", "ct" => "connecticut", "de" => "delaware",
+        "fl" => "florida", "ga" => "georgia", "hi" => "hawaii", "id" => "idaho",
+        "il" => "illinois", "in" => "indiana", "ia" => "iowa", "ks" => "kansas",
+        "ky" => "kentucky", "la" => "louisiana", "me" => "maine", "md" => "maryland",
+        "ma" => "massachusetts", "mi" => "michigan", "mn" => "minnesota", "ms" => "mississippi",
+        "mo" => "missouri", "mt" => "montana", "ne" => "nebraska", "nv" => "nevada",
+        "nh" => "new hampshire", "nj" => "new jersey", "nm" => "new mexico", "ny" => "new york",
+        "nc" => "north carolina", "nd" => "north dakota", "oh" => "ohio", "ok" => "oklahoma",
+        "or" => "oregon", "pa" => "pennsylvania", "ri" => "rhode island", "sc" => "south carolina",
+        "sd" => "south dakota", "tn" => "tennessee", "tx" => "texas", "ut" => "utah",
+        "vt" => "vermont", "va" => "virginia", "wa" => "washington", "wv" => "west virginia",
+        "wi" => "wisconsin", "wy" => "wyoming", "dc" => "district of columbia",
+        _ => "",
+    }
+}
+
+pub fn is_us_state_name(tok: str) -> bool {
+    match tok.lower().trim() {
+        "alabama" | "alaska" | "arizona" | "arkansas" | "california" | "colorado"
+        | "connecticut" | "delaware" | "florida" | "georgia" | "hawaii" | "idaho"
+        | "illinois" | "indiana" | "iowa" | "kansas" | "kentucky" | "louisiana"
+        | "maine" | "maryland" | "massachusetts" | "michigan" | "minnesota" | "mississippi"
+        | "missouri" | "montana" | "nebraska" | "nevada" | "ohio" | "oklahoma"
+        | "oregon" | "pennsylvania" | "tennessee" | "texas" | "utah" | "vermont"
+        | "virginia" | "washington" | "wisconsin" | "wyoming" => true,
+        _ => false,
+    }
+}
+
+pub fn is_known_country_or_region(tok: str) -> bool {
+    let t = tok.lower().trim()
+    if !us_state_name(t).is_empty() || is_us_state_name(t) {
+        return true
+    }
+    match t {
+        "us" | "usa" | "uk" | "gb" | "ca" | "canada" | "japan" | "france"
+        | "germany" | "italy" | "spain" | "australia" | "india" | "brazil"
+        | "mexico" | "china" | "korea" | "ireland" | "scotland" | "england"
+        | "wales" | "netherlands" | "sweden" | "norway" | "switzerland"
+        | "poland" | "portugal" | "greece" | "austria" | "belgium" | "denmark"
+        | "finland" | "singapore" | "taiwan" | "vietnam" | "thailand"
+        | "philippines" | "indonesia" | "nz" | "au" | "jp" | "de" | "fr"
+        | "it" | "es" | "br" | "mx" | "cn" | "kr" | "ie" | "nl" | "se"
+        | "no" | "ch" | "pl" | "pt" | "at" | "be" | "dk" | "fi" | "sg"
+        | "tw" | "ontario" | "quebec" | "alberta" | "bc" | "on" | "qc"
+        | "ab" | "nsw" | "vic" | "qld" => true,
+        _ => false,
+    }
+}
+
+pub fn fmt_f64_dec1(v: f64) -> str {
+    let neg = v < 0.0
+    let abs_v = if neg { 0.0 - v } else { v }
+    let scaled = (abs_v * 10.0 + 0.5).to_u64()
+    let whole = scaled / 10u64
+    let frac = scaled % 10u64
+    let sign = if neg && scaled > 0u64 { "-" } else { "" }
+    "${sign}${whole}.${frac}"
+}
+
+pub fn fmt_f64_dec4(v: f64) -> str {
+    let neg = v < 0.0
+    let abs_v = if neg { 0.0 - v } else { v }
+    let scaled = (abs_v * 10000.0 + 0.5).to_u64()
+    let whole = scaled / 10000u64
+    let frac = scaled % 10000u64
+    let f_s = if frac < 10u64 { "000${frac}" }
+        else if frac < 100u64 { "00${frac}" }
+        else if frac < 1000u64 { "0${frac}" }
+        else { "${frac}" }
+    let sign = if neg && scaled > 0u64 { "-" } else { "" }
+    "${sign}${whole}.${f_s}"
+}
+
+pub fn fmt_f64_int(v: f64) -> str {
+    let neg = v < 0.0
+    let abs_v = if neg { 0.0 - v } else { v }
+    let rounded = (abs_v + 0.5).to_u64()
+    if neg && rounded > 0u64 { "-${rounded}" } else { "${rounded}" }
+}
+
+pub fn nth_json_str(arr_opt: Option<std.json.Cursor>, target_idx: u64) -> str {
+    if arr_opt is .Some(arr) {
+        return try {
+            if arr.kind()? == .Array {
+                let c = arr
+                let i: u64 = 0u64
+                loop {
+                    if c.next_elem()? is .Some(el) {
+                        if i == target_idx { return el.as_str()? }
+                        i = i + 1u64
+                    } else { break }
+                }
+            }
+            ""
+        } catch {
+            std.json.Bad { .. } => "",
+        }
+    }
+    ""
+}
+
+pub fn find_json_str_index(arr_opt: Option<std.json.Cursor>, needle: str) -> Option<u64> {
+    if arr_opt is .Some(arr) {
+        return try {
+            if arr.kind()? == .Array {
+                let c = arr
+                let i: u64 = 0u64
+                loop {
+                    if c.next_elem()? is .Some(el) {
+                        if el.as_str()? == needle { return .Some(i) }
+                        i = i + 1u64
+                    } else { break }
+                }
+            }
+            .None
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+    }
+    .None
+}
+
+pub fn nth_json_f64(arr_opt: Option<std.json.Cursor>, target_idx: u64) -> Option<f64> {
+    if arr_opt is .Some(arr) {
+        return try {
+            if arr.kind()? == .Array {
+                let c = arr
+                let i: u64 = 0u64
+                loop {
+                    if c.next_elem()? is .Some(el) {
+                        if i == target_idx { return .Some(el.as_f64()?) }
+                        i = i + 1u64
+                    } else { break }
+                }
+            }
+            .None
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+    }
+    .None
+}
+
+pub fn nth_json_u64(arr_opt: Option<std.json.Cursor>, target_idx: u64) -> Option<u64> {
+    if arr_opt is .Some(arr) {
+        return try {
+            if arr.kind()? == .Array {
+                let c = arr
+                let i: u64 = 0u64
+                loop {
+                    if c.next_elem()? is .Some(el) {
+                        if i == target_idx { return .Some(el.as_u64()?) }
+                        i = i + 1u64
+                    } else { break }
+                }
+            }
+            .None
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+    }
+    .None
+}

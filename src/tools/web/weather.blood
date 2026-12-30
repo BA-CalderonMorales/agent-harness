@@ -11,37 +11,6 @@ pub struct GeoPlace {
     pub timezone: str,
 }
 
-priv fn fmt_f64_dec1(v: f64) -> str {
-    let neg = v < 0.0
-    let abs_v = if neg { 0.0 - v } else { v }
-    let scaled = (abs_v * 10.0 + 0.5).to_u64()
-    let whole = scaled / 10u64
-    let frac = scaled % 10u64
-    let sign = if neg && scaled > 0u64 { "-" } else { "" }
-    "${sign}${whole}.${frac}"
-}
-
-priv fn fmt_f64_dec4(v: f64) -> str {
-    let neg = v < 0.0
-    let abs_v = if neg { 0.0 - v } else { v }
-    let scaled = (abs_v * 10000.0 + 0.5).to_u64()
-    let whole = scaled / 10000u64
-    let frac = scaled % 10000u64
-    let f_s = if frac < 10u64 { "000${frac}" }
-        else if frac < 100u64 { "00${frac}" }
-        else if frac < 1000u64 { "0${frac}" }
-        else { "${frac}" }
-    let sign = if neg && scaled > 0u64 { "-" } else { "" }
-    "${sign}${whole}.${f_s}"
-}
-
-priv fn fmt_f64_int(v: f64) -> str {
-    let neg = v < 0.0
-    let abs_v = if neg { 0.0 - v } else { v }
-    let rounded = (abs_v + 0.5).to_u64()
-    if neg && rounded > 0u64 { "-${rounded}" } else { "${rounded}" }
-}
-
 priv fn is_weather_noise_token(tok: str) -> bool {
     if is_stop_word(tok) || is_generic_or_date_token(tok) {
         return true
@@ -73,45 +42,95 @@ pub fn is_weather_query(query: str) -> bool {
     has_weather
 }
 
-pub fn us_state_name(abbr: str) -> str {
-    match abbr.lower().trim() {
-        "al" => "alabama", "ak" => "alaska", "az" => "arizona", "ar" => "arkansas",
-        "ca" => "california", "co" => "colorado", "ct" => "connecticut", "de" => "delaware",
-        "fl" => "florida", "ga" => "georgia", "hi" => "hawaii", "id" => "idaho",
-        "il" => "illinois", "in" => "indiana", "ia" => "iowa", "ks" => "kansas",
-        "ky" => "kentucky", "la" => "louisiana", "me" => "maine", "md" => "maryland",
-        "ma" => "massachusetts", "mi" => "michigan", "mn" => "minnesota", "ms" => "mississippi",
-        "mo" => "missouri", "mt" => "montana", "ne" => "nebraska", "nv" => "nevada",
-        "nh" => "new hampshire", "nj" => "new jersey", "nm" => "new mexico", "ny" => "new york",
-        "nc" => "north carolina", "nd" => "north dakota", "oh" => "ohio", "ok" => "oklahoma",
-        "or" => "oregon", "pa" => "pennsylvania", "ri" => "rhode island", "sc" => "south carolina",
-        "sd" => "south dakota", "tn" => "tennessee", "tx" => "texas", "ut" => "utah",
-        "vt" => "vermont", "va" => "virginia", "wa" => "washington", "wv" => "west virginia",
-        "wi" => "wisconsin", "wy" => "wyoming", "dc" => "district of columbia",
-        _ => "",
+priv fn all_trailing_noise(toks: Vec<str>, start: u64) -> bool {
+    let i = start
+    loop {
+        if i >= toks.len() { break }
+        if !is_weather_noise_token(toks[i]) { return false }
+        i = i + 1u64
     }
+    true
 }
 
 pub fn extract_weather_location(query: str) -> (str, str) {
     let toks = split_query_tokens(query)
     let loc: Vec<str> = Vec.new()
-    for tok in toks {
-        if !is_weather_noise_token(tok) {
+    let i: u64 = 0u64
+    loop {
+        if i >= toks.len() { break }
+        let tok = toks[i]
+        let is_trailing_state = !loc.is_empty()
+            && !us_state_name(tok).is_empty()
+            && all_trailing_noise(toks, i + 1u64)
+        if !is_weather_noise_token(tok) || is_trailing_state {
             loc.push(tok.clone())
         }
+        i = i + 1u64
     }
     if loc.is_empty() { return ("", "") }
     if loc.len() == 1u64 { return (loc[0u64].clone(), "") }
-    let region_hint = loc[loc.len() - 1u64].clone()
+    let last_tok = loc[loc.len() - 1u64].clone()
+    if !is_known_country_or_region(last_tok) {
+        return (std.text.join(loc, " "), "")
+    }
     let city_parts: Vec<str> = Vec.new()
-    let i: u64 = 0u64
+    let j: u64 = 0u64
     loop {
-        if i + 1u64 >= loc.len() { break }
-        city_parts.push(loc[i].clone())
-        i = i + 1u64
+        if j + 1u64 >= loc.len() { break }
+        city_parts.push(loc[j].clone())
+        j = j + 1u64
     }
     let place = std.text.join(city_parts, " ")
-    if place.is_empty() { (loc[0u64].clone(), "") } else { (place, region_hint) }
+    if place.is_empty() { (loc[0u64].clone(), "") } else { (place, last_tok) }
+}
+
+priv fn is_iso_date_str(s: str) -> bool {
+    if s.len() != 10u64 { return false }
+    if s.byte(4u64) != 45u8 || s.byte(7u64) != 45u8 { return false }
+    let i: u64 = 0u64
+    loop {
+        if i >= 10u64 { break }
+        if i != 4u64 && i != 7u64 {
+            let b = s.byte(i)
+            if b < 48u8 || b > 57u8 { return false }
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn extract_iso_date(query: str) -> str {
+    let i: u64 = 0u64
+    loop {
+        if i + 10u64 > query.len() { break }
+        let slice = query[i..(i + 10u64)].clone()
+        if is_iso_date_str(slice) {
+            return slice
+        }
+        i = i + 1u64
+    }
+    ""
+}
+
+pub fn requested_forecast_day_offset(query: str) -> Result<u64, str> {
+    let toks = split_query_tokens(query)
+    let has_today = false
+    let has_tomorrow = false
+    for tok in toks {
+        match tok {
+            "today" | "tonight" | "now" | "currently" => has_today = true,
+            "tomorrow" => has_tomorrow = true,
+            "week" | "weekly" | "weekend" | "next" | "monday" | "tuesday"
+            | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" => {
+                if !has_today && !has_tomorrow {
+                    return .Err("requested day outside 2-day Open-Meteo window")
+                }
+            },
+            _ => (),
+        }
+    }
+    if has_tomorrow { return .Ok(1u64) }
+    .Ok(0u64)
 }
 
 pub fn wmo_weather_description(code: u64) -> str {
@@ -183,6 +202,9 @@ pub fn parse_open_meteo_geocode(body: str, region_hint: str) -> Option<GeoPlace>
                             timezone: item.str_or("timezone", "auto")?.trim(),
                         }
                         let sc = region_match_score(gp, region_hint)
+                        if !region_hint.trim().is_empty() && sc == 0u64 {
+                            continue
+                        }
                         if best.is_none() || sc > best_score {
                             best = .Some(gp)
                             best_score = sc
@@ -197,49 +219,7 @@ pub fn parse_open_meteo_geocode(body: str, region_hint: str) -> Option<GeoPlace>
     best
 }
 
-priv fn first_json_str(arr_opt: Option<std.json.Cursor>) -> str {
-    if arr_opt is .Some(arr) {
-        return try {
-            if arr.kind()? == .Array {
-                let c = arr
-                if c.next_elem()? is .Some(el) { el.as_str()? } else { "" }
-            } else { "" }
-        } catch {
-            std.json.Bad { .. } => "",
-        }
-    }
-    ""
-}
-
-priv fn first_json_f64(arr_opt: Option<std.json.Cursor>) -> Option<f64> {
-    if arr_opt is .Some(arr) {
-        return try {
-            if arr.kind()? == .Array {
-                let c = arr
-                if c.next_elem()? is .Some(el) { .Some(el.as_f64()?) } else { .None }
-            } else { .None }
-        } catch {
-            std.json.Bad { .. } => .None,
-        }
-    }
-    .None
-}
-
-priv fn first_json_u64(arr_opt: Option<std.json.Cursor>) -> Option<u64> {
-    if arr_opt is .Some(arr) {
-        return try {
-            if arr.kind()? == .Array {
-                let c = arr
-                if c.next_elem()? is .Some(el) { .Some(el.as_u64()?) } else { .None }
-            } else { .None }
-        } catch {
-            std.json.Bad { .. } => .None,
-        }
-    }
-    .None
-}
-
-pub fn parse_open_meteo_forecast(place: GeoPlace, forecast_url: str, body: str) -> Option<WebSearchResult> {
+pub fn parse_open_meteo_forecast(place: GeoPlace, forecast_url: str, body: str, day_offset: u64, req_date: str) -> Option<WebSearchResult> {
     let out: Option<WebSearchResult> = .None
     let _ = try {
         let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
@@ -253,23 +233,36 @@ pub fn parse_open_meteo_forecast(place: GeoPlace, forecast_url: str, body: str) 
         let obs_time = cobj.str_or("time", "")?
 
         let day_date = if obs_time.len() >= 10u64 { obs_time[0..10u64].clone() } else { "" }
+        let chosen_idx = day_offset
         let daily_part = ""
         if cur.opt_field("daily")? is .Some(dobj) && dobj.kind()? == .Object {
-            let d0 = first_json_str(dobj.opt_field("time")?)
-            if !d0.is_empty() { day_date = d0 }
-            let hi = first_json_f64(dobj.opt_field("temperature_2m_max")?)
-            let lo = first_json_f64(dobj.opt_field("temperature_2m_min")?)
-            let precip = first_json_u64(dobj.opt_field("precipitation_probability_max")?)
-            let dcode = first_json_u64(dobj.opt_field("weather_code")?)
+            if !req_date.is_empty() {
+                chosen_idx = match find_json_str_index(dobj.opt_field("time")?, req_date) {
+                    .Some(ix) => ix,
+                    .None => return .None,
+                }
+            }
+            let d_lbl = nth_json_str(dobj.opt_field("time")?, chosen_idx)
+            if d_lbl.is_empty() && chosen_idx > 0u64 {
+                return .None
+            }
+            if !d_lbl.is_empty() { day_date = d_lbl }
+            let hi = nth_json_f64(dobj.opt_field("temperature_2m_max")?, chosen_idx)
+            let lo = nth_json_f64(dobj.opt_field("temperature_2m_min")?, chosen_idx)
+            let precip = nth_json_u64(dobj.opt_field("precipitation_probability_max")?, chosen_idx)
+            let dcode = nth_json_u64(dobj.opt_field("weather_code")?, chosen_idx)
             let pieces: Vec<str> = Vec.new()
             if dcode is .Some(dc) { pieces.push(wmo_weather_description(dc)) }
             if hi is .Some(h) && lo is .Some(l) {
                 pieces.push("High ${fmt_f64_int(h)}°F / Low ${fmt_f64_int(l)}°F")
             }
             if precip is .Some(pr) { pieces.push("precip ${pr}%") }
+            let day_word = if chosen_idx == 1u64 { "Tomorrow" } else { "Today" }
             if !pieces.is_empty() {
-                daily_part = " | Today (${day_date}): ${std.text.join(pieces, ", ")}"
+                daily_part = "${day_word} (${day_date}): ${std.text.join(pieces, ", ")}"
             }
+        } else if !req_date.is_empty() || day_offset > 0u64 {
+            return .None
         }
         let loc_parts: Vec<str> = Vec.new()
         loc_parts.push(place.name.clone())
@@ -279,7 +272,12 @@ pub fn parse_open_meteo_forecast(place: GeoPlace, forecast_url: str, body: str) 
         let tz = if place.timezone.is_empty() { "local" } else { place.timezone.clone() }
         let date_tag = if !day_date.is_empty() { " (${day_date})" } else { "" }
         let title = "Weather for ${loc_label}${date_tag}"
-        let snippet = "Current (${obs_time} ${tz}): ${wmo_weather_description(wcode)}, ${fmt_f64_int(temp_f)}°F (${fmt_f64_dec1(temp_c)}°C), feels like ${fmt_f64_int(feels_f)}°F, humidity ${humidity}%, wind ${fmt_f64_int(wind_mph)} mph${daily_part}. Coordinates: ${fmt_f64_dec4(place.latitude)}, ${fmt_f64_dec4(place.longitude)}."
+        let snippet = if chosen_idx > 0u64 {
+            "${daily_part}. Coordinates: ${fmt_f64_dec4(place.latitude)}, ${fmt_f64_dec4(place.longitude)}."
+        } else {
+            let tail = if !daily_part.is_empty() { " | ${daily_part}" } else { "" }
+            "Current (${obs_time} ${tz}): ${wmo_weather_description(wcode)}, ${fmt_f64_int(temp_f)}°F (${fmt_f64_dec1(temp_c)}°C), feels like ${fmt_f64_int(feels_f)}°F, humidity ${humidity}%, wind ${fmt_f64_int(wind_mph)} mph${tail}. Coordinates: ${fmt_f64_dec4(place.latitude)}, ${fmt_f64_dec4(place.longitude)}."
+        }
         out = .Some(WebSearchResult { title, url: forecast_url.clone(), snippet })
     } catch {
         std.json.Bad { .. } => (),
@@ -288,6 +286,11 @@ pub fn parse_open_meteo_forecast(place: GeoPlace, forecast_url: str, body: str) 
 }
 
 pub fn try_fetch_open_meteo_weather(query: str) -> Result<Vec<WebSearchResult>, str> needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    let day_offset = match requested_forecast_day_offset(query) {
+        .Ok(d) => d,
+        .Err(m) => return .Err(m),
+    }
+    let req_date = extract_iso_date(query)
     let (place_q, region_hint) = extract_weather_location(query)
     if place_q.is_empty() {
         return .Err("could not determine weather location")
@@ -324,12 +327,12 @@ pub fn try_fetch_open_meteo_weather(query: str) -> Result<Vec<WebSearchResult>, 
     if fc_resp.status < 200u64 || fc_resp.status >= 300u64 {
         return .Err("forecast HTTP ${fc_resp.status}")
     }
-    match parse_open_meteo_forecast(place, fc_url, fc_resp.body) {
+    match parse_open_meteo_forecast(place, fc_url, fc_resp.body, day_offset, req_date) {
         .Some(item) => {
             let out: Vec<WebSearchResult> = Vec.new()
             out.push(item)
             .Ok(out)
         },
-        .None => .Err("invalid Open-Meteo forecast JSON"),
+        .None => .Err("requested forecast date unavailable in Open-Meteo window"),
     }
 }
