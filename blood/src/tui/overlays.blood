@@ -21,6 +21,7 @@ pub fn render_help_overlay(scroll: u64, size: Size, p: Palette) -> str {
     lines.push("")
     lines.push("  ${paint(p, .BoldText, "Chat & Composer")}")
     lines.push("    i / / / @           Insert mode · slash commands · @file mentions")
+    lines.push("    Type + Enter (live) Steer conversation mid-turn in any mode")
     lines.push("    Alt+Enter / Ctrl+J  Insert newline (bracketed paste supported)")
     lines.push("    Ctrl+A / Ctrl+E     Jump to start / end of current line")
     lines.push("    Ctrl+W / K / U      Delete word back · kill to end · kill to start")

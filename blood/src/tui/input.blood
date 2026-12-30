@@ -29,7 +29,7 @@ pub fn read_key_polled(last_size: Size) -> Key needs { std.sys.Env, std.sys.Stdi
     read_key_bytes()
 }
 
-pub fn poll_cancel_nonblocking() -> bool needs { std.sys.Stdio, std.sys.Poll } {
+pub fn poll_key_nonblocking() -> Option<Key> needs { std.sys.Stdio, std.sys.Poll } {
     let p_opt: Option<std.sys.Poller> = try {
         let p = std.sys.Poll.open()?
         std.sys.Poll.register(mut p, 0i32, std.sys.Token { raw: 1u64 }, std.sys.Interest.of(.Readable))?
@@ -46,12 +46,17 @@ pub fn poll_cancel_nonblocking() -> bool needs { std.sys.Stdio, std.sys.Poll } {
         }
         let _ = try { std.sys.Poll.close(mut p)?; () } catch { std.sys.IoError { .. } => () }
         if n > 0u64 {
-            if read_one_byte() is .Some(b) {
-                return b == 3u8 || b == 27u8
-            }
+            return .Some(read_key_bytes())
         }
     }
-    false
+    .None
+}
+
+pub fn poll_cancel_nonblocking() -> bool needs { std.sys.Stdio, std.sys.Poll } {
+    match poll_key_nonblocking() {
+        .Some(.CtrlC) | .Some(.Esc) => true,
+        _ => false,
+    }
 }
 
 priv fn read_one_byte() -> Option<u8> needs { std.sys.Stdio } {

@@ -83,3 +83,46 @@ test "history recall preserves unsent draft and page scroll works in insert mode
     let _ = step_key(mut st, .Noop)
     assert !st.should_quit
 }
+
+test "live mid-turn steering works in all 4 modes with editing, cancel, and badge" {
+    let modes: Vec<AgentMode> = Vec.new()
+    modes.push(.Manual); modes.push(.Auto); modes.push(.Plan); modes.push(.Chat)
+    for m in modes {
+        let st = new_tui_state(agent_harness.config.default_config(), "/tmp", false, Size { cols: 90u64, rows: 24u64 })
+        switch_view(mut st, .Chat)
+        apply_agent_mode(mut st, m)
+        st.turn_active = true
+        // Typing + editing mid-turn never drops keys and doesn't interrupt.
+        assert !step_live_turn_key(mut st, .Paste { text: "focus on tests" })
+        assert !step_live_turn_key(mut st, .CtrlW)
+        assert !step_live_turn_key(mut st, .Paste { text: "errors" })
+        assert st.editor.text == "focus on errors"
+        // Empty steer ignored; nonempty steer queues & interrupts.
+        let steered = step_live_turn_key(mut st, .Enter)
+        assert steered
+        assert st.steer_interrupt
+        assert st.editor.text.is_empty()
+        let badge_rule = render_chat_top_rule(st, 80u64)
+        assert badge_rule.contains("steering: focus on errors")
+        let next = take_queued_steer(mut st)
+        assert next == .Some("focus on errors")
+        assert !st.steer_interrupt
+    }
+
+    // Ctrl+C clears non-empty draft before cancelling; Esc cancels directly.
+    let st2 = new_tui_state(agent_harness.config.default_config(), "/tmp", false, Size { cols: 90u64, rows: 24u64 })
+    st2.turn_active = true
+    let _ = step_live_turn_key(mut st2, .Paste { text: "draft" })
+    assert !step_live_turn_key(mut st2, .CtrlC)
+    assert st2.editor.text.is_empty()
+    assert step_live_turn_key(mut st2, .CtrlC)
+    assert !st2.steer_interrupt
+    assert step_live_turn_key(mut st2, .Esc)
+    assert !st2.steer_interrupt
+
+    // Mode line & placeholder advertise steering while turn is active.
+    switch_view(mut st2, .Chat)
+    let f = render_frame(st2, Size { cols: 90u64, rows: 24u64 })
+    assert f.contains("Type to steer mid-turn")
+    assert f.contains("Enter steer · Esc stop")
+}

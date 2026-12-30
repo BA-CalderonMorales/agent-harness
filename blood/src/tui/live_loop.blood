@@ -82,9 +82,15 @@ layer LiveOpenAiStream(base_url: str, api_key: str, timeout_secs: u64): agent_ha
     }
 }
 
-layer TuiCancel: agent_harness.contracts.CancelToken needs { std.sys.Stdio, std.sys.Poll } {
+layer TuiCancel(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_harness.contracts.CancelToken needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
     fn is_cancelled() -> bool {
-        poll_cancel_nonblocking()
+        snap.with_mutex { mut s =>
+            if s.cancelled || s.state.steer_interrupt { return true }
+            let (changed, stop) = drain_live_turn_keys(mut s.state)
+            if stop { s.cancelled = true }
+            if changed || stop { paint_live_snap(mut s, true) }
+            s.cancelled || s.state.steer_interrupt
+        }
     }
 }
 
@@ -97,6 +103,7 @@ layer TuiAudit(buf: std.sync.Shared<std.sync.Mutex<Vec<agent_harness.contracts.A
 struct LiveTurnSnap {
     state: TuiState,
     last_paint_ns: u64 = 0u64,
+    cancelled: bool = false,
 }
 
 priv fn paint_live_snap(mut s: LiveTurnSnap, force: bool) needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock } {
@@ -138,7 +145,7 @@ priv fn flush_live_assistant(mut st: TuiState, tps_x10: u64) {
     st.live_reasoning = ""
 }
 
-layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_harness.contracts.EventSink needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock } {
+layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_harness.contracts.EventSink needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
     fn emit(ev: agent_harness.contracts.StreamEvent) {
         snap.with_mutex { mut s =>
             match ev {
@@ -153,7 +160,9 @@ layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_
                     paint_live_snap(mut s, true)
                 },
                 .Tick => {
-                    paint_live_snap(mut s, false)
+                    let (changed, stop) = drain_live_turn_keys(mut s.state)
+                    if stop { s.cancelled = true }
+                    paint_live_snap(mut s, changed || stop)
                 },
                 .ThinkingDelta { delta } => {
                     if s.state.live_first_delta_ns == 0u64 { s.state.live_first_delta_ns = std.sys.Clock.now() }
@@ -241,120 +250,129 @@ layer InteractiveApprovalGate(
 }
 
 pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
-    clear_flash(mut state)
-    switch_view(mut state, .Chat)
-    state.expanded_item_idx = .None
-    state.beat = .Ask
-    state.turn_active = true
-    state.turn_started_ns = std.sys.Clock.now()
-    state.turn_elapsed_ms = 0u64
-    state.live_phase = "Thinking"
-    state.live_text = ""
-    state.live_reasoning = ""
-    state.live_first_delta_ns = 0u64
-    state.live_delta_chunks = 0u64
-    state.live_tps_x10 = 0u64
-    let expanded_prompt = expand_file_mentions_for_prompt(prompt, state.cwd)
-    let user_msg = agent_harness.contracts.Message.text_msg(.User, expanded_prompt)
-    state.transcript.push(TranscriptItem { who: "you", text: prompt.clone() })
-    state.session.add_message(move user_msg, "")
-
-    // Immediately paint the submitted user message + live working indicator before blocking on HTTP.
-    let initial_snap = LiveTurnSnap { state: state.clone(), last_paint_ns: 0u64 }
-    paint_live_snap(mut initial_snap, true)
-
-    let tools = if state.agent_mode == .Chat { Vec.new() } else { agent_harness.tools.builtin_tool_specs() }
-    let sys_prompt = if state.agent_mode == .Plan {
-        "You are a concise, accurate coding assistant in PLAN (read-only) mode inside workspace ${state.cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
-    } else {
-        "You are a concise, accurate coding assistant already inside workspace ${state.cwd} (no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git."
-    }
-    let params = agent_harness.loop.QueryParams {
-        messages: state.session.messages.clone(),
-        system_prompt: sys_prompt,
-        system_context: Map.new(),
-        tools,
-        model: state.cfg.model.clone(),
-        max_output_tokens: state.cfg.max_tokens,
-        temperature: state.cfg.temperature,
-        temperature_set: state.cfg.temperature_set,
-        reasoning_effort: if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort.clone() },
-        max_turns: 16u64,
-        max_tool_calls: state.max_tool_calls,
-        prompt_tokens: 120u64,
-    }
+    let active_prompt = prompt.clone()
+    let steer_rounds: u64 = 0u64
     let perm = build_live_permission_context(state)
-    let todo_shared = std.sync.Shared.new_mutex(Vec.new())
-    let audit_buf = std.sync.Shared.new_mutex(Vec.new())
-    let snap = std.sync.Shared.new_mutex(initial_snap)
-    let note_buf = std.sync.Shared.new_mutex("")
     let base_url = state.cfg.endpoint_url.clone()
     let api_key = state.cfg.api_key.clone()
     let timeout = state.cfg.http_timeout_secs
     let cwd = state.cwd.clone()
     let sz = state.last_size
     let pal = state.palette.clone()
+    clear_flash(mut state)
+    switch_view(mut state, .Chat)
+    state.expanded_item_idx = .None
 
-    let res = provide {
-        TuiLiveEvents(snap),
-        LiveOpenAiStream(base_url, api_key, timeout),
-        agent_harness.tools.WorkspaceTools(cwd, todo_shared),
-        InteractiveApprovalGate(sz, pal, note_buf, snap),
-        TuiCancel,
-        TuiAudit(audit_buf),
-    } {
-        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
-    }
+    loop {
+        state.beat = .Ask
+        state.turn_active = true
+        state.steer_interrupt = false
+        state.turn_started_ns = std.sys.Clock.now()
+        state.turn_elapsed_ms = 0u64
+        state.live_phase = "Thinking"
+        state.live_text = ""
+        state.live_reasoning = ""
+        state.live_first_delta_ns = 0u64
+        state.live_delta_chunks = 0u64
+        state.live_tps_x10 = 0u64
+        let expanded_prompt = expand_file_mentions_for_prompt(active_prompt, cwd)
+        let user_msg = agent_harness.contracts.Message.text_msg(.User, expanded_prompt)
+        state.transcript.push(TranscriptItem { who: "you", text: active_prompt.clone() })
+        state.session.add_message(move user_msg, "")
 
-    let entries = audit_buf.with_mutex { mut v => v.clone() }
-    let final_snap = snap.with_mutex { mut s => s.state.clone() }
-    std.sync.Shared.release_mutex(move note_buf)
-    std.sync.Shared.release_mutex(move snap)
-    std.sync.Shared.release_mutex(move audit_buf)
-    std.sync.Shared.release_mutex(move todo_shared)
+        let initial_snap = LiveTurnSnap { state: state.clone(), last_paint_ns: 0u64, cancelled: false }
+        paint_live_snap(mut initial_snap, true)
 
-    let final_tps_x10 = if res.usage.decoding_tps_x10 > 0u64 {
-        res.usage.decoding_tps_x10
-    } else if res.usage.output_tokens > 0u64 && final_snap.turn_elapsed_ms > 0u64 {
-        (res.usage.output_tokens * 10_000u64) / final_snap.turn_elapsed_ms
-    } else {
-        final_snap.live_tps_x10
-    }
-    state.transcript = final_snap.transcript
-    state.live_text = final_snap.live_text
-    state.live_reasoning = final_snap.live_reasoning
-    state.turn_elapsed_ms = final_snap.turn_elapsed_ms
-    state.last_tps_x10 = final_tps_x10
-    state.last_painted = final_snap.last_painted
-    flush_live_assistant(mut state, final_tps_x10)
+        let tools = if state.agent_mode == .Chat { Vec.new() } else { agent_harness.tools.builtin_tool_specs() }
+        let sys_prompt = if state.agent_mode == .Plan {
+            "You are a concise, accurate coding assistant in PLAN (read-only) mode inside workspace ${cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
+        } else {
+            "You are a concise, accurate coding assistant already inside workspace ${cwd} (no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git."
+        }
+        let params = agent_harness.loop.QueryParams {
+            messages: state.session.messages.clone(),
+            system_prompt: sys_prompt,
+            system_context: Map.new(),
+            tools,
+            model: state.cfg.model.clone(),
+            max_output_tokens: state.cfg.max_tokens,
+            temperature: state.cfg.temperature,
+            temperature_set: state.cfg.temperature_set,
+            reasoning_effort: if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort.clone() },
+            max_turns: 16u64,
+            max_tool_calls: state.max_tool_calls,
+            prompt_tokens: 120u64,
+        }
+        let todo_shared = std.sync.Shared.new_mutex(Vec.new())
+        let audit_buf = std.sync.Shared.new_mutex(Vec.new())
+        let snap = std.sync.Shared.new_mutex(initial_snap)
+        let note_buf = std.sync.Shared.new_mutex("")
+        let res = provide {
+            TuiLiveEvents(snap),
+            LiveOpenAiStream(base_url, api_key, timeout),
+            agent_harness.tools.WorkspaceTools(cwd, todo_shared),
+            InteractiveApprovalGate(sz, pal, note_buf, snap),
+            TuiCancel(snap),
+            TuiAudit(audit_buf),
+        } {
+            agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
+        }
+        let entries = audit_buf.with_mutex { mut v => v.clone() }
+        let final_snap = snap.with_mutex { mut s => s.state.clone() }
+        std.sync.Shared.release_mutex(move note_buf)
+        std.sync.Shared.release_mutex(move snap)
+        std.sync.Shared.release_mutex(move audit_buf)
+        std.sync.Shared.release_mutex(move todo_shared)
 
-    for e in entries { state.audit_log.push(e.clone()) }
-    if !entries.is_empty() && state.tab_activity.len() > 4u64 {
-        let _ = try { std.Vec.replace(mut state.tab_activity, 4u64, true)?; () } catch { std.NotFound => () }
-    }
-    // Compaction-safe session sync: replace from res.messages instead of slicing by prev_len.
-    state.session.messages = res.messages
-    state.session.turns = state.session.turns + res.turns
-    state.cost_input_tokens = state.cost_input_tokens + res.usage.input_tokens
-    state.cost_output_tokens = state.cost_output_tokens + res.usage.output_tokens
-    state.turn_active = false
-    state.beat = .Idle
-    state.live_phase = ""
-    match res.terminal.reason {
-        .Complete => {
-            state.provider_health = "ready"
-            flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success")
-        },
-        .UserInterrupt => {
-            state.transcript.push(TranscriptItem { who: "system", text: "Turn cancelled." })
-            flash(mut state, "cancelled", "warning")
-        },
-        .Error => {
-            let err_s = res.terminal.error ?? "request failed"
-            state.transcript.push(TranscriptItem { who: "system", text: "error: ${err_s} (try /demo for offline walkthrough)" })
-            flash(mut state, err_s, "error")
-        },
-        other => flash(mut state, "stopped: ${other.as_str()}", "warning"),
+        let final_tps_x10 = if res.usage.decoding_tps_x10 > 0u64 {
+            res.usage.decoding_tps_x10
+        } else if res.usage.output_tokens > 0u64 && final_snap.turn_elapsed_ms > 0u64 {
+            (res.usage.output_tokens * 10_000u64) / final_snap.turn_elapsed_ms
+        } else { final_snap.live_tps_x10 }
+        let partial_text = final_snap.live_text.clone()
+        state.transcript = final_snap.transcript
+        state.editor = final_snap.editor
+        state.scroll = final_snap.scroll
+        state.input_history = final_snap.input_history
+        state.steer_queue = final_snap.steer_queue
+        state.steer_interrupt = final_snap.steer_interrupt
+        state.live_text = final_snap.live_text
+        state.live_reasoning = final_snap.live_reasoning
+        state.turn_elapsed_ms = final_snap.turn_elapsed_ms
+        state.last_tps_x10 = final_tps_x10
+        state.last_painted = final_snap.last_painted
+        flush_live_assistant(mut state, final_tps_x10)
+        for e in entries { state.audit_log.push(e.clone()) }
+        if !entries.is_empty() && state.tab_activity.len() > 4u64 {
+            let _ = try { std.Vec.replace(mut state.tab_activity, 4u64, true)?; () } catch { std.NotFound => () }
+        }
+        state.session.messages = res.messages
+        state.session.turns = state.session.turns + res.turns
+        state.cost_input_tokens = state.cost_input_tokens + res.usage.input_tokens
+        state.cost_output_tokens = state.cost_output_tokens + res.usage.output_tokens
+        if take_queued_steer(mut state) is .Some(next_steer) && steer_rounds < 8u64 {
+            if !partial_text.trim().is_empty() && !has_trailing_assistant_text(state.session.messages, partial_text) {
+                state.session.add_message(move agent_harness.contracts.Message.text_msg(.Assistant, partial_text), "")
+            }
+            steer_rounds = steer_rounds + 1u64
+            active_prompt = next_steer
+            flash(mut state, "steering conversation…", "info")
+            continue
+        }
+        state.turn_active = false
+        state.beat = .Idle
+        state.live_phase = ""
+        match res.terminal.reason {
+            .Complete => { state.provider_health = "ready"; flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success") },
+            .UserInterrupt => { state.transcript.push(TranscriptItem { who: "system", text: "Turn cancelled." }); flash(mut state, "cancelled", "warning") },
+            .Error => {
+                let err_s = res.terminal.error ?? "request failed"
+                state.transcript.push(TranscriptItem { who: "system", text: "error: ${err_s} (try /demo for offline walkthrough)" })
+                flash(mut state, err_s, "error")
+            },
+            other => flash(mut state, "stopped: ${other.as_str()}", "warning"),
+        }
+        break
     }
     save_active_session(mut state, false)
     refresh_saved_sessions(mut state)

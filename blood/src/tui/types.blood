@@ -267,6 +267,8 @@ pub struct TuiState {
     pub input_history: Vec<str>,
     pub history_idx: Option<u64>,
     pub draft_backup: str = "",
+    pub steer_queue: Vec<str> = Vec.new(),
+    pub steer_interrupt: bool = false,
     pub workspace_files: Vec<str> = Vec.new(),
     pub suggestions_idx: u64,
     pub status_flash: str,

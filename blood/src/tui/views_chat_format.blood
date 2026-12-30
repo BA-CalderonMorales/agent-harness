@@ -338,7 +338,7 @@ pub fn render_chat_mode_line(state: TuiState, width: u64) -> str {
     }
     let kind = if agent_harness.config.is_local_provider(state.cfg.provider) { "local" } else { "hosted" }
     let hint = if state.turn_active {
-        "Esc cancel"
+        "Enter steer · Esc stop"
     } else if state.mode == .Insert {
         "Esc navigate · Shift+Tab mode · Ctrl+P cmds"
     } else {

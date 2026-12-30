@@ -169,6 +169,14 @@ pub fn push_markdown_lines(
 pub fn render_chat_top_rule(state: TuiState, width: u64) -> str {
     let p = state.palette
     let rule_role = if state.mode == .Insert { Role.Primary } else { Role.Border }
+    if !state.steer_queue.is_empty() {
+        let badge = " ↳ steering: ${clip_ellipsis(state.steer_queue[0u64], 32u64)} "
+        let bw = visible_width(badge)
+        if width <= bw + 4u64 { return paint(p, .Info, clip_ellipsis(badge, width)) }
+        let left_w: u64 = 3u64
+        let right_w = width - left_w - bw
+        return "${paint(p, rule_role, repeat_char("─", left_w))}${paint(p, .Info, badge)}${paint(p, rule_role, repeat_char("─", right_w))}"
+    }
     if state.scroll == 0u64 {
         return paint(p, rule_role, repeat_char("─", width))
     }
