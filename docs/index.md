@@ -16,7 +16,7 @@ algebraic effects, and live agent loop fit together.
 
 ## How it works
 
-[Trace a user journey to its owning domain](domains.md) and [compare six local models](../evals/npu.md).
+[Trace a user journey to its owning domain](domains.md) and [compare six local models](../evals/reports/npu.md).
 
 | Document | What |
 |---|---|

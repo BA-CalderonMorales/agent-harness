@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import unattended as driver
+from runners import unattended as driver
 
 
 class EvidenceTests(unittest.TestCase):

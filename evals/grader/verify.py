@@ -4,10 +4,10 @@ import os
 import tempfile
 import json
 import subprocess
-from resources import profile, command_prefix
-from capture import bounded_capture
+from sandbox.resources import profile, command_prefix
+from sandbox.capture import bounded_capture
 
-from terminal import sandbox
+from sandbox.terminal import sandbox
 
 
 def isolated_verify(base, workspace, case, before, resource_limits=None):

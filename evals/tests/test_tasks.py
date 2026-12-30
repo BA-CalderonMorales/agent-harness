@@ -1,10 +1,10 @@
 from pathlib import Path
 import tempfile
 import unittest
-import run as base
-from suite import scenario, public_scenario, FAMILIES
-from grading import isolated_verify
-from terminal import allowed, available
+from runners import interactive as base
+from tasks.suite import scenario, public_scenario, FAMILIES
+from grader.verify import isolated_verify
+from sandbox.terminal import allowed, available
 
 SOLUTIONS = {
     "text": 'def clean_text(value): return " ".join(value.split()).lower()\n',

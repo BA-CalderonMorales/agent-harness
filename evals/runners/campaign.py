@@ -9,14 +9,19 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
-import run as base
-from terminal import available
-from unattended import run_case
-from suite import FAMILIES, scenario
-from resources import profile
+_EVALS_ROOT = str(Path(__file__).resolve().parents[1])
+if _EVALS_ROOT not in sys.path:
+    sys.path.insert(0, _EVALS_ROOT)
+
+from runners import interactive as base
+from sandbox.terminal import available
+from runners.unattended import run_case
+from tasks.suite import FAMILIES, scenario
+from sandbox.resources import profile
 
 
 def objective(report):

@@ -6,9 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-spec = importlib.util.spec_from_file_location("eval_runner", Path(__file__).resolve().parent.parent / "run.py")
-runner = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(runner)
+from runners import interactive as runner
 
 
 class EnvironmentIsolationTests(unittest.TestCase):

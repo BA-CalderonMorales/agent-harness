@@ -307,6 +307,11 @@ pub fn run_demo_turn(mut state: TuiState) {
 }
 
 pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { std.sys.Host } {
+    let eval_fd = match open_eval_log_from_env() {
+        .Ok(fd) => fd,
+        .Err(msg) => { std.sys.Stdio.eprintln("error: ${msg}"); return 1u8 },
+    }
+    defer close_eval_log(eval_fd)
     if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
         let sz = term_size()
         let st = new_tui_state(cfg, cwd, false, sz)
@@ -317,6 +322,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     }
     let sz = term_size()
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
+    state.eval_log_fd = eval_fd
     state.cfg_home = agent_harness.config.config_home()
     state.data_home = agent_harness.config.data_home()
     state.hardware = agent_harness.hardware.detect_hardware()
@@ -332,6 +338,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let raw_mode = raw_enter()
     alt_enter()
     defer alt_leave()
+    emit_eval_line(state.eval_log_fd, encode_eval_window(sz.cols, sz.rows))
     loop {
         let cur_sz = term_size()
         state.last_size = cur_sz

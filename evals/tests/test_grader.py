@@ -1,9 +1,9 @@
 from pathlib import Path
 import tempfile
 import unittest
-import run as base
-from grading import isolated_verify
-from terminal import available
+from runners import interactive as base
+from grader.verify import isolated_verify
+from sandbox.terminal import available
 
 
 class GraderTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class GraderTests(unittest.TestCase):
     def test_verifier_cannot_connect_to_host_listener(self):
         import socket
         import subprocess
-        from terminal import sandbox
+        from sandbox.terminal import sandbox
         try:
             available()
         except RuntimeError as error:

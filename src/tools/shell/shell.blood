@@ -38,10 +38,14 @@ pub fn tool_bash(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutco
         std.sys.Exit.Code { code } => code == 0u8,
         _ => false,
     }
-    let content = if combined.is_empty() {
-        if ok { "(exit 0)" } else { "(command failed)" }
+    let content = if ok {
+        if combined.is_empty() { "(exit 0)" } else { combined }
     } else {
-        combined
+        let status_note = match out.status {
+            std.sys.Exit.Code { code } => "exit status ${code}",
+            _ => "(command failed)",
+        }
+        if combined.is_empty() { status_note } else { "${combined}\n${status_note}" }
     }
     agent_harness.contracts.ToolOutcome { content, is_error: !ok }
 }

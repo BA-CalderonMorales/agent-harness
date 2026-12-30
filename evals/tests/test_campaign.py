@@ -1,6 +1,6 @@
 import copy
 import unittest
-from campaign import decide, objective
+from runners.campaign import decide, objective
 
 
 def report(passed=True):

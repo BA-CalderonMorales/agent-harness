@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from terminal import allowed, available, sandbox, test_command as permits_test_command
+from sandbox.terminal import allowed, available, sandbox, test_command as permits_test_command
 
 
 class ApprovalTests(unittest.TestCase):

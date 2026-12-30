@@ -101,7 +101,7 @@ priv fn flush_live_assistant(mut st: TuiState, tps_x10: u64) {
     st.live_reasoning = ""
 }
 
-layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_harness.contracts.EventSink needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
+layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_harness.contracts.EventSink needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
     fn emit(ev: agent_harness.contracts.StreamEvent) {
         snap.with_mutex { mut s =>
             match ev {
@@ -134,6 +134,7 @@ layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_
                     s.state.beat = .Try
                     s.state.live_phase = "Writing"
                     s.state.live_text = "${s.state.live_text}${delta}"
+                    emit_eval_line(s.state.eval_log_fd, encode_eval_text(s.state.eval_turn, delta))
                     paint_live_snap(mut s, false)
                 },
                 .ToolStart { id, name, input_json } => {
@@ -153,11 +154,13 @@ layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_
                     })
                     s.state.beat = .Try
                     s.state.live_phase = "Running ${tool_display_name(name)}"
+                    emit_eval_line(s.state.eval_log_fd, encode_eval_tool_start(s.state.eval_turn, id, name, input_json))
                     paint_live_snap(mut s, true)
                 },
                 .ToolDone { id, name, content, is_error, duration_ms } => {
                     settle_tool_item(mut s.state.transcript, id, name, content, is_error, duration_ms)
                     s.state.live_phase = "Thinking"
+                    emit_eval_line(s.state.eval_log_fd, encode_eval_tool_done(s.state.eval_turn, id, !is_error, content))
                     paint_live_snap(mut s, true)
                 },
                 .ContextCompacted { notice, .. } => {
@@ -175,9 +178,11 @@ layer InteractiveApprovalGate(
     pal: Palette,
     note_buf: std.sync.Shared<std.sync.Mutex<str>>,
     snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>,
-): agent_harness.contracts.ApprovalGate needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
+): agent_harness.contracts.ApprovalGate needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, std.sys.Clock } {
     fn request_approval(cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
         note_buf.with_mutex { mut s => s = "" }
+        let (eval_fd, eval_turn) = snap.with_mutex { mut s => (s.state.eval_log_fd, s.state.eval_turn) }
+        emit_eval_line(eval_fd, encode_eval_approval(eval_turn, cmd.id, cmd.tool_name, cmd.display_name, cmd.command))
         let dialog = ApprovalDialogState { cmd: cmd.clone(), selected: 0u64, scroll: 0u64, suggest_mode: false, suggest_buf: "" }
         loop {
             let cur_sz = term_size()
@@ -234,6 +239,9 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         state.live_first_delta_ns = 0u64
         state.live_delta_chunks = 0u64
         state.live_tps_x10 = 0u64
+        state.eval_turn = state.eval_turn + 1u64
+        emit_eval_line(state.eval_log_fd, encode_eval_submit(state.eval_turn, active_prompt))
+        emit_eval_line(state.eval_log_fd, encode_eval_start(state.eval_turn))
         let expanded_prompt = expand_file_mentions_for_prompt(active_prompt, cwd)
         let user_msg = agent_harness.contracts.Message.text_msg(.User, expanded_prompt)
         state.transcript.push(TranscriptItem { who: "you", text: active_prompt.clone() })
@@ -326,14 +334,32 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         state.beat = .Idle
         state.live_phase = ""
         match res.terminal.reason {
-            .Complete => { state.provider_health = "ready"; flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success") },
-            .UserInterrupt => { state.transcript.push(TranscriptItem { who: "system", text: "Turn cancelled." }); flash(mut state, "cancelled", "warning") },
+            .Complete => {
+                let done_text = match res.terminal.message {
+                    .Some(m) => { let t = m.first_text(); if !t.is_empty() { t } else { partial_text.clone() } },
+                    .None => partial_text.clone(),
+                }
+                emit_eval_line(state.eval_log_fd, encode_eval_complete(state.eval_turn, done_text))
+                state.provider_health = "ready"
+                flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success")
+            },
+            .UserInterrupt => {
+                state.mode = .Normal
+                emit_eval_line(state.eval_log_fd, encode_eval_cancel(state.eval_turn))
+                state.transcript.push(TranscriptItem { who: "system", text: "Turn cancelled." })
+                flash(mut state, "cancelled", "warning")
+            },
             .Error => {
                 let err_s = res.terminal.error ?? "request failed"
+                emit_eval_line(state.eval_log_fd, encode_eval_error(state.eval_turn, err_s))
                 state.transcript.push(TranscriptItem { who: "system", text: "error: ${err_s} (try /demo for offline walkthrough)" })
                 flash(mut state, err_s, "error")
             },
-            other => flash(mut state, "stopped: ${other.as_str()}", "warning"),
+            other => {
+                let msg = "stopped: ${other.as_str()}"
+                emit_eval_line(state.eval_log_fd, encode_eval_error(state.eval_turn, msg))
+                flash(mut state, msg, "warning")
+            },
         }
         break
     }
