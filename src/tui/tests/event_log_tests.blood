@@ -1,0 +1,57 @@
+namespace agent_harness.tui
+
+test "eval event encoders emit schema v1 JSON lines matching evals/protocol.py" {
+    assert encode_eval_window(120u64, 40u64) == "{\"schema_version\":1,\"turn\":0,\"type\":\"window\",\"width\":120,\"height\":40}"
+    assert encode_eval_start(1u64) == "{\"schema_version\":1,\"turn\":1,\"type\":\"start\"}"
+    assert encode_eval_cancel(2u64) == "{\"schema_version\":1,\"turn\":2,\"type\":\"cancel\"}"
+    assert encode_eval_submit(1u64, "hi \"world\"\nline2") == "{\"schema_version\":1,\"turn\":1,\"type\":\"submit\",\"text\":\"hi \\\"world\\\"\\nline2\"}"
+    assert encode_eval_text(1u64, "tok") == "{\"schema_version\":1,\"turn\":1,\"type\":\"text\",\"text\":\"tok\"}"
+    assert encode_eval_complete(1u64, "done") == "{\"schema_version\":1,\"turn\":1,\"type\":\"complete\",\"text\":\"done\"}"
+    assert encode_eval_error(1u64, "boom") == "{\"schema_version\":1,\"turn\":1,\"type\":\"error\",\"error\":\"boom\"}"
+    assert encode_eval_tool_start(1u64, "c1", "read", "{\"file_path\":\"a.py\"}") == "{\"schema_version\":1,\"turn\":1,\"type\":\"tool_start\",\"id\":\"c1\",\"tool\":\"read\",\"input\":{\"file_path\":\"a.py\"}}"
+    // Invalid or non-object input_json falls back to {}.
+    assert encode_eval_tool_start(1u64, "c2", "read", "not-json") == "{\"schema_version\":1,\"turn\":1,\"type\":\"tool_start\",\"id\":\"c2\",\"tool\":\"read\",\"input\":{}}"
+    assert encode_eval_tool_start(1u64, "c3", "read", "[1,2]") == "{\"schema_version\":1,\"turn\":1,\"type\":\"tool_start\",\"id\":\"c3\",\"tool\":\"read\",\"input\":{}}"
+    assert encode_eval_tool_done(1u64, "c1", true, "ok") == "{\"schema_version\":1,\"turn\":1,\"type\":\"tool_done\",\"id\":\"c1\",\"success\":true,\"output\":\"ok\"}"
+    assert encode_eval_tool_done(1u64, "c1", false, "err") == "{\"schema_version\":1,\"turn\":1,\"type\":\"tool_done\",\"id\":\"c1\",\"success\":false,\"output\":\"err\"}"
+    assert encode_eval_approval(1u64, "c1", "bash", "python -m unittest -v", "{\"command\":\"python -m unittest -v\"}") == "{\"schema_version\":1,\"turn\":1,\"type\":\"approval\",\"id\":\"c1\",\"tool\":\"bash\",\"command\":\"python -m unittest -v\",\"input\":{\"command\":\"python -m unittest -v\"}}"
+}
+
+test "open_eval_file creates new 0600 file and refuses existing file" {
+    provide { std.sys.Host } {
+        let tmp = std.test.TempDir.new()?
+        defer tmp.close_quiet()
+        let p = std.path.join(tmp.path(), "events.jsonl")
+        let raw = match open_eval_file(p) {
+            .Ok(r) => r,
+            .Err(_) => {
+                assert false
+                -1i32
+            },
+        }
+        emit_eval_line(.Some(raw), encode_eval_window(80u64, 24u64))
+        let fd = std.os.from_raw(raw)
+        let mode_opt: Option<u16> = try {
+            let st = std.sys.Fs.stat_fd(fd)?
+            .Some(st.mode)
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        let _ = std.os.into_raw(move fd)
+        assert mode_opt is .Some(m) && (m & 511u16) == 384u16
+        close_eval_log(.Some(raw))
+        assert std.sys.Fs.read_text(p)?.contains("\"type\":\"window\"")
+        // Exclusive create must refuse an already-existing file.
+        assert open_eval_file(p) is .Err(_)
+        // Non-FIFO regular file must be refused by open_eval_pipe.
+        assert open_eval_pipe(p) is .Err(_)
+    }
+}
+
+test "open_eval_log_from_env rejects setting both pipe and file" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("AGENT_HARNESS_EVENT_PIPE", "/tmp/p")
+        std.sys.Env.TestControl.set("AGENT_HARNESS_EVENT_LOG", "/tmp/l")
+        assert open_eval_log_from_env() is .Err(_)
+    }
+}

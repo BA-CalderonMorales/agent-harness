@@ -1,0 +1,187 @@
+namespace agent_harness.tui
+
+// Opt-in schema-v1 observation stream consumed by evals/protocol.py.
+// Choose either AGENT_HARNESS_EVENT_PIPE (named pipe/FIFO) or
+// AGENT_HARNESS_EVENT_LOG (exclusive-create 0600 file), never both.
+
+pub fn open_eval_pipe(path: str) -> Result<i32, str> needs { std.sys.Fs } {
+    let fd_res: Result<std.os.Fd, str> = try {
+        .Ok(std.sys.Fs.open(path, .WriteOnlyNoFollow)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("failed to open AGENT_HARNESS_EVENT_PIPE '${path}'"),
+    }
+    let fd = match fd_res {
+        .Ok(h) => h,
+        .Err(m) => return .Err(m),
+    }
+    let mode_res: Result<u16, str> = try {
+        let st = std.sys.Fs.stat_fd(fd)?
+        .Ok(st.mode)
+    } catch {
+        std.sys.IoError { .. } => .Err("failed to stat AGENT_HARNESS_EVENT_PIPE '${path}'"),
+    }
+    let mode = match mode_res {
+        .Ok(m) => m,
+        .Err(err) => {
+            let _ = try { std.sys.Fs.close(move fd)?; () } catch { std.sys.IoError { .. } => () }
+            return .Err(err)
+        },
+    }
+    // POSIX S_IFMT (0170000 = 61440) and S_IFIFO (0010000 = 4096).
+    if (mode & 61440u16) != 4096u16 {
+        let _ = try { std.sys.Fs.close(move fd)?; () } catch { std.sys.IoError { .. } => () }
+        return .Err("AGENT_HARNESS_EVENT_PIPE must point to a named pipe (FIFO)")
+    }
+    .Ok(std.os.into_raw(move fd))
+}
+
+pub fn open_eval_file(path: str) -> Result<i32, str> needs { std.sys.Fs } {
+    let os_path = std.path.OsPath.from_str(path)
+    // 0600 = 384 decimal; CreateNew enforces O_CREAT | O_EXCL so existing files/symlinks fail.
+    let fd_res: Result<std.os.Fd, str> = try {
+        .Ok(std.sys.Fs.open_mode_os(os_path, .CreateNew, 384u32)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("AGENT_HARNESS_EVENT_LOG refused '${path}' (exists or unwritable)"),
+    }
+    match fd_res {
+        .Ok(fd) => .Ok(std.os.into_raw(move fd)),
+        .Err(m) => .Err(m),
+    }
+}
+
+pub fn open_eval_log_from_env() -> Result<Option<i32>, str> needs { std.sys.Env, std.sys.Fs } {
+    let pipe_path = (std.sys.Env.var("AGENT_HARNESS_EVENT_PIPE") ?? "").trim()
+    let log_path = (std.sys.Env.var("AGENT_HARNESS_EVENT_LOG") ?? "").trim()
+    if !pipe_path.is_empty() && !log_path.is_empty() {
+        return .Err("choose either AGENT_HARNESS_EVENT_PIPE or AGENT_HARNESS_EVENT_LOG, not both")
+    }
+    if !pipe_path.is_empty() {
+        return match open_eval_pipe(pipe_path) {
+            .Ok(raw) => .Ok(.Some(raw)),
+            .Err(m) => .Err(m),
+        }
+    }
+    if !log_path.is_empty() {
+        return match open_eval_file(log_path) {
+            .Ok(raw) => .Ok(.Some(raw)),
+            .Err(m) => .Err(m),
+        }
+    }
+    .Ok(.None)
+}
+
+pub fn close_eval_log(fd_opt: Option<i32>) needs { std.sys.Fs } {
+    if fd_opt is .Some(raw) {
+        let fd = std.os.from_raw(raw)
+        let _ = try { std.sys.Fs.close(move fd)?; () } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+pub fn emit_eval_line(fd_opt: Option<i32>, line: str) needs { std.sys.Fs } {
+    if fd_opt is .Some(raw) {
+        let fd = std.os.from_raw(raw)
+        let payload = "${line}\n"
+        let _ = try { std.sys.Fs.write_all(fd, std.bytes.of_str(payload).view_of())?; () } catch { std.sys.IoError { .. } => () }
+        let _ = std.os.into_raw(move fd)
+    }
+}
+
+priv fn safe_json_object(raw: str) -> str {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return "{}" }
+    let ok = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        cur.kind()? == .Object
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if ok { trimmed.clone() } else { "{}" }
+}
+
+priv fn push_event_prefix(mut out: std.bytes.Bytes, turn: u64, kind: str) {
+    out.push_str("{\"schema_version\":1,\"turn\":${turn},\"type\":")
+    agent_harness.state.push_json_escaped(mut out, kind)
+}
+
+priv fn finish_json(mut out: std.bytes.Bytes) -> str {
+    out.push_byte(125u8)
+    try { out.to_str()? } catch { std.Malformed { .. } => "{}" }
+}
+
+pub fn encode_eval_window(width: u64, height: u64) -> str {
+    "{\"schema_version\":1,\"turn\":0,\"type\":\"window\",\"width\":${width},\"height\":${height}}"
+}
+
+pub fn encode_eval_start(turn: u64) -> str {
+    "{\"schema_version\":1,\"turn\":${turn},\"type\":\"start\"}"
+}
+
+pub fn encode_eval_cancel(turn: u64) -> str {
+    "{\"schema_version\":1,\"turn\":${turn},\"type\":\"cancel\"}"
+}
+
+pub fn encode_eval_submit(turn: u64, text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "submit")
+    out.push_str(",\"text\":")
+    agent_harness.state.push_json_escaped(mut out, text)
+    finish_json(mut out)
+}
+
+pub fn encode_eval_text(turn: u64, text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "text")
+    out.push_str(",\"text\":")
+    agent_harness.state.push_json_escaped(mut out, text)
+    finish_json(mut out)
+}
+
+pub fn encode_eval_complete(turn: u64, text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "complete")
+    out.push_str(",\"text\":")
+    agent_harness.state.push_json_escaped(mut out, text)
+    finish_json(mut out)
+}
+
+pub fn encode_eval_error(turn: u64, err: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "error")
+    out.push_str(",\"error\":")
+    agent_harness.state.push_json_escaped(mut out, err)
+    finish_json(mut out)
+}
+
+pub fn encode_eval_tool_start(turn: u64, id: str, tool: str, input_json: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "tool_start")
+    out.push_str(",\"id\":")
+    agent_harness.state.push_json_escaped(mut out, id)
+    out.push_str(",\"tool\":")
+    agent_harness.state.push_json_escaped(mut out, tool)
+    out.push_str(",\"input\":${safe_json_object(input_json)}")
+    finish_json(mut out)
+}
+
+pub fn encode_eval_tool_done(turn: u64, id: str, success: bool, output: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "tool_done")
+    out.push_str(",\"id\":")
+    agent_harness.state.push_json_escaped(mut out, id)
+    out.push_str(",\"success\":${if success { "true" } else { "false" }},\"output\":")
+    agent_harness.state.push_json_escaped(mut out, output)
+    finish_json(mut out)
+}
+
+pub fn encode_eval_approval(turn: u64, id: str, tool: str, command: str, input_json: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_event_prefix(mut out, turn, "approval")
+    out.push_str(",\"id\":")
+    agent_harness.state.push_json_escaped(mut out, id)
+    out.push_str(",\"tool\":")
+    agent_harness.state.push_json_escaped(mut out, tool)
+    out.push_str(",\"command\":")
+    agent_harness.state.push_json_escaped(mut out, command)
+    out.push_str(",\"input\":${safe_json_object(input_json)}")
+    finish_json(mut out)
+}

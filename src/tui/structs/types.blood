@@ -276,6 +276,8 @@ pub struct TuiState {
     pub status_kind: str,
     pub last_size: Size,
     pub last_painted: Option<Size>,
+    pub eval_log_fd: Option<i32> = .None,
+    pub eval_turn: u64 = 0u64,
     pub should_quit: bool,
 }
 
