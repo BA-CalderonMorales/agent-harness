@@ -52,6 +52,6 @@ Pick the narrowest command that answers the question:
 
 **2. Check decisions before changing invariants.** Before modifying architecture, permissions, persistence formats, or compaction behavior, run `entire brain recall "<topic>" --json` to surface past constraints and rejected approaches.
 
-**3. Verify against live code.** Open only the specific files and line ranges surfaced by the query, then verify behavior with focused tests (`go test ./...`).
+**3. Verify against live code.** Open only the specific files and line ranges surfaced by the query, then verify behavior with `make verify` (or `blood test -k <substr>`).
 
 **4. Report provenance concisely.** When a prior commit, checkpoint, or memory explains a constraint, cite its short ID or commit hash alongside the live file path and line number.

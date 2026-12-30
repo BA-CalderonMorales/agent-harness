@@ -1,0 +1,47 @@
+namespace agent_harness.tools
+
+pub fn shell_quote(s: str) -> str {
+    let escaped = s.replace("'", "'\\''")
+    "'${escaped}'"
+}
+
+pub fn tool_bash(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let cmd_str = sanitize_llm_tool_arg(try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        cur.str_or("command", "")?
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for bash" },
+    })
+    if cmd_str.trim().is_empty() {
+        fail agent_harness.contracts.ToolError { message: "missing command" }
+    }
+    let wrapped = "cd ${shell_quote(cwd)} && ${cmd_str}"
+    let cmd = std.sys.command("sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, wrapped)
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "failed to spawn shell command" },
+    }
+    child.close_stdin()
+    let out = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "failed while waiting for shell command" },
+    }
+    let parts: Vec<str> = Vec.new()
+    if !out.stdout.is_empty() { parts.push(out.stdout.clone()) }
+    if !out.stderr.is_empty() { parts.push(out.stderr.clone()) }
+    let combined = std.text.join(parts, "")
+    let ok = match out.status {
+        std.sys.Exit.Code { code } => code == 0u8,
+        _ => false,
+    }
+    let content = if combined.is_empty() {
+        if ok { "(exit 0)" } else { "(command failed)" }
+    } else {
+        combined
+    }
+    agent_harness.contracts.ToolOutcome { content, is_error: !ok }
+}

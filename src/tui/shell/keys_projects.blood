@@ -1,0 +1,350 @@
+namespace agent_harness.tui
+
+pub fn step_model_picker_key(mut state: TuiState, mst_ro: PickerState, key: Key) -> Option<HostAction> {
+    let mst = mst_ro.clone()
+    let visible = filtered_picker_items(mst)
+    match key {
+        .Esc | .CtrlC => { state.overlay = .None },
+        .Down | .CtrlN => {
+            mst.selected = if visible.is_empty() { 0u64 } else { (mst.selected + 1u64) % visible.len() }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Up | .CtrlP => {
+            mst.selected = if visible.is_empty() { 0u64 } else if mst.selected == 0u64 { visible.len() - 1u64 } else { mst.selected - 1u64 }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Backspace => {
+            if !mst.filter.is_empty() {
+                let cut = mst.filter.floor_char_boundary(mst.filter.len() - 1u64)
+                mst.filter = mst.filter[0..cut].clone()
+                mst.selected = 0u64
+            }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Enter => {
+            state.overlay = .None
+            if !visible.is_empty() {
+                let _ = apply_command(mut state, "/model ${visible[mst.selected % visible.len()]}")
+            }
+        },
+        .Char { text } => {
+            mst.filter = "${mst.filter}${text}"
+            mst.selected = 0u64
+            state.overlay = .ModelPicker { state: mst }
+        },
+        _ => {},
+    }
+    .None
+}
+
+pub fn open_project_picker_for_current(mut state: TuiState) {
+    if state.view == .Home {
+        if state.home_cursor < 4u64 {
+            flash(mut state, "select a recent session to store in a project", "info")
+            return
+        }
+        let idx = state.home_cursor - 4u64
+        if idx >= state.saved_sessions.len() { return }
+        let s = state.saved_sessions[idx]
+        state.overlay = .ProjectPicker {
+            target_session_id: s.id.clone(),
+            target_label: s.id.clone(),
+            selected: 0u64,
+        }
+        return
+    }
+    if state.view == .Sessions {
+        let visible = filtered_sessions(state)
+        if state.sessions_cursor >= visible.len() { return }
+        let s = visible[state.sessions_cursor]
+        state.overlay = .ProjectPicker {
+            target_session_id: s.id.clone(),
+            target_label: s.id.clone(),
+            selected: 0u64,
+        }
+        return
+    }
+    if state.view == .Chat {
+        if state.session.id.is_empty() {
+            flash(mut state, "send a message first to assign this chat", "info")
+            return
+        }
+        state.overlay = .ProjectPicker {
+            target_session_id: state.session.id.clone(),
+            target_label: extract_session_title(state.session),
+            selected: 0u64,
+        }
+    }
+}
+
+pub fn step_project_picker_key(
+    mut state: TuiState,
+    target_session_id: str,
+    target_label: str,
+    selected: u64,
+    key: Key,
+) -> Option<HostAction> {
+    let total = state.projects.projects.len() + 1u64
+    match key {
+        .Esc | .CtrlC => { state.overlay = .None; .None },
+        .Down | .Char { text: "j" } => {
+            state.overlay = .ProjectPicker {
+                target_session_id: target_session_id.clone(),
+                target_label: target_label.clone(),
+                selected: (selected + 1u64) % total,
+            }
+            .None
+        },
+        .Up | .Char { text: "k" } => {
+            let next = if selected == 0u64 { total - 1u64 } else { selected - 1u64 }
+            state.overlay = .ProjectPicker {
+                target_session_id: target_session_id.clone(),
+                target_label: target_label.clone(),
+                selected: next,
+            }
+            .None
+        },
+        .Enter => {
+            let idx = selected % total
+            if idx == state.projects.projects.len() {
+                state.overlay = .ProjectInput {
+                    mode: "create",
+                    project_id: "",
+                    assign_session_id: target_session_id.clone(),
+                    buf: "",
+                }
+                return .None
+            }
+            let pid = state.projects.projects[idx].id.clone()
+            let pname = state.projects.projects[idx].name.clone()
+            let _ = agent_harness.projects.assign_session(mut state.projects, pid, target_session_id, "now")
+            state.overlay = .None
+            flash(mut state, "stored chat in project '${pname}'", "success")
+            .Some(.SaveProjects)
+        },
+        _ => .None,
+    }
+}
+
+pub fn step_project_input_key(
+    mut state: TuiState,
+    mode: str,
+    project_id: str,
+    assign_session_id: str,
+    buf: str,
+    key: Key,
+) -> Option<HostAction> {
+    match key {
+        .Esc | .CtrlC => { state.overlay = .None; .None },
+        .Backspace => {
+            let next = if buf.is_empty() {
+                ""
+            } else {
+                let cut = buf.floor_char_boundary(buf.len() - 1u64)
+                buf[0..cut].clone()
+            }
+            state.overlay = .ProjectInput {
+                mode: mode.clone(), project_id: project_id.clone(), assign_session_id: assign_session_id.clone(), buf: next,
+            }
+            .None
+        },
+        .Char { text } => {
+            state.overlay = .ProjectInput {
+                mode: mode.clone(), project_id: project_id.clone(), assign_session_id: assign_session_id.clone(), buf: "${buf}${text}",
+            }
+            .None
+        },
+        .Enter => {
+            let trimmed = buf.trim()
+            if mode == "describe" {
+                match agent_harness.projects.update_project_description(mut state.projects, project_id, trimmed, "now") {
+                    .Ok(()) => {
+                        state.overlay = .None
+                        flash(mut state, if trimmed.is_empty() { "cleared project description" } else { "updated project description" }, "success")
+                        return .Some(.SaveProjects)
+                    },
+                    .Err(m) => { flash(mut state, m, "error"); return .None },
+                }
+            }
+            if trimmed.is_empty() {
+                flash(mut state, "project name cannot be empty", "warning")
+                return .None
+            }
+            if mode == "rename" {
+                match agent_harness.projects.rename_project(mut state.projects, project_id, trimmed, "now") {
+                    .Ok(()) => {
+                        state.overlay = .None
+                        flash(mut state, "renamed project to '${trimmed}'", "success")
+                        return .Some(.SaveProjects)
+                    },
+                    .Err(m) => {
+                        flash(mut state, m, "error")
+                        return .None
+                    },
+                }
+            }
+            match agent_harness.projects.create_project(mut state.projects, trimmed, "", "now") {
+                .Ok(proj) => {
+                    state.overlay = .None
+                    state.projects_cursor = if state.projects.projects.is_empty() { 0u64 } else { state.projects.projects.len() - 1u64 }
+                    state.project_chats_cursor = 0u64
+                    if !assign_session_id.is_empty() {
+                        let _ = agent_harness.projects.assign_session(mut state.projects, proj.id, assign_session_id, "now")
+                        flash(mut state, "created '${proj.name}' and stored chat", "success")
+                    } else {
+                        flash(mut state, "created project '${proj.name}'", "success")
+                    }
+                    .Some(.SaveProjects)
+                },
+                .Err(m) => {
+                    flash(mut state, m, "error")
+                    .None
+                },
+            }
+        },
+        _ => .None,
+    }
+}
+
+pub fn step_projects_view_key(mut state: TuiState, key: Key) -> Option<HostAction> {
+    let proj_n = state.projects.projects.len()
+    match key {
+        .Esc => { state.projects_delete_confirm = .None; state.projects_focus_chats = false; .None },
+        .Left | .Char { text: "h" } => { state.projects_focus_chats = false; .None },
+        .Right | .Char { text: "l" } => {
+            if proj_n > 0u64 && !state.projects.projects[state.projects_cursor % proj_n].session_ids.is_empty() {
+                state.projects_focus_chats = true
+            }
+            .None
+        },
+        .Up | .Char { text: "k" } => {
+            if state.projects_focus_chats {
+                if state.project_chats_cursor > 0u64 { state.project_chats_cursor = state.project_chats_cursor - 1u64 }
+            } else {
+                if state.projects_cursor > 0u64 {
+                    state.projects_cursor = state.projects_cursor - 1u64
+                    state.project_chats_cursor = 0u64
+                }
+            }
+            .None
+        },
+        .Down | .Char { text: "j" } => {
+            if proj_n == 0u64 { return .None }
+            if state.projects_focus_chats {
+                let cn = state.projects.projects[state.projects_cursor % proj_n].session_ids.len()
+                if state.project_chats_cursor + 1u64 < cn { state.project_chats_cursor = state.project_chats_cursor + 1u64 }
+            } else {
+                if state.projects_cursor + 1u64 < proj_n {
+                    state.projects_cursor = state.projects_cursor + 1u64
+                    state.project_chats_cursor = 0u64
+                }
+            }
+            .None
+        },
+        .Enter => {
+            if proj_n == 0u64 { return .None }
+            let proj = state.projects.projects[state.projects_cursor % proj_n]
+            if !state.projects_focus_chats {
+                if !proj.session_ids.is_empty() {
+                    state.projects_focus_chats = true
+                    state.project_chats_cursor = 0u64
+                }
+                return .None
+            }
+            if state.project_chats_cursor < proj.session_ids.len() {
+                let sid = proj.session_ids[state.project_chats_cursor]
+                if sid == state.session.id {
+                    switch_view(mut state, .Chat)
+                    return .None
+                }
+                if resolve_project_chat_path(state, sid) is .Some(path) {
+                    return .Some(.LoadSession { path })
+                }
+                flash(mut state, "session file not found in this workspace", "warning")
+            }
+            .None
+        },
+        .Char { text } => match text {
+            "n" => {
+                if state.projects_delete_confirm.is_some() {
+                    state.projects_delete_confirm = .None
+                } else {
+                    state.overlay = .ProjectInput { mode: "create", project_id: "", assign_session_id: "", buf: "" }
+                }
+                .None
+            },
+            "c" => {
+                if proj_n == 0u64 {
+                    state.overlay = .ProjectInput { mode: "create", project_id: "", assign_session_id: "", buf: "" }
+                    return .None
+                }
+                let pid = state.projects.projects[state.projects_cursor % proj_n].id.clone()
+                .Some(.NewChatInProject { project_id: pid })
+            },
+            "e" => {
+                if proj_n > 0u64 {
+                    let proj = state.projects.projects[state.projects_cursor % proj_n]
+                    state.overlay = .ProjectInput { mode: "describe", project_id: proj.id.clone(), assign_session_id: "", buf: proj.description.clone() }
+                }
+                .None
+            },
+            "r" => {
+                if proj_n > 0u64 {
+                    let proj = state.projects.projects[state.projects_cursor % proj_n]
+                    state.overlay = .ProjectInput { mode: "rename", project_id: proj.id.clone(), assign_session_id: "", buf: proj.name.clone() }
+                }
+                .None
+            },
+            "a" => {
+                if proj_n == 0u64 {
+                    flash(mut state, "create a project first with n", "info")
+                    return .None
+                }
+                let pid = state.projects.projects[state.projects_cursor % proj_n].id.clone()
+                let pname = state.projects.projects[state.projects_cursor % proj_n].name.clone()
+                let _ = agent_harness.projects.assign_session(mut state.projects, pid.clone(), state.session.id, "now")
+                flash(mut state, "stored active chat in '${pname}'", "success")
+                .Some(.AssignActiveChat { project_id: pid })
+            },
+            "x" => {
+                if proj_n == 0u64 { return .None }
+                let pname = state.projects.projects[state.projects_cursor % proj_n].name.clone()
+                let sids_len = state.projects.projects[state.projects_cursor % proj_n].session_ids.len()
+                if state.project_chats_cursor < sids_len {
+                    let sid = state.projects.projects[state.projects_cursor % proj_n].session_ids[state.project_chats_cursor].clone()
+                    let _ = agent_harness.projects.unassign_session(mut state.projects, sid)
+                    if state.project_chats_cursor > 0u64 { state.project_chats_cursor = state.project_chats_cursor - 1u64 }
+                    flash(mut state, "removed chat from '${pname}'", "info")
+                    return .Some(.SaveProjects)
+                }
+                .None
+            },
+            "d" => {
+                if proj_n > 0u64 {
+                    state.projects_delete_confirm = .Some(state.projects_cursor % proj_n)
+                }
+                .None
+            },
+            "y" => {
+                if state.projects_delete_confirm is .Some(idx) {
+                    state.projects_delete_confirm = .None
+                    if idx < state.projects.projects.len() {
+                        let pid = state.projects.projects[idx].id.clone()
+                        let pname = state.projects.projects[idx].name.clone()
+                        let _ = agent_harness.projects.delete_project(mut state.projects, pid)
+                        state.projects_focus_chats = false
+                        state.project_chats_cursor = 0u64
+                        if state.projects_cursor >= state.projects.projects.len() && state.projects_cursor > 0u64 {
+                            state.projects_cursor = state.projects.projects.len() - 1u64
+                        }
+                        flash(mut state, "deleted project '${pname}' (sessions kept)", "success")
+                        return .Some(.SaveProjects)
+                    }
+                }
+                .None
+            },
+            _ => .None,
+        },
+        _ => .None,
+    }
+}

@@ -1,0 +1,178 @@
+namespace agent_harness.cli
+
+pub const MAX_ASK_PROMPT_BYTES: u64 = 1_048_576u64
+
+pub fn validate_ask_prompt(prompt: str) -> str fails { agent_harness.contracts.HarnessError } {
+    if prompt.len() > MAX_ASK_PROMPT_BYTES || prompt.trim().is_empty() {
+        fail agent_harness.contracts.harness_err("supply a nonempty prompt up to 1 MiB")
+    }
+    prompt.clone()
+}
+
+pub fn read_stdin_bounded() -> Result<str, str> needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    loop {
+        let n = try { std.sys.Stdio.read_in(mut buf)? } catch { std.sys.IoError { .. } => 0u64 }
+        if n == 0u64 { break }
+        if buf.len() > MAX_ASK_PROMPT_BYTES {
+            return .Err("supply a nonempty prompt up to 1 MiB")
+        }
+    }
+    try { .Ok(buf.to_str()?) } catch { std.Malformed { .. } => .Err("stdin was not valid UTF-8") }
+}
+
+pub fn resolve_prompt_with_stdin(raw_prompt: str) -> Result<str, str> needs { std.sys.Stdio } {
+    let is_pipe = !std.sys.Stdio.is_tty(0i32)
+    if raw_prompt == "-" {
+        return match read_stdin_bounded() {
+            .Err(m) => .Err(m),
+            .Ok(s) => if s.trim().is_empty() { .Err("supply a nonempty prompt up to 1 MiB") } else { .Ok(s) },
+        }
+    }
+    if is_pipe {
+        return match read_stdin_bounded() {
+            .Err(m) => .Err(m),
+            .Ok(s) => {
+                if s.trim().is_empty() { .Ok(raw_prompt.clone()) }
+                else { .Ok("${raw_prompt}\n\n---\n${s}") }
+            },
+        }
+    }
+    .Ok(raw_prompt.clone())
+}
+
+pub fn encode_ask_json(model: str, text: str, usage: agent_harness.contracts.TokenUsage) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"model\":")
+    agent_harness.state.push_json_escaped(mut out, model)
+    out.push_str(",\"text\":")
+    agent_harness.state.push_json_escaped(mut out, text)
+    out.push_str(",\"input_tokens\":${usage.input_tokens}")
+    out.push_str(",\"output_tokens\":${usage.output_tokens}")
+    let tps_s = if usage.decoding_tps_x10 > 0u64 {
+        "${usage.decoding_tps_x10 / 10u64}.${usage.decoding_tps_x10 % 10u64}"
+    } else {
+        "0.0"
+    }
+    out.push_str(",\"decoding_tps\":${tps_s}}\n")
+    try { out.to_str()? } catch { std.Malformed { .. } => "{}\n" }
+}
+
+layer NeverCancel: agent_harness.contracts.CancelToken {
+    fn is_cancelled() -> bool { false }
+}
+
+layer CliStreamSink(printed: std.sync.Shared<std.sync.Mutex<u64>>): agent_harness.contracts.EventSink needs { std.sys.Stdio } {
+    fn emit(ev: agent_harness.contracts.StreamEvent) {
+        if ev is .TextDelta { delta } {
+            let clean = sanitize_terminal_text(delta)
+            if !clean.is_empty() {
+                write_stdout(clean)
+                printed.with_mutex { mut n => n = n + clean.len() }
+            }
+        }
+    }
+}
+
+pub fn send_single_ask(
+    cfg: agent_harness.config.LayeredConfig,
+    prompt: str,
+) -> agent_harness.contracts.LlmTurnResponse needs { std.sys.Net, std.sys.Dns, std.sys.Process } fails { agent_harness.contracts.HarnessError } {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, prompt))
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs,
+        system_prompt: "",
+        tools: Vec.new(),
+        model: cfg.model.clone(),
+        max_tokens: cfg.max_tokens,
+        temperature: cfg.temperature,
+        temperature_set: cfg.temperature_set,
+        reasoning_effort: cfg.effort.clone(),
+    }
+    let resp = try {
+        agent_harness.http.chat_completion(cfg.endpoint_url, cfg.api_key, req, cfg.http_timeout_secs)?
+    } catch {
+        e => fail agent_harness.contracts.harness_err(sanitize_terminal_text(e.detail())),
+    }
+    let text = sanitize_terminal_text(resp.message.first_text())
+    if text.trim().is_empty() {
+        fail agent_harness.contracts.harness_err("no text returned · check the model and token limit")
+    }
+    resp
+}
+
+pub fn run_ask(
+    cfg: agent_harness.config.LayeredConfig,
+    raw_prompt: str,
+    json_out: bool,
+    no_stream: bool,
+) -> (u8, str) needs { std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Process, std.sys.Poll, std.sys.Clock } {
+    let prompt = match resolve_prompt_with_stdin(raw_prompt) {
+        .Err(m) => return (1u8, "${m}\n"),
+        .Ok(p) => p,
+    }
+    let validated: Result<str, str> = try {
+        .Ok(validate_ask_prompt(prompt)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let p = match validated { .Err(m) => return (1u8, "${m}\n"), .Ok(v) => v }
+
+    if json_out || no_stream {
+        let ans: Result<agent_harness.contracts.LlmTurnResponse, str> = try {
+            .Ok(send_single_ask(cfg, p)?)
+        } catch {
+            agent_harness.contracts.HarnessError { message } => .Err(message),
+        }
+        return match ans {
+            .Err(m) => (1u8, "${m}\n"),
+            .Ok(resp) => {
+                let text = sanitize_terminal_text(resp.message.first_text())
+                if json_out {
+                    (0u8, encode_ask_json(cfg.model, text, resp.usage))
+                } else {
+                    (0u8, "${text}\n")
+                }
+            },
+        }
+    }
+
+    // Streaming default: deltas go straight to stdout as they arrive.
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, p))
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs,
+        system_prompt: "",
+        tools: Vec.new(),
+        model: cfg.model.clone(),
+        max_tokens: cfg.max_tokens,
+        temperature: cfg.temperature,
+        temperature_set: cfg.temperature_set,
+        reasoning_effort: cfg.effort.clone(),
+    }
+    let printed = std.sync.Shared.new_mutex(0u64)
+    let res: Result<agent_harness.contracts.LlmTurnResponse, str> = provide { NeverCancel, CliStreamSink(printed) } {
+        try {
+            .Ok(agent_harness.http.chat_completion_streaming(cfg.endpoint_url, cfg.api_key, req, cfg.http_timeout_secs)?)
+        } catch {
+            e => .Err(sanitize_terminal_text(e.detail())),
+        }
+    }
+    let n_printed = printed.with_mutex { mut n => n }
+    std.sync.Shared.release_mutex(move printed)
+    match res {
+        .Err(m) => (1u8, "${m}\n"),
+        .Ok(resp) => {
+            if n_printed == 0u64 {
+                let fallback = sanitize_terminal_text(resp.message.first_text())
+                if fallback.trim().is_empty() {
+                    return (1u8, "no text returned · check the model and token limit\n")
+                }
+                return (0u8, "${fallback}\n")
+            }
+            // Already streamed directly to stdout; return trailing newline.
+            (0u8, "\n")
+        },
+    }
+}

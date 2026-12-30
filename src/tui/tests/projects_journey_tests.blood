@@ -1,0 +1,98 @@
+namespace agent_harness.tui
+
+priv fn type_str(mut st: TuiState, s: str) {
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let _ = step_key(mut st, .Char { text: s[i..(i + 1u64)].clone() })
+        i = i + 1u64
+    }
+}
+
+test "6-tab bar includes Projects across 40x15, 80x24, and 120x30" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    let f80 = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert f80.contains("Projects")
+    assert f80.contains("Sessions")
+    assert f80.contains("Settings")
+
+    switch_view(mut st, .Projects)
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+    for sz in sizes {
+        let f = render_frame(st, sz)
+        let rows = f.split("\r\n")
+        assert rows.len() == sz.rows
+        for ln in rows {
+            let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+            assert visible_width(clean) <= sz.cols
+        }
+    }
+}
+
+test "Projects tab CRUD, store recent chat from Sessions, resume, remove, and delete" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    st.saved_sessions.push(SessionListItem {
+        id: "sess-alpha", path: "/s/alpha.jsonl", model: "ornith", turns: 2u64, msg_count: 4u64, updated_at: "",
+    })
+
+    // 1. Navigate to Projects (key '3') and create "Backend"
+    let _ = step_key(mut st, .Char { text: "3" })
+    assert st.view == .Projects
+    let _ = step_key(mut st, .Char { text: "n" })
+    assert st.overlay is .ProjectInput { .. }
+    type_str(mut st, "Backend")
+    let act = step_key(mut st, .Enter)
+    assert act == .Some(.SaveProjects)
+    assert st.projects.projects.len() == 1u64
+    assert st.projects.projects[0u64].name == "Backend"
+
+    // 2. Rename to "API"
+    let _ = step_key(mut st, .Char { text: "r" })
+    assert st.overlay is .ProjectInput { .. }
+    let i: u64 = 0u64
+    loop {
+        if i >= 7u64 { break }
+        let _ = step_key(mut st, .Backspace)
+        i = i + 1u64
+    }
+    type_str(mut st, "API")
+    assert step_key(mut st, .Enter) == .Some(.SaveProjects)
+    assert st.projects.projects[0u64].name == "API"
+
+    // 3. Switch to Sessions ('4'), press 'm', store sess-alpha into "API"
+    let _ = step_key(mut st, .Char { text: "4" })
+    assert st.view == .Sessions
+    let _ = step_key(mut st, .Char { text: "m" })
+    assert st.overlay is .ProjectPicker { .. }
+    let picker_frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert picker_frame.contains("Store Chat in Project")
+    assert picker_frame.contains("API")
+    assert picker_frame.contains("+ Create new project")
+    assert step_key(mut st, .Enter) == .Some(.SaveProjects)
+    assert st.projects.projects[0u64].session_ids.len() == 1u64
+
+    // Sessions badge now shows [API]
+    let sess_frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert sess_frame.contains("[API]")
+
+    // 4. Go back to Projects, focus chats pane, Enter loads sess-alpha
+    let _ = step_key(mut st, .Char { text: "3" })
+    let proj_frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert proj_frame.contains("sess-alpha")
+    let _ = step_key(mut st, .Enter) // focuses chats pane
+    assert st.projects_focus_chats
+    assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/s/alpha.jsonl" })
+
+    // 5. Remove chat from project ('x') and delete project ('d' + 'y')
+    assert step_key(mut st, .Char { text: "x" }) == .Some(.SaveProjects)
+    assert st.projects.projects[0u64].session_ids.is_empty()
+    let _ = step_key(mut st, .Char { text: "d" })
+    assert st.projects_delete_confirm == .Some(0u64)
+    assert step_key(mut st, .Char { text: "y" }) == .Some(.SaveProjects)
+    assert st.projects.projects.is_empty()
+}

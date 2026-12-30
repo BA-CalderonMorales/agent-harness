@@ -1,0 +1,303 @@
+namespace agent_harness.http
+
+@derive(Eq, Show)
+pub struct HttpResponse {
+    pub status: u64,
+    pub body: str,
+}
+
+pub fn http_request(
+    method: str,
+    base_url: str,
+    sub_path: str,
+    api_key: str,
+    body_json: str,
+    timeout_secs: u64,
+) -> HttpResponse needs { std.sys.Net, std.sys.Dns, std.sys.Process } fails { agent_harness.contracts.HarnessError } {
+    let parsed = parse_url(base_url)?
+    let full_path = join_endpoint_path(parsed.base_path, sub_path)
+    if parsed.is_https {
+        return https_via_curl(method, base_url, full_path, parsed, api_key, body_json, timeout_secs)?
+    }
+    http1_plain(method, parsed, full_path, api_key, body_json, timeout_secs)?
+}
+
+priv fn http1_plain(
+    method: str,
+    parsed: ParsedUrl,
+    path: str,
+    api_key: str,
+    body_json: str,
+    timeout_secs: u64,
+) -> HttpResponse needs { std.sys.Net, std.sys.Dns } fails { agent_harness.contracts.HarnessError } {
+    let addr = resolve_socket_addr(parsed.host, parsed.port)?
+    let to: Option<std.os.Timespec> = if timeout_secs > 0u64 {
+        .Some(std.os.Timespec { sec: timeout_secs.to_i64(), nsec: 0i64 })
+    } else {
+        .None
+    }
+    let fd = try {
+        std.sys.Net.connect(addr, to)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("connection refused: http://${parsed.host_header}${path}"),
+    }
+    defer std.sys.Net.close_quiet(move fd)
+
+    let req = std.bytes.Bytes.new()
+    req.push_str("${method} ${path} HTTP/1.1\r\n")
+    req.push_str("Host: ${parsed.host_header}\r\n")
+    req.push_str("Accept: application/json\r\n")
+    req.push_str("Connection: close\r\n")
+    if !api_key.is_empty() {
+        req.push_str("Authorization: Bearer ${api_key}\r\n")
+    }
+    if !body_json.is_empty() {
+        req.push_str("Content-Type: application/json\r\n")
+        req.push_str("Content-Length: ${body_json.len()}\r\n")
+    }
+    req.push_str("\r\n")
+    if !body_json.is_empty() {
+        req.push_str(body_json)
+    }
+
+    try {
+        std.sys.Net.send(fd, req.view_of())?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to send HTTP request"),
+    }
+
+    let raw = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    loop {
+        chunk.clear()
+        let n = try {
+            std.sys.Net.recv_upto(fd, mut chunk, 65536u64)?
+        } catch {
+            std.sys.IoError { .. } => break,
+        }
+        if n == 0u64 { break }
+        raw.push_bytes(chunk.view_of())
+        if raw.len() > 8_388_608u64 {
+            fail agent_harness.contracts.harness_err("HTTP response exceeded 8 MiB limit")
+        }
+    }
+    let text = try {
+        raw.to_str()?
+    } catch {
+        std.Malformed { .. } => fail agent_harness.contracts.harness_err("HTTP response was not valid UTF-8"),
+    }
+    parse_http_response(text)?
+}
+
+pub fn resolve_socket_addr(host: str, port: u16) -> std.sys.SocketAddr needs { std.sys.Dns } fails { agent_harness.contracts.HarnessError } {
+    if host == "localhost" {
+        return std.sys.SocketAddr.localhost(port)
+    }
+    let ip_opt: Option<std.sys.Ipv4Addr> = try {
+        .Some(std.sys.Ipv4Addr.parse(host)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+    if ip_opt is .Some(ip) {
+        return std.sys.SocketAddr.v4(ip, port)
+    }
+    let resolved = try {
+        std.sys.Dns.resolve(host)?
+    } catch {
+        std.sys.DnsError.InvalidHost { .. }
+        | std.sys.DnsError.NotFound { .. }
+        | std.sys.DnsError.TemporaryFailure { .. }
+        | std.sys.DnsError.ServerFailure { .. }
+        | std.sys.DnsError.OutOfMemory { .. }
+        | std.sys.DnsError.Platform { .. } => fail agent_harness.contracts.harness_err("could not resolve host: ${host}"),
+    }
+    for addr_s in resolved {
+        let parsed_ip: Option<std.sys.Ipv4Addr> = try {
+            .Some(std.sys.Ipv4Addr.parse(addr_s)?)
+        } catch {
+            std.Malformed { .. } => .None,
+        }
+        if parsed_ip is .Some(ip) {
+            return std.sys.SocketAddr.v4(ip, port)
+        }
+    }
+    fail agent_harness.contracts.harness_err("no IPv4 address resolved for host: ${host}")
+}
+
+pub fn parse_http_response(raw: str) -> HttpResponse fails { agent_harness.contracts.HarnessError } {
+    let sep = try {
+        raw.find("\r\n\r\n")?
+    } catch {
+        std.NotFound => fail agent_harness.contracts.harness_err("malformed HTTP response: missing header terminator"),
+    }
+    let head = raw[0..sep].clone()
+    let body_raw = raw[(sep + 4u64)..raw.len()].clone()
+    let head_lines = head.split("\r\n")
+    if head_lines.is_empty() {
+        fail agent_harness.contracts.harness_err("malformed HTTP response: empty status line")
+    }
+    let status = parse_status_code(head_lines[0u64])?
+    let is_chunked = false
+    for line in head_lines {
+        if eq_ascii_prefix_ci(line, "transfer-encoding:") {
+            if line.contains("chunked") || line.contains("CHUNKED") {
+                is_chunked = true
+            }
+        }
+    }
+    let body = if is_chunked { decode_chunked(body_raw)? } else { body_raw }
+    HttpResponse { status, body }
+}
+
+pub fn parse_status_code(line: str) -> u64 fails { agent_harness.contracts.HarnessError } {
+    let parts = line.split(" ")
+    if parts.len() < 2u64 {
+        fail agent_harness.contracts.harness_err("malformed HTTP status line: ${line}")
+    }
+    try {
+        std.num.parse_u64(parts[1u64].trim())?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => fail agent_harness.contracts.harness_err("invalid HTTP status code: ${line}"),
+    }
+}
+
+pub fn eq_ascii_prefix_ci(line: str, lower_prefix: str) -> bool {
+    if line.len() < lower_prefix.len() { return false }
+    let i: u64 = 0u64
+    loop {
+        if i >= lower_prefix.len() { break }
+        let b = line.byte(i)
+        let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        if lb != lower_prefix.byte(i) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn decode_chunked(raw: str) -> str fails { agent_harness.contracts.HarnessError } {
+    let out = std.bytes.Bytes.new()
+    let pos: u64 = 0u64
+    let n = raw.len()
+    loop {
+        if pos >= n { break }
+        let crlf = try {
+            raw.find_from("\r\n", pos)?
+        } catch {
+            std.NotFound => fail agent_harness.contracts.harness_err("malformed chunked body"),
+        }
+        let size_s = raw[pos..crlf].trim()
+        let semi: Option<u64> = try { .Some(size_s.find(";")?) } catch { std.NotFound => .None }
+        let hex = match semi {
+            .Some(si) => size_s[0..si].trim(),
+            .None => size_s,
+        }
+        let chunk_len = parse_hex_u64(hex)?
+        pos = crlf + 2u64
+        if chunk_len == 0u64 { break }
+        if pos + chunk_len > n {
+            fail agent_harness.contracts.harness_err("truncated chunked body")
+        }
+        out.push_str(raw[pos..(pos + chunk_len)].clone())
+        pos = pos + chunk_len
+        if pos + 2u64 <= n && raw.byte(pos) == 13u8 && raw.byte(pos + 1u64) == 10u8 {
+            pos = pos + 2u64
+        }
+    }
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => fail agent_harness.contracts.harness_err("chunked body not valid UTF-8"),
+    }
+}
+
+pub fn parse_hex_u64(s: str) -> u64 fails { agent_harness.contracts.HarnessError } {
+    if s.is_empty() { fail agent_harness.contracts.harness_err("empty chunk size") }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        let d: u64 = if b >= 48u8 && b <= 57u8 {
+            (b - 48u8).to_u64()
+        } else if b >= 97u8 && b <= 102u8 {
+            (b - 87u8).to_u64()
+        } else if b >= 65u8 && b <= 70u8 {
+            (b - 55u8).to_u64()
+        } else {
+            fail agent_harness.contracts.harness_err("invalid hex digit in chunk size")
+        }
+        acc = (acc * 16u64) + d
+        i = i + 1u64
+    }
+    acc
+}
+
+// HTTPS fallback via curl with Authorization passed through stdin (--config -) so API keys stay off argv.
+priv fn https_via_curl(
+    method: str,
+    _base_url: str,
+    full_path: str,
+    parsed: ParsedUrl,
+    api_key: str,
+    body_json: str,
+    timeout_secs: u64,
+) -> HttpResponse needs { std.sys.Process } fails { agent_harness.contracts.HarnessError } {
+    let url = "https://${parsed.host_header}${full_path}"
+    let cmd = std.sys.command("curl")
+    std.sys.arg(mut cmd, "-sS")
+    std.sys.arg(mut cmd, "--config")
+    std.sys.arg(mut cmd, "-")
+    std.sys.arg(mut cmd, "-X")
+    std.sys.arg(mut cmd, method)
+    std.sys.arg(mut cmd, "-w")
+    std.sys.arg(mut cmd, "\n%{http_code}")
+    if timeout_secs > 0u64 {
+        std.sys.arg(mut cmd, "--max-time")
+        std.sys.arg(mut cmd, "${timeout_secs}")
+    }
+    if !body_json.is_empty() {
+        std.sys.arg(mut cmd, "-H")
+        std.sys.arg(mut cmd, "Content-Type: application/json")
+        std.sys.arg(mut cmd, "--data-binary")
+        std.sys.arg(mut cmd, body_json)
+    }
+    std.sys.arg(mut cmd, url)
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to invoke curl for HTTPS request"),
+    }
+    if !api_key.is_empty() {
+        let cfg = "header = \"Authorization: Bearer ${api_key}\"\n"
+        try {
+            child.write_all(std.bytes.of_str(cfg).view_of())?
+        } catch {
+            std.sys.IoError { .. } => {},
+        }
+    }
+    child.close_stdin()
+    let out = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("curl HTTPS request failed"),
+    }
+    let text = out.stdout.clone()
+    let lines = text.lines()
+    if lines.is_empty() {
+        fail agent_harness.contracts.harness_err("empty HTTPS response")
+    }
+    let status_s = lines[lines.len() - 1u64].trim()
+    let status = try {
+        std.num.parse_u64(status_s)?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => 0u64,
+    }
+    let body_lines: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i + 1u64 >= lines.len() { break }
+        body_lines.push(lines[i].clone())
+        i = i + 1u64
+    }
+    HttpResponse { status, body: std.text.join(body_lines, "\n") }
+}

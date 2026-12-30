@@ -1,0 +1,177 @@
+namespace agent_harness.config
+
+@derive(Copy, Eq, Show)
+pub enum ConfigSource {
+    User,
+    Project,
+    Local,
+}
+
+pub fn ConfigSource.as_str(s: ConfigSource) -> str {
+    match s {
+        .User => "user",
+        .Project => "project",
+        .Local => "local",
+    }
+}
+
+@derive(Eq, Show)
+pub struct ConfigEntry {
+    pub source: ConfigSource,
+    pub path: str,
+}
+
+@derive(Copy, Eq, Show)
+pub enum PermissionMode {
+    ReadOnly,
+    WorkspaceWrite,
+    DangerFullAccess,
+}
+
+pub fn PermissionMode.as_str(p: PermissionMode) -> str {
+    match p {
+        .ReadOnly => "read-only",
+        .WorkspaceWrite => "workspace-write",
+        .DangerFullAccess => "danger-full-access",
+    }
+}
+
+pub fn PermissionMode.description(p: PermissionMode) -> str {
+    match p {
+        .ReadOnly => "Only read/search tools can run automatically",
+        .WorkspaceWrite => "Editing tools can modify files in the workspace",
+        .DangerFullAccess => "All tools can run without additional sandbox limits",
+    }
+}
+
+pub fn parse_permission_mode(s: str) -> PermissionMode fails { agent_harness.contracts.HarnessError } {
+    match s {
+        "read-only" | "readonly" | "plan" => .ReadOnly,
+        "workspace-write" | "workspace" | "auto" | "accept-edits" => .WorkspaceWrite,
+        "danger-full-access" | "danger" | "dont-ask" | "full" => .DangerFullAccess,
+        _ => fail agent_harness.contracts.harness_err("unknown permission mode: ${s}"),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct GranularPermissions {
+    pub read: bool,
+    pub write: bool,
+    pub delete: bool,
+    pub execute: bool,
+}
+
+@derive(Eq, Show)
+pub struct LayeredConfig {
+    pub loaded_entries: Vec<ConfigEntry>,
+    pub layer_keys: Set<str>,
+    pub env_overrides: Map<str, str>,
+    pub provider: str,
+    pub api_key: str,
+    pub model: str,
+    pub model_pinned: bool,
+    pub provider_pinned: bool,
+    pub runtime_pinned: bool,
+    pub endpoint_pinned: bool,
+    pub runtime: str,
+    pub model_path: str,
+    pub endpoint_url: str,
+    pub context_length: u64,
+    pub temperature: f64,
+    pub temperature_set: bool,
+    pub max_tokens: u64,
+    pub workspace_path: str,
+    pub server_command: str,
+    pub permission_mode: PermissionMode,
+    pub execution_mode: str,
+    pub theme: str,
+    pub tagline: str,
+    pub always_allow: Vec<str>,
+    pub always_deny: Vec<str>,
+    pub perm_read: bool,
+    pub perm_write: bool,
+    pub perm_delete: bool,
+    pub perm_execute: bool,
+    pub perm_explicit: bool,
+    pub persona: str,
+    pub effort: str,
+    pub stream_idle_secs: u64,
+    pub http_timeout_secs: u64,
+    pub timeout_pinned: bool,
+    pub session_dir: str,
+    pub reduced_motion: bool,
+}
+
+pub fn default_config() -> LayeredConfig {
+    LayeredConfig {
+        loaded_entries: Vec.new(),
+        layer_keys: Set.new(),
+        env_overrides: Map.new(),
+        provider: DEFAULT_PROVIDER,
+        api_key: "",
+        model: "",
+        model_pinned: false,
+        provider_pinned: false,
+        runtime_pinned: false,
+        endpoint_pinned: false,
+        runtime: DEFAULT_RUNTIME,
+        model_path: "",
+        endpoint_url: "",
+        context_length: DEFAULT_CONTEXT_LENGTH,
+        temperature: DEFAULT_TEMPERATURE,
+        temperature_set: false,
+        max_tokens: DEFAULT_MAX_TOKENS,
+        workspace_path: "",
+        server_command: DEFAULT_LOCAL_SERVER_COMMAND,
+        permission_mode: .ReadOnly,
+        execution_mode: "",
+        theme: "",
+        tagline: DEFAULT_TAGLINE,
+        always_allow: Vec.new(),
+        always_deny: Vec.new(),
+        perm_read: false,
+        perm_write: false,
+        perm_delete: false,
+        perm_execute: false,
+        perm_explicit: false,
+        persona: "",
+        effort: "",
+        stream_idle_secs: DEFAULT_LOCAL_STREAM_IDLE_SECS,
+        http_timeout_secs: DEFAULT_LOCAL_HTTP_TIMEOUT_SECS,
+        timeout_pinned: false,
+        session_dir: "",
+        reduced_motion: false,
+    }
+}
+
+pub fn LayeredConfig.layer_set(cfg: LayeredConfig, key: str) -> bool {
+    cfg.layer_keys.contains(key)
+}
+
+pub fn LayeredConfig.env_override(cfg: LayeredConfig, key: str) -> str {
+    cfg.env_overrides.lookup(key) ?? ""
+}
+
+pub fn LayeredConfig.apply_timeout_defaults(mut cfg: LayeredConfig) {
+    if cfg.timeout_pinned {
+        return
+    }
+    cfg.stream_idle_secs = default_stream_idle_secs_for(cfg.provider)
+    cfg.http_timeout_secs = default_http_timeout_secs_for(cfg.provider)
+}
+
+pub fn effective_granular_permissions(cfg: LayeredConfig) -> GranularPermissions {
+    if cfg.perm_explicit || cfg.perm_read || cfg.perm_write || cfg.perm_delete || cfg.perm_execute {
+        return GranularPermissions {
+            read: cfg.perm_read,
+            write: cfg.perm_write,
+            delete: cfg.perm_delete,
+            execute: cfg.perm_execute,
+        }
+    }
+    match cfg.permission_mode {
+        .ReadOnly => GranularPermissions { read: true, write: false, delete: false, execute: false },
+        .WorkspaceWrite => GranularPermissions { read: true, write: true, delete: false, execute: false },
+        .DangerFullAccess => GranularPermissions { read: true, write: true, delete: true, execute: true },
+    }
+}

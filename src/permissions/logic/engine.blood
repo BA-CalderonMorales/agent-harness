@@ -1,0 +1,312 @@
+namespace agent_harness.permissions
+
+// Case-insensitive ASCII comparison for tool names and aliases.
+pub fn eq_ignore_case(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    loop {
+        if i >= a.len() { break }
+        if lower_byte(a.byte(i)) != lower_byte(b.byte(i)) {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+// Glob wildcard matcher supporting '*' (any sequence) and '?' (any single byte).
+pub fn match_wildcard(pattern: str, text: str) -> bool {
+    if pattern == "*" {
+        return true
+    }
+    let pi: u64 = 0u64
+    let ti: u64 = 0u64
+    let star_pi: Option<u64> = .None
+    let star_ti: u64 = 0u64
+    let plen = pattern.len()
+    let tlen = text.len()
+    loop {
+        if ti >= tlen { break }
+        if pi < plen && (pattern.byte(pi) == 63u8 || pattern.byte(pi) == text.byte(ti)) {
+            pi = pi + 1u64
+            ti = ti + 1u64
+        } else if pi < plen && pattern.byte(pi) == 42u8 {
+            star_pi = .Some(pi)
+            star_ti = ti
+            pi = pi + 1u64
+        } else if star_pi is .Some(sp) {
+            pi = sp + 1u64
+            star_ti = star_ti + 1u64
+            ti = star_ti
+        } else {
+            return false
+        }
+    }
+    loop {
+        if pi < plen && pattern.byte(pi) == 42u8 {
+            pi = pi + 1u64
+        } else {
+            break
+        }
+    }
+    pi == plen
+}
+
+pub fn rule_matches(tool: agent_harness.contracts.ToolSpec, input_json: str, rule: PermissionRule) -> bool {
+    let name_ok = eq_ignore_case(rule.tool_name, tool.name)
+    if !name_ok {
+        for alias in tool.aliases {
+            if eq_ignore_case(rule.tool_name, alias) {
+                name_ok = true
+                break
+            }
+        }
+    }
+    if !name_ok {
+        return false
+    }
+    if rule.rule_content.is_empty() {
+        return true
+    }
+    let candidates = extract_json_strings(input_json)
+    for s in candidates {
+        if match_wildcard(rule.rule_content, s) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn extract_json_strings(input_json: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() {
+        return out
+    }
+    let ok = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        if cur.kind()? == .Object {
+            collect_common_fields(cur, mut out)?
+            true
+        } else if cur.kind()? == .Str {
+            out.push(cur.as_str()?)
+            true
+        } else {
+            false
+        }
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if !ok && out.is_empty() {
+        out.push(trimmed.clone())
+    }
+    out
+}
+
+priv fn collect_common_fields(obj: std.json.Cursor, mut out: Vec<str>) fails { std.json.Bad } {
+    let keys: Vec<str> = Vec.new()
+    keys.push("command")
+    keys.push("cmd")
+    keys.push("file_path")
+    keys.push("path")
+    keys.push("pattern")
+    keys.push("url")
+    keys.push("query")
+    keys.push("content")
+    for k in keys {
+        if obj.opt_field(k)? is .Some(fc) {
+            if fc.kind()? == .Str {
+                out.push(fc.as_str()?)
+            }
+        }
+    }
+}
+
+priv fn find_matching_rule(tool: agent_harness.contracts.ToolSpec, input_json: str, rules: Vec<PermissionRule>) -> Option<PermissionRule> {
+    for rule in rules {
+        if rule_matches(tool, input_json, rule) {
+            return .Some(rule.clone())
+        }
+    }
+    .None
+}
+
+// 5-layer permission evaluation matching Go internal/runtime/permissions/engine.go:Evaluate.
+pub fn evaluate(
+    tool: agent_harness.contracts.ToolSpec,
+    input_json: str,
+    perm_ctx: PermissionContext,
+    tool_check: Option<PermissionDecision>,
+) -> PermissionDecision {
+    // Layer 1: blanket deny rules
+    if find_matching_rule(tool, input_json, perm_ctx.always_deny_rules) is .Some(rule) {
+        return PermissionDecision {
+            behavior: .Deny,
+            message: "Denied by rule from ${rule.source.as_str()}",
+            decision_reason: rule.source.as_str(),
+            updated_input_json: .None,
+        }
+    }
+    // Layer 2: blanket allow rules
+    if find_matching_rule(tool, input_json, perm_ctx.always_allow_rules) is .Some(rule) {
+        return PermissionDecision {
+            behavior: .Allow,
+            message: "",
+            decision_reason: rule.source.as_str(),
+            updated_input_json: .Some(input_json.clone()),
+        }
+    }
+    // Layer 3: always ask rules
+    if find_matching_rule(tool, input_json, perm_ctx.always_ask_rules) is .Some(rule) {
+        return PermissionDecision {
+            behavior: .Ask,
+            message: "Ask by rule from ${rule.source.as_str()}",
+            decision_reason: rule.source.as_str(),
+            updated_input_json: .Some(input_json.clone()),
+        }
+    }
+    // Layer 4: mode transformations
+    match perm_ctx.mode {
+        .DontAsk => {
+            if tool.capabilities.is_destructive {
+                return PermissionDecision {
+                    behavior: .Ask,
+                    message: "",
+                    decision_reason: "dontAsk-destructive",
+                    updated_input_json: .Some(input_json.clone()),
+                }
+            }
+            return PermissionDecision {
+                behavior: .Allow,
+                message: "",
+                decision_reason: "dontAsk",
+                updated_input_json: .Some(input_json.clone()),
+            }
+        },
+        .BypassPermissions => {
+            if perm_ctx.is_bypass_permissions_available {
+                return PermissionDecision {
+                    behavior: .Allow,
+                    message: "",
+                    decision_reason: "bypassPermissions",
+                    updated_input_json: .Some(input_json.clone()),
+                }
+            }
+            return PermissionDecision {
+                behavior: .Ask,
+                message: "",
+                decision_reason: "bypassPermissions-unavailable",
+                updated_input_json: .Some(input_json.clone()),
+            }
+        },
+        .Auto => {
+            return PermissionDecision {
+                behavior: .Ask,
+                message: "Auto mode requires classification",
+                decision_reason: "auto",
+                updated_input_json: .Some(input_json.clone()),
+            }
+        },
+        _ => {},
+    }
+    // Layer 5: tool-specific check
+    if tool_check is .Some(d) {
+        return d.clone()
+    }
+    // Default: ask
+    PermissionDecision {
+        behavior: .Ask,
+        message: "",
+        decision_reason: "default",
+        updated_input_json: .Some(input_json.clone()),
+    }
+}
+
+// Mirrors Go executor.mergePermissionDecisions: Deny always wins, Ask overrides Allow.
+pub fn merge_permission_decisions(global: PermissionDecision, local: PermissionDecision) -> PermissionDecision {
+    let updated = if local.updated_input_json is .Some(_) {
+        local.updated_input_json.clone()
+    } else {
+        global.updated_input_json.clone()
+    }
+    if global.behavior == .Deny {
+        return PermissionDecision {
+            behavior: .Deny,
+            message: global.message.clone(),
+            decision_reason: global.decision_reason.clone(),
+            updated_input_json: updated,
+        }
+    }
+    match local.behavior {
+        .Deny => PermissionDecision {
+            behavior: .Deny,
+            message: local.message.clone(),
+            decision_reason: local.decision_reason.clone(),
+            updated_input_json: updated,
+        },
+        .Ask => PermissionDecision {
+            behavior: .Ask,
+            message: if local.message.is_empty() { global.message.clone() } else { local.message.clone() },
+            decision_reason: if local.decision_reason.is_empty() { global.decision_reason.clone() } else { local.decision_reason.clone() },
+            updated_input_json: updated,
+        },
+        .Allow => PermissionDecision {
+            behavior: if global.behavior == .Ask { .Ask } else { .Allow },
+            message: global.message.clone(),
+            decision_reason: global.decision_reason.clone(),
+            updated_input_json: updated,
+        },
+    }
+}
+
+// Effectful command approval check mirroring Go approval.Manager.CheckApproval.
+pub fn check_approval(mut state: ApprovalState, cmd: agent_harness.contracts.CommandInfo) -> ApprovalOutcome needs { agent_harness.contracts.ApprovalGate } {
+    if state.approved_patterns.contains(cmd.command) {
+        return ApprovalOutcome { decision: .Approve, error: .None }
+    }
+    if state.rejected_patterns.contains(cmd.command) {
+        return ApprovalOutcome { decision: .Reject, error: .Some("command pattern was previously rejected") }
+    }
+    if state.mode == .Yolo {
+        agent_harness.contracts.ApprovalGate.show_command(cmd)
+        return ApprovalOutcome { decision: .Approve, error: .None }
+    }
+    let decision = agent_harness.contracts.ApprovalGate.request_approval(cmd)
+    match decision {
+        .ApproveAll => {
+            let _ = state.approved_patterns.insert(cmd.command.clone())
+            ApprovalOutcome { decision: .Approve, error: .None }
+        },
+        .ApproveSession => {
+            state.mode = .Yolo
+            ApprovalOutcome { decision: .Approve, error: .None }
+        },
+        .RejectAll => {
+            let note = agent_harness.contracts.ApprovalGate.last_note()
+            let err_msg = if note.is_empty() {
+                "command rejected by user"
+            } else {
+                "user rejected with suggestion: ${note}"
+            }
+            let _ = state.rejected_patterns.insert(cmd.command.clone())
+            ApprovalOutcome { decision: .Reject, error: .Some(err_msg) }
+        },
+        .Reject => {
+            let note = agent_harness.contracts.ApprovalGate.last_note()
+            let err_msg = if note.is_empty() {
+                "command rejected by user"
+            } else {
+                "user rejected with suggestion: ${note}"
+            }
+            ApprovalOutcome { decision: .Reject, error: .Some(err_msg) }
+        },
+        .Approve => ApprovalOutcome { decision: .Approve, error: .None },
+        .Pending => ApprovalOutcome { decision: .Reject, error: .Some("approval remained pending") },
+    }
+}

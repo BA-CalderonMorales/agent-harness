@@ -48,7 +48,6 @@ except (OSError, ValueError, AttributeError) as error:
     sys.exit(f'Lemonade preflight failed ({type(error).__name__}). Check lemonade status and endpoint.')
 PY
 
-mkdir -p -- "$project_root/build"
-go -C "$project_root" build -o "$binary" ./cmd/agent-harness
+make -C "$project_root" build
 printf 'Using %s via Lemonade in %s\n' "$AH_MODEL" "$PWD"
 exec "$binary" "$@"

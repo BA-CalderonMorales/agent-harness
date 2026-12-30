@@ -1,0 +1,303 @@
+namespace agent_harness.state
+
+// Matches Go internal/core/state/session_store.go:
+// /home/me/proj -> home-me-proj
+pub fn project_slug(cwd: str) -> str {
+    let start: u64 = 0u64
+    let end = cwd.len()
+    loop {
+        if start < end && cwd.byte(start) == 47u8 {
+            start = start + 1u64
+        } else {
+            break
+        }
+    }
+    loop {
+        if end > start && cwd.byte(end - 1u64) == 47u8 {
+            end = end - 1u64
+        } else {
+            break
+        }
+    }
+    let trimmed = cwd[start..end].clone()
+    trimmed.replace("/", "-")
+}
+
+pub fn session_file_name(s: Session) -> str {
+    let ts = sanitize_filename_ts(s.created_at)
+    "${ts}_${s.id}.jsonl"
+}
+
+priv fn sanitize_filename_ts(created_at: str) -> str {
+    let prefix = if created_at.len() >= 19u64 {
+        created_at[0..19u64].clone()
+    } else if !created_at.is_empty() {
+        created_at.clone()
+    } else {
+        "1970-01-01T00-00-00"
+    }
+    prefix.replace(":", "-")
+}
+
+pub fn push_json_escaped(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    let n = s.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else if b < 32u8 {
+            let hi = hex_digit(b / 16u8)
+            let lo = hex_digit(b % 16u8)
+            out.push_str("\\u00")
+            out.push_byte(hi)
+            out.push_byte(lo)
+        }
+        else { out.push_byte(b) }
+        i = i + 1u64
+    }
+    out.push_byte(34u8)
+}
+
+priv fn hex_digit(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 87u8 + v }
+}
+
+pub fn encode_header(s: Session) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"type\":\"header\",\"id\":")
+    push_json_escaped(mut out, s.id)
+    out.push_str(",\"created_at\":")
+    push_json_escaped(mut out, s.created_at)
+    out.push_str(",\"model\":")
+    push_json_escaped(mut out, s.model)
+    out.push_str(",\"persona\":")
+    push_json_escaped(mut out, s.persona)
+    out.push_str(",\"version\":")
+    out.push_u64(s.version)
+    if s.turns > 0u64 { out.push_str(",\"turns\":"); out.push_u64(s.turns) }
+    if s.plan_mode { out.push_str(",\"plan_mode\":true") }
+    if s.tool_limit > 0u64 { out.push_str(",\"tool_limit\":"); out.push_u64(s.tool_limit) }
+    out.push_str("}")
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn encode_meta(s: Session) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"type\":\"meta\",\"meta\":{\"model\":")
+    push_json_escaped(mut out, s.model)
+    out.push_str(",\"persona\":")
+    push_json_escaped(mut out, s.persona)
+    out.push_str(",\"turns\":")
+    out.push_u64(s.turns)
+    out.push_str(",\"plan_mode\":")
+    out.push_str(if s.plan_mode { "true" } else { "false" })
+    if s.tool_limit > 0u64 { out.push_str(",\"tool_limit\":"); out.push_u64(s.tool_limit) }
+    out.push_str("}}")
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn encode_message(m: agent_harness.contracts.Message) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"type\":\"message\",\"message\":{\"uuid\":")
+    push_json_escaped(mut out, m.uuid)
+    out.push_str(",\"role\":")
+    push_json_escaped(mut out, m.role.as_str())
+    out.push_str(",\"content\":[")
+    let first = true
+    for blk in m.content {
+        if !first { out.push_byte(44u8) }
+        first = false
+        match blk {
+            .Text { text } => {
+                out.push_str("{\"text\":")
+                push_json_escaped(mut out, text)
+                out.push_str("}")
+            },
+            .Thinking { thinking, signature } => {
+                out.push_str("{\"thinking\":")
+                push_json_escaped(mut out, thinking)
+                if !signature.is_empty() {
+                    out.push_str(",\"signature\":")
+                    push_json_escaped(mut out, signature)
+                }
+                out.push_str("}")
+            },
+            .ToolUse { id, name, input_json } => {
+                out.push_str("{\"id\":")
+                push_json_escaped(mut out, id)
+                out.push_str(",\"name\":")
+                push_json_escaped(mut out, name)
+                out.push_str(",\"input\":")
+                out.push_str(if input_json.is_empty() { "{}" } else { input_json })
+                out.push_str("}")
+            },
+            .ToolResult { tool_use_id, content, is_error } => {
+                out.push_str("{\"tool_use_id\":")
+                push_json_escaped(mut out, tool_use_id)
+                out.push_str(",\"content\":")
+                push_json_escaped(mut out, content)
+                if is_error { out.push_str(",\"is_error\":true") }
+                out.push_str("}")
+            },
+        }
+    }
+    out.push_str("]")
+    if !m.timestamp.is_empty() {
+        out.push_str(",\"timestamp\":")
+        push_json_escaped(mut out, m.timestamp)
+    }
+    if !m.stop_reason.is_empty() {
+        out.push_str(",\"stop_reason\":")
+        push_json_escaped(mut out, m.stop_reason)
+    }
+    if !m.model.is_empty() {
+        out.push_str(",\"model\":")
+        push_json_escaped(mut out, m.model)
+    }
+    out.push_str("}}")
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn encode_session_jsonl(s: Session) -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push(encode_header(s))
+    for m in s.messages {
+        lines.push(encode_message(m))
+    }
+    lines.push(encode_meta(s))
+    "${std.text.join(lines, "\n")}\n"
+}
+
+pub fn decode_session_jsonl(content: str, file_label: str) -> Session fails { agent_harness.contracts.HarnessError } {
+    let s = new_session("", "", "")
+    let line_num: u64 = 0u64
+    for line in content.lines() {
+        line_num = line_num + 1u64
+        let trimmed = line.trim()
+        if trimmed.is_empty() { continue }
+        try {
+            let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+            if cur.kind()? != .Object {
+                fail agent_harness.contracts.harness_err("session file ${file_label} is corrupt at line ${line_num}")
+            }
+            let kind = cur.str_or("type", "")?
+            if kind == "header" {
+                s.id = cur.str_or("id", "")?
+                s.created_at = cur.str_or("created_at", "")?
+                s.model = cur.str_or("model", "")?
+                s.persona = cur.str_or("persona", "developer")?
+                s.version = cur.u64_or("version", 1u64)?
+                s.turns = cur.u64_or("turns", 0u64)?
+                s.plan_mode = cur.bool_or("plan_mode", false)?
+                s.tool_limit = cur.u64_or("tool_limit", 0u64)?
+            } else if kind == "meta" {
+                let mc = cur.opt_field("meta")? ?? fail agent_harness.contracts.harness_err("session file ${file_label} has an empty meta event at line ${line_num}")
+                let mm = mc.str_or("model", "")?
+                if !mm.is_empty() { s.model = mm }
+                let mp = mc.str_or("persona", "")?
+                if !mp.is_empty() { s.persona = mp }
+                s.turns = mc.u64_or("turns", 0u64)?
+                s.plan_mode = mc.bool_or("plan_mode", false)?
+                s.tool_limit = mc.u64_or("tool_limit", 0u64)?
+            } else if kind == "record" {
+                let rc = cur.opt_field("record")? ?? fail agent_harness.contracts.harness_err("session file ${file_label} has an empty record at line ${line_num}")
+                s.record = decode_record(rc)?
+            } else if kind == "message" {
+                let mc = cur.opt_field("message")? ?? fail agent_harness.contracts.harness_err("session file ${file_label} has an empty message at line ${line_num}")
+                s.messages.push(decode_message(mc)?)
+            }
+        } catch {
+            std.json.Bad { .. } => fail agent_harness.contracts.harness_err("session file ${file_label} is corrupt at line ${line_num}"),
+            agent_harness.contracts.HarnessError { message } => fail agent_harness.contracts.harness_err(message),
+        }
+    }
+    if s.id.is_empty() {
+        fail agent_harness.contracts.harness_err("session file ${file_label} has no header")
+    }
+    s
+}
+
+priv fn decode_record(rc: std.json.Cursor) -> SessionRecord fails { std.json.Bad } {
+    let rec = SessionRecord.empty()
+    rec.v = rc.u64_or("v", 1u64)?
+    rec.goal = rc.str_or("goal", "")?
+    rec.last_user = rc.str_or("last_user", "")?
+    rec.replied = rc.bool_or("replied", false)?
+    rec.constraints = decode_str_list(rc, "constraints")?
+    rec.verified = decode_str_list(rc, "verified")?
+    rec.pending = decode_str_list(rc, "pending")?
+    rec.denied = decode_str_list(rc, "denied")?
+    rec
+}
+
+priv fn decode_str_list(obj: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = Vec.new()
+    if obj.opt_field(key)? is .Some(arr) {
+        if arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if c.next_elem()? is .Some(el) {
+                    if el.kind()? == .Str { out.push(el.as_str()?) }
+                } else {
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn decode_message(mc: std.json.Cursor) -> agent_harness.contracts.Message fails { std.json.Bad } {
+    let uuid = mc.str_or("uuid", "")?
+    let role = agent_harness.contracts.Role.from_str(mc.str_or("role", "user")?)
+    let ts = mc.str_or("timestamp", "")?
+    let stop_reason = mc.str_or("stop_reason", "")?
+    let model = mc.str_or("model", "")?
+    let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    if mc.opt_field("content")? is .Some(arr) {
+        if arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if c.next_elem()? is .Some(el) {
+                    if el.kind()? == .Object {
+                        if el.opt_field("tool_use_id")? is .Some(_) {
+                            blocks.push(.ToolResult {
+                                tool_use_id: el.str_or("tool_use_id", "")?,
+                                content: el.str_or("content", "")?,
+                                is_error: el.bool_or("is_error", false)?,
+                            })
+                        } else if el.opt_field("name")? is .Some(_) {
+                            let inp = if el.opt_field("input")? is .Some(ic) {
+                                let raw_bytes = ic.raw()?
+                                try { std.text.from_utf8_slice(raw_bytes)? } catch { std.Malformed { .. } => "{}" }
+                            } else {
+                                "{}"
+                            }
+                            blocks.push(.ToolUse {
+                                id: el.str_or("id", "")?,
+                                name: el.str_or("name", "")?,
+                                input_json: inp,
+                            })
+                        } else if el.opt_field("thinking")? is .Some(_) {
+                            blocks.push(.Thinking {
+                                thinking: el.str_or("thinking", "")?,
+                                signature: el.str_or("signature", "")?,
+                            })
+                        } else if el.opt_field("text")? is .Some(tc) {
+                            blocks.push(.Text { text: tc.as_str()? })
+                        }
+                    }
+                } else {
+                    break
+                }
+            }
+        }
+    }
+    agent_harness.contracts.Message { uuid, role, content: blocks, timestamp: ts, stop_reason, model }
+}

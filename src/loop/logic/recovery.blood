@@ -1,0 +1,86 @@
+namespace agent_harness.loop
+
+pub fn attempt_recovery(
+    params: QueryParams,
+    mut state: LoopState,
+    cfg: LoopConfig,
+    err: agent_harness.contracts.LlmError,
+) -> agent_harness.contracts.LlmTurnResponse needs {
+    agent_harness.contracts.LlmProvider,
+    agent_harness.contracts.CancelToken,
+    agent_harness.contracts.EventSink,
+} fails { agent_harness.contracts.LlmError } {
+    let current_err = err.clone()
+    loop {
+        if agent_harness.contracts.CancelToken.is_cancelled() {
+            fail .Transport { detail: "cancelled" }
+        }
+        if state.max_output_tokens_recovery_count >= cfg.max_output_tokens_recovery {
+            fail .Provider { detail: "recovery failed after ${state.max_output_tokens_recovery_count} attempts: ${current_err.detail()}" }
+        }
+        match current_err {
+            .MaxOutputTokens { .. } => {
+                state.max_output_tokens_recovery_count = state.max_output_tokens_recovery_count + 1u64
+                let next_limit = if state.max_output_tokens_override == 0u64 {
+                    DEFAULT_MAX_OUTPUT_TOKENS * 2u64
+                } else {
+                    state.max_output_tokens_override * 2u64
+                }
+                if next_limit > MAX_OUTPUT_TOKENS_CAP {
+                    next_limit = MAX_OUTPUT_TOKENS_CAP
+                }
+                state.max_output_tokens_override = next_limit
+                agent_harness.contracts.EventSink.emit(.Message {
+                    message: agent_harness.contracts.Message.text_msg(
+                        .System,
+                        "[Recovering: increasing output token limit to ${next_limit}]",
+                    ),
+                })
+            },
+            .PromptTooLong { .. } => {
+                state.max_output_tokens_recovery_count = state.max_output_tokens_recovery_count + 1u64
+                if state.reactive_compactions >= MAX_REACTIVE_COMPACTIONS {
+                    fail .Provider { detail: "already attempted compaction ${state.reactive_compactions} times" }
+                }
+                state.reactive_compactions = state.reactive_compactions + 1u64
+                let outcome = try {
+                    compact_after_refusal(mut state, cfg, params.model)?
+                } catch {
+                    agent_harness.contracts.HarnessError { message } => {
+                        fail .Provider { detail: "reactive context compaction failed: ${message}" }
+                    },
+                }
+                if !outcome.changed() {
+                    fail .Provider { detail: "reactive context compaction did not reduce the prompt" }
+                }
+                agent_harness.contracts.EventSink.emit(.ContextCompacted {
+                    messages: outcome.messages.clone(),
+                    removed_count: outcome.removed_count,
+                    notice: outcome.notice.clone(),
+                })
+                if !outcome.cleared_sigs.is_empty() {
+                    state.executed_tools = drop_cleared_tool_signatures(state.executed_tools, outcome.cleared_sigs)
+                }
+            },
+            _ => {
+                fail current_err.clone()
+            },
+        }
+        let req = build_llm_request(params, state)
+        let retry_res = try {
+            agent_harness.contracts.LlmProvider.stream(req)?
+        } catch {
+            agent_harness.contracts.LlmError.PromptTooLong { detail } => {
+                current_err = .PromptTooLong { detail }
+                continue
+            },
+            agent_harness.contracts.LlmError.MaxOutputTokens { detail } => {
+                current_err = .MaxOutputTokens { detail }
+                continue
+            },
+            agent_harness.contracts.LlmError.Transport { detail } => fail .Transport { detail },
+            agent_harness.contracts.LlmError.Provider { detail } => fail .Provider { detail },
+        }
+        return retry_res
+    }
+}

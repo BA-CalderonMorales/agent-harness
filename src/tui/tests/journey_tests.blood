@@ -1,0 +1,206 @@
+namespace agent_harness.tui
+
+priv fn assert_frame_bounds(st: TuiState, sz: Size) {
+    let frame = render_frame(st, sz)
+    let lines = frame.split("\r\n")
+    assert lines.len() == sz.rows
+    for ln in lines {
+        let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+        assert visible_width(clean) <= sz.cols
+    }
+}
+
+test "frame invariant holds across all 5 tabs and all overlays at 40x15, 80x24, 120x30" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    let st = new_tui_state(cfg, "/home/developer/very/deep/workspace/agent-harness", true, Size { cols: 80u64, rows: 24u64 })
+    st.git_branch = "feat/blood-rewrite"
+    let _ = apply_command(mut st, "/demo")
+
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+
+    for sz in sizes {
+        let vi: u64 = 0u64
+        loop {
+            if vi >= 5u64 { break }
+            st.overlay = .None
+            switch_view(mut st, View.from_index(vi))
+            assert_frame_bounds(st, sz)
+            vi = vi + 1u64
+        }
+        st.overlay = .Help { scroll: 0u64 }
+        assert_frame_bounds(st, sz)
+        st.overlay = .Palette { state: PaletteState { query: "m", selected: 0u64 } }
+        assert_frame_bounds(st, sz)
+        st.overlay = .ProviderPicker { state: PickerState { title: "Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+        assert_frame_bounds(st, sz)
+        st.overlay = .Approval { state: ApprovalDialogState {
+            cmd: agent_harness.contracts.CommandInfo { id: "1", tool_name: "bash", display_name: "bash", command: "rm -rf tmp/cache", description: "remove temp dir", is_destructive: true },
+        } }
+        assert_frame_bounds(st, sz)
+    }
+}
+
+test "end-to-end TUI user journey across tabs, mode ring, autocomplete, logs, settings, palette" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    assert st.view == .Home
+
+    // Home -> Chat (2)
+    let _ = step_key(mut st, .Char { text: "2" })
+    assert st.view == .Chat
+    assert st.mode == .Insert
+
+    // Shift+Tab cycles manual -> auto -> plan -> chat -> manual
+    st.agent_mode = .Manual
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Auto
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Plan
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Chat
+    let _ = step_key(mut st, .ShiftTab); assert st.agent_mode == .Manual
+
+    // Slash autocomplete: /them + Tab -> /theme
+    let _ = step_key(mut st, .Char { text: "/" })
+    let _ = step_key(mut st, .Char { text: "t" })
+    let _ = step_key(mut st, .Char { text: "h" })
+    let _ = step_key(mut st, .Tab)
+    assert st.editor.text.starts_with("/theme")
+
+    // Apply theme directly
+    st.editor.text = "/theme ember"
+    st.editor.cursor = st.editor.text.len()
+    let _ = step_key(mut st, .Enter)
+    assert st.theme_name == "ember"
+
+    // Run /demo -> populates Chat and Logs
+    st.editor.text = "/demo"
+    st.editor.cursor = 5u64
+    let _ = step_key(mut st, .Enter)
+    assert st.audit_log.len() == 4u64
+
+    // Normal mode -> toggle tool collapse -> Logs tab + inspect detail
+    let _ = step_key(mut st, .Esc)
+    assert st.mode == .Normal
+    assert st.tools_collapsed
+    let _ = step_key(mut st, .Char { text: "t" })
+    assert !st.tools_collapsed
+
+    let _ = step_key(mut st, .Char { text: "5" })
+    assert st.view == .Logs
+    let _ = step_key(mut st, .Enter)
+    assert st.logs_detail_open
+    let _ = step_key(mut st, .Esc)
+    assert !st.logs_detail_open
+
+    // Settings tab toggle
+    let _ = step_key(mut st, .Char { text: "6" })
+    assert st.view == .Settings
+    let rm_idx: u64 = 8u64
+    st.settings_cursor = rm_idx
+    let _ = step_key(mut st, .Enter)
+    assert st.reduced_motion
+
+    // Command palette + Help + back to Home
+    let _ = step_key(mut st, .CtrlP)
+    assert st.overlay is .Palette { .. }
+    let _ = step_key(mut st, .Esc)
+    assert st.overlay is .None
+    let _ = step_key(mut st, .Char { text: "?" })
+    assert st.overlay is .Help { .. }
+    let _ = step_key(mut st, .Esc)
+    let _ = step_key(mut st, .Char { text: "1" })
+    assert st.view == .Home
+}
+
+test "approval dialog supports Approve, ApproveAll, Reject, and Reject+Suggest" {
+    let cmd = agent_harness.contracts.CommandInfo { id: "c1", tool_name: "bash", display_name: "bash", command: "echo ok", is_destructive: true }
+    let a1 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a1, .Char { text: "a" }) == .Some((.Approve, ""))
+
+    let a2 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a2, .Char { text: "2" }) == .Some((.ApproveAll, ""))
+
+    let a3 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a3, .Esc) == .Some((.Reject, ""))
+
+    let a4 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a4, .Char { text: "R" }).is_none()
+    assert a4.suggest_mode
+    let _ = step_approval_key(mut a4, .Char { text: "u" })
+    let _ = step_approval_key(mut a4, .Char { text: "s" })
+    let _ = step_approval_key(mut a4, .Char { text: "e" })
+    assert step_approval_key(mut a4, .Enter) == .Some((.Reject, "use"))
+}
+
+test "reduced motion renders identical consecutive frames" {
+    let cfg = agent_harness.config.default_config()
+    cfg.reduced_motion = true
+    let st = new_tui_state(cfg, "/repo", true, Size { cols: 80u64, rows: 24u64 })
+    let f1 = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    let f2 = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert f1 == f2
+}
+
+test "host-effect slash commands emit RunSlash from Chat and Palette" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    let cmds: Vec<str> = Vec.new()
+    cmds.push("/diff"); cmds.push("/export"); cmds.push("/diagnose")
+    cmds.push("/doctor"); cmds.push("/compact"); cmds.push("/commit test msg")
+    for c in cmds {
+        st.editor.text = c.clone()
+        st.editor.cursor = c.len()
+        let act = step_key(mut st, .Enter)
+        assert act == .Some(.RunSlash { raw: c.clone() })
+    }
+    let _ = step_key(mut st, .CtrlP)
+    st.overlay = .Palette { state: PaletteState { query: "/diff", selected: 0u64 } }
+    assert step_key(mut st, .Enter) == .Some(.RunSlash { raw: "/diff" })
+}
+
+test "Home and Sessions load, export, delete confirm/cancel, and refuse active" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    st.saved_sessions.push(SessionListItem { id: "tui-session", path: "/s/active.jsonl", model: "m", turns: 1u64, msg_count: 2u64, updated_at: "" })
+    st.saved_sessions.push(SessionListItem { id: "old-session", path: "/s/old.jsonl", model: "m", turns: 3u64, msg_count: 6u64, updated_at: "" })
+
+    // Home export & load
+    assert step_key(mut st, .Char { text: "e" }) == .Some(.ExportSession)
+    st.home_cursor = 5u64
+    assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/s/old.jsonl" })
+
+    // Sessions tab: refuse deleting active, cancel delete on 'n', confirm on 'y'
+    switch_view(mut st, .Sessions)
+    st.sessions_cursor = 0u64
+    assert step_key(mut st, .Char { text: "d" }).is_none()
+    assert st.sessions_delete_confirm.is_none()
+
+    st.sessions_cursor = 1u64
+    assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/s/old.jsonl" })
+    let _ = step_key(mut st, .Char { text: "d" })
+    assert st.sessions_delete_confirm == .Some(1u64)
+    let _ = step_key(mut st, .Char { text: "n" })
+    assert st.sessions_delete_confirm.is_none()
+    let _ = step_key(mut st, .Char { text: "d" })
+    assert step_key(mut st, .Char { text: "y" }) == .Some(.DeleteSession { path: "/s/old.jsonl" })
+}
+
+test "handle_export writes redacted transcript to MemFs" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/repo")?
+        std.sys.Env.TestControl.set("HOME", "/home/alice")
+        let cfg = agent_harness.config.default_config()
+        cfg.api_key = "supersecretkey99"
+        let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+        st.session.add_message(move agent_harness.contracts.Message.with_id(.User, "u1", "token supersecretkey99 in /home/alice/repo"), "")
+        let out_path = handle_export(mut st, "markdown report.md")
+        assert out_path == "/repo/report.md"
+        let saved = std.sys.Fs.read_text(out_path)?
+        assert !saved.contains("supersecretkey99")
+        assert saved.contains("<redacted>")
+        assert saved.contains("~/repo")
+    }
+}

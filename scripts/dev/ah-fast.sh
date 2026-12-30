@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/env bash
+#!/usr/bin/env bash
 #
 # ah-fast: Run agent-harness with local Ollama LLM (Gemma 2B for speed)
 #
@@ -61,10 +61,9 @@ fi
 log "Using fast local model: $FAST_MODEL"
 
 # Build if needed
-if [[ ! -f "$BINARY" ]] || [[ "$PROJECT_ROOT/cmd/agent-harness/main.go" -nt "$BINARY" ]]; then
+if [[ ! -f "$BINARY" ]] || [[ "$PROJECT_ROOT/src/app/main.blood" -nt "$BINARY" ]]; then
     log "Building agent-harness..."
-    cd "$PROJECT_ROOT"
-    go build -ldflags "-X main.Version=fast-dev" -o "$BINARY" ./cmd/agent-harness
+    make -C "$PROJECT_ROOT" build
     log "Build complete"
 fi
 

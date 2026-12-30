@@ -107,13 +107,8 @@ Use this when one part of the system works and another doesn't.
 ### Example
 
 ```bash
-# What was done in agent-harness chat fix
-grep -n "SetDelegate" internal/tui/*.go
-
-# Results:
-# app.go:98  sessionsModel.SetDelegate(delegate) ✓
-# app.go:103 settingsModel.SetDelegate(delegate) ✓
-# NO chatModel.SetDelegate() call ✗
+# Inspect state transitions and rendering paths in src/tui/
+rg -n "step_key|render_frame" src/tui/
 ```
 
 ---
@@ -143,20 +138,18 @@ For async/event-driven systems, trace the complete message flow.
 
 ---
 
-## Pattern 4: Nil Check Audit
+## Pattern 4: Effect Boundary and Swallow Audit
 
-Common in Go: interfaces and pointers that are never initialized.
+Verify effect signatures and error handling across `src/`.
 
 ### Quick Audit
 
 ```bash
-# Find all delegate/interface fields
-grep -rn "delegate\|handler\|callback" --include="*.go" | grep -v "_test.go"
+# Check explicit effect boundaries
+rg -n "needs \{|fails \{" src/
 
-# Find where they're set
-grep -rn "SetDelegate\|SetHandler" --include="*.go"
-
-# Compare lists - any set without corresponding field?
+# Find silent catch arms
+rg -n "catch \{" src/
 ```
 
 ---
@@ -197,17 +190,13 @@ done
 echo "$PATH" | tr ':' '\n' | nl
 ```
 
-### Common Shadow Locations (Termux)
-- `$HOME/buckets/usr/bin/` - Often added to PATH before `$PREFIX/bin`
-- `$HOME/.local/bin/` - User-local installs
-- `$HOME/` - Direct home directory copies
+### Common Shadow Locations
+- `~/.local/bin/` - User-local installs
+- `/usr/local/bin/` - System-wide installs
+- `$PWD/agent-harness` - Stray local binaries
 
 ### Fix
-Remove shadowing binaries, keep only canonical location:
-```bash
-# Canonical Termux location
-$PREFIX/bin/agent-harness
-```
+Remove shadowing binaries, keep one canonical install location (for example `~/.local/bin/agent-harness`).
 
 ---
 
@@ -225,9 +214,9 @@ Add new patterns here as we discover them:
 
 ### ❌ Symptom Patching
 
-```go
+```blood
 // Don't do this:
-if response == "" {
+if response.is_empty() {
     response = "No response"  // Hides the real bug
 }
 ```

@@ -1,0 +1,337 @@
+namespace agent_harness.tui
+
+pub fn render_help_overlay(scroll: u64, size: Size, p: Palette) -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("  ${paint(p, .BoldPrimary, "Keyboard Shortcuts")}")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Views (Normal mode)")}")
+    lines.push("    1 / 2 / 3 / 4 / 5 / 6  Home · Chat · Projects · Sessions · Logs · Settings")
+    lines.push("    Tab / Shift+Tab        Cycle views")
+    lines.push("    m (Home/Chat/Sessions) Store chat in a project")
+    lines.push("    / , p (Sessions)       Search sessions · filter by project")
+    lines.push("    c , e (Projects)       New chat in project · edit description")
+    lines.push("    f (Logs)               Cycle audit filter (all / errors / tool runs)")
+    lines.push("    r (Settings)           Reset selected setting to default")
+    lines.push("    ?                      Toggle this help")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Global")}")
+    lines.push("    Ctrl+P / :          Open command palette")
+    lines.push("    Ctrl+R              Cycle reasoning effort (low/medium/high)")
+    lines.push("    Ctrl+C              Clear input (press again to quit)")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Chat & Composer")}")
+    lines.push("    i / / / @           Insert mode · slash commands · @file mentions")
+    lines.push("    Type + Enter (live) Steer conversation mid-turn in any mode")
+    lines.push("    Alt+Enter / Ctrl+J  Insert newline (bracketed paste supported)")
+    lines.push("    Ctrl+A / Ctrl+E     Jump to start / end of current line")
+    lines.push("    Ctrl+W / K / U      Delete word back · kill to end · kill to start")
+    lines.push("    Alt+← / Alt+→       Jump by word (Ctrl+← / Ctrl+→ also supported)")
+    lines.push("    Shift+Tab (Insert)  Cycle agent mode (manual → auto → plan → chat)")
+    lines.push("    Up / Down / Tab     Navigate & complete /command or @file dropdown")
+    lines.push("    PageUp / PageDown   Scroll transcript (G jumps to bottom)")
+    lines.push("    t / e / [ / ] (Nav) Collapse tools · expand · step tool/reasoning")
+    lines.push("    j / k / g / G       Scroll transcript")
+    lines.push("    Esc                 Stop / return to normal mode")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Approval Dialog (Review beat)")}")
+    lines.push("    1 / a   Approve     2 / A   Approve Similar")
+    lines.push("    3 / r   Reject      4 / R   Reject + Suggest")
+    lines.push("    5 / s   Approve Session (auto-approve all for this session)")
+    lines.push("    j / k   Scroll cmd  Esc     Reject")
+    let out = slice_with_footer(lines, scroll, size.inner_height(), "  ${paint(p, .Dim, "j/k scroll · esc / q / ? close")}")
+    wrap_frame(out, size, p)
+}
+
+pub fn render_palette_overlay(st: PaletteState, size: Size, p: Palette) -> str {
+    let matches = agent_harness.commands.filter_commands(st.query)
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, "Command Palette")}")
+    out.push("  ${paint(p, .Accent, "›")} ${st.query}")
+    out.push(titled_rule("", "${matches.len()} commands", size.inner_width(), p))
+    let max_rows = if size.inner_height() > 5u64 { size.inner_height() - 5u64 } else { 1u64 }
+    let i: u64 = 0u64
+    loop {
+        if i >= matches.len() || i >= max_rows { break }
+        let c = matches[i]
+        let sel = i == (if matches.is_empty() { 0u64 } else { st.selected % matches.len() })
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let nm = if sel { paint(p, .BoldAccent, c.name) } else { paint(p, .Info, c.name) }
+        out.push(clip_to_width("${lead}${nm}  ${paint(p, .Dim, c.description)}", size.inner_width()))
+        i = i + 1u64
+    }
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "type to filter · up/down move · enter run · esc close")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn filtered_picker_items(st: PickerState) -> Vec<str> {
+    if st.filter.trim().is_empty() {
+        return st.items.clone()
+    }
+    let q = lower_ascii_str(st.filter.trim())
+    let out: Vec<str> = Vec.new()
+    for item in st.items {
+        if lower_ascii_str(item).contains(q) {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+priv fn lower_ascii_str(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn render_picker_overlay(
+    st: PickerState,
+    hw: agent_harness.hardware.HardwareProfile,
+    provider: str,
+    size: Size,
+    p: Palette,
+) -> str {
+    let out: Vec<str> = Vec.new()
+    let is_model = st.title.starts_with("Select Model")
+    let iw = size.inner_width()
+    out.push(clip_to_width("  ${paint(p, .BoldPrimary, st.title)}", iw))
+    if is_model {
+        out.push("  ${paint(p, .Dim, "Filter:")} ${st.filter}${paint(p, .Primary, "▍")}")
+    } else {
+        out.push("")
+    }
+    let visible = filtered_picker_items(st)
+    let hdr_rows: u64 = 3u64
+    let fit_card_rows: u64 = if is_model && size.inner_height() >= 10u64 { 3u64 } else { 0u64 }
+    let list_max = if size.inner_height() > hdr_rows + fit_card_rows + 1u64 {
+        size.inner_height() - hdr_rows - fit_card_rows - 1u64
+    } else {
+        1u64
+    }
+    let focused_model = ""
+    if visible.is_empty() {
+        out.push("    ${paint(p, .Dim, "No matching items.")}")
+    } else {
+        let sel_idx = st.selected % visible.len()
+        focused_model = visible[sel_idx].clone()
+        let start = if visible.len() > list_max && sel_idx >= list_max {
+            sel_idx + 1u64 - list_max
+        } else {
+            0u64
+        }
+        let i = start
+        let shown: u64 = 0u64
+        loop {
+            if i >= visible.len() || shown >= list_max { break }
+            let sel = i == sel_idx
+            let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+            let lbl = if sel { paint(p, .BoldAccent, visible[i]) } else { visible[i].clone() }
+            if is_model && iw >= 52u64 {
+                let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, visible[i])
+                let b_role = if fit.tier == "best" { Role.Success } else if fit.tier == "tight" { Role.Warning } else if fit.tier == "fast" { Role.Info } else { Role.Muted }
+                let badge_s = paint(p, b_role, fit.badge)
+                let left_s = "${lead}${lbl}"
+                let lw = visible_width(left_s)
+                let bw = visible_width(badge_s)
+                if lw + bw + 4u64 <= iw {
+                    out.push("${left_s}${spaces(iw - lw - bw - 2u64)}${badge_s}")
+                } else {
+                    out.push(clip_to_width("${left_s}  ${badge_s}", iw))
+                }
+            } else {
+                out.push(clip_to_width("${lead}${lbl}", iw))
+            }
+            i = i + 1u64
+            shown = shown + 1u64
+        }
+    }
+    if fit_card_rows > 0u64 {
+        loop {
+            if out.len() + fit_card_rows + 1u64 >= size.inner_height() { break }
+            out.push("")
+        }
+        out.push("  ${paint(p, .Border, repeat_char("─", if iw > 4u64 { iw - 4u64 } else { 8u64 }))}")
+        if !focused_model.is_empty() {
+            let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, focused_model)
+            let b_role = if fit.tier == "best" { Role.Success } else if fit.tier == "tight" { Role.Warning } else { Role.Info }
+            out.push(clip_to_width("  ${paint(p, .Dim, "Laptop:")} ${hw.short_summary()}  ·  ${paint(p, b_role, fit.badge)}", iw))
+            out.push(clip_to_width("  ${paint(p, .Dim, clip_ellipsis(fit.reason, if iw > 4u64 { iw - 4u64 } else { 8u64 }))}", iw))
+        } else {
+            out.push(clip_to_width("  ${paint(p, .Dim, agent_harness.hardware.hardware_tier_guidance(hw, provider))}", iw))
+            out.push("")
+        }
+    }
+    let hint = if is_model {
+        "type to filter · up/down move · enter select · esc cancel"
+    } else {
+        "j/k move · enter select · esc cancel"
+    }
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, hint)}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_project_picker_overlay(
+    store: agent_harness.projects.ProjectStore,
+    target_label: str,
+    selected: u64,
+    size: Size,
+    p: Palette,
+) -> str {
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, "Store Chat in Project")}")
+    out.push("  ${paint(p, .Dim, "chat: ${clip_ellipsis(target_label, if size.inner_width() > 10u64 { size.inner_width() - 10u64 } else { 10u64 })}")}")
+    out.push("")
+    let total = store.projects.len() + 1u64
+    let sel_i = selected % total
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        let proj = store.projects[i]
+        let sel = i == sel_i
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let lbl = if sel { paint(p, .BoldAccent, proj.name) } else { proj.name.clone() }
+        out.push(clip_to_width("${lead}${lbl}  ${paint(p, .Dim, "(${proj.session_ids.len()} chats)")}", size.inner_width()))
+        i = i + 1u64
+    }
+    let new_sel = sel_i == store.projects.len()
+    let nlead = if new_sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+    let nlbl = if new_sel { paint(p, .BoldAccent, "+ Create new project…") } else { paint(p, .Info, "+ Create new project…") }
+    out.push("${nlead}${nlbl}")
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "j/k move · enter store · esc cancel")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_project_input_overlay(mode: str, buf: str, size: Size, p: Palette) -> str {
+    let title = if mode == "rename" { "Rename Project" } else if mode == "describe" { "Edit Project Description" } else { "New Project" }
+    let label = if mode == "describe" { "Description:" } else { "Name:" }
+    let hint = if mode == "describe" { "enter save (empty clears) · esc cancel" } else { "enter save · esc cancel" }
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, title)}")
+    out.push("")
+    out.push("  ${paint(p, .Dim, label)} ${buf}${paint(p, .Primary, "▍")}")
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, hint)}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) -> str {
+    let iw = size.inner_width()
+    let out: Vec<str> = Vec.new()
+    let warn = if st.cmd.is_destructive { paint(p, .Error, " [destructive]") } else { "" }
+    out.push("  ${paint(p, .BoldAccent, "Review beat")}  ${paint(p, .Warning, "· waits here until you approve")}${warn}")
+    out.push(titled_rule(paint(p, .Info, st.cmd.tool_name), "", iw, p))
+
+    let detail_lines: Vec<str> = Vec.new()
+    let wrap_w = if iw > 6u64 { iw - 6u64 } else { 12u64 }
+    if !st.cmd.description.is_empty() && st.cmd.description != st.cmd.command {
+        for dl in wrap_plain_lines(st.cmd.description, wrap_w) {
+            detail_lines.push("  ${paint(p, .Dim, dl)}")
+        }
+    }
+    if !st.cmd.preview.is_empty() {
+        detail_lines.push("")
+        for raw_ln in st.cmd.preview.lines() {
+            for ln in wrap_plain_lines(raw_ln, wrap_w) {
+                let styled = if ln.starts_with("+ ") {
+                    paint(p, .Success, ln)
+                } else if ln.starts_with("- ") {
+                    paint(p, .Error, ln)
+                } else if ln.starts_with("$ ") {
+                    paint(p, .BoldAccent, ln)
+                } else if ln.starts_with("Delete file:") {
+                    paint(p, .Error, ln)
+                } else if ln.starts_with("Write ") || ln.starts_with("Edit ") {
+                    paint(p, .Info, ln)
+                } else {
+                    ln.clone()
+                }
+                detail_lines.push("  ${styled}")
+            }
+        }
+    } else {
+        for raw_ln in st.cmd.command.lines() {
+            for ln in wrap_plain_lines(raw_ln, wrap_w) {
+                detail_lines.push("  ${ln}")
+            }
+        }
+    }
+    if st.cmd.tool_name == "bash" || st.cmd.tool_name == "BashTool" || st.cmd.tool_name == "shell" {
+        let risk = assess_bash_risk(st.cmd.command)
+        if !risk.is_empty() {
+            detail_lines.push("")
+            let r_role = if risk.starts_with("HIGH") { Role.Error } else { Role.Warning }
+            detail_lines.push("  ${paint(p, r_role, risk)}")
+        }
+    }
+    let detail_max = if size.inner_height() > 10u64 { size.inner_height() - 10u64 } else { 2u64 }
+    let d_i = if st.scroll < detail_lines.len() { st.scroll } else { 0u64 }
+    let shown: u64 = 0u64
+    loop {
+        if d_i >= detail_lines.len() || shown >= detail_max { break }
+        out.push(clip_to_width(detail_lines[d_i], iw))
+        d_i = d_i + 1u64
+        shown = shown + 1u64
+    }
+    loop {
+        if out.len() + 7u64 >= size.inner_height() { break }
+        out.push("")
+    }
+    out.push(titled_rule("", "", iw, p))
+    if st.suggest_mode {
+        out.push("  ${paint(p, .BoldAccent, "Tell the agent what to do instead:")}")
+        out.push("  ${paint(p, .Accent, "›")} ${st.suggest_buf}")
+        let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "enter send suggestion · esc back")}")
+        return wrap_frame(final_rows, size, p)
+    }
+    push_opt(mut out, p, st.selected == 0u64, "1 [a]", "Approve", "Run this command once", false)
+    push_opt(mut out, p, st.selected == 1u64, "2 [A]", "Approve Similar", "Always run this exact command", false)
+    push_opt(mut out, p, st.selected == 2u64, "3 [r]", "Reject", "Skip this command", true)
+    push_opt(mut out, p, st.selected == 3u64, "4 [R]", "Reject + Suggest", "Tell the agent what to do instead", true)
+    push_opt(mut out, p, st.selected == 4u64, "5 [s]", "Approve Session", "Auto-approve all commands for this session", false)
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "1-5 or a/A/r/R/s · up/down + enter · j/k scroll · esc reject")}")
+    wrap_frame(final_rows, size, p)
+}
+
+priv fn push_opt(mut out: Vec<str>, p: Palette, sel: bool, key: str, label: str, desc: str, danger: bool) {
+    let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+    let lr = if danger { Role.Error } else { Role.Success }
+    let lbl = if sel { paint(p, lr, label) } else { label.clone() }
+    out.push("${lead}${paint(p, .Info, key)}  ${lbl}  ${paint(p, .Dim, desc)}")
+}
+
+pub fn assess_bash_risk(cmd: str) -> str {
+    let lower = lower_ascii_str(cmd)
+    if lower.contains("rm -rf") || lower.contains("sudo ") || lower.contains("git push --force")
+        || lower.contains("git reset --hard") || lower.contains("chmod 777")
+        || lower.contains("mkfs") || lower.contains("dd if=") {
+        return "HIGH RISK — destructive or privileged shell command"
+    }
+    if lower.contains("rm ") || lower.contains("mv ") || lower.contains("git checkout")
+        || lower.contains("git reset") || lower.contains("git commit")
+        || lower.contains("chmod ") || lower.contains("chown ") {
+        return "MEDIUM RISK — modifies workspace or git state"
+    }
+    ""
+}
+
+priv fn slice_with_footer(lines: Vec<str>, scroll: u64, ih: u64, footer: str) -> Vec<str> {
+    if ih <= 1u64 { return lines.clone() }
+    let max_body = ih - 1u64
+    let res: Vec<str> = Vec.new()
+    let i = if scroll < lines.len() { scroll } else { 0u64 }
+    loop {
+        if i >= lines.len() || res.len() >= max_body { break }
+        res.push(lines[i].clone())
+        i = i + 1u64
+    }
+    loop {
+        if res.len() >= max_body { break }
+        res.push("")
+    }
+    res.push(footer.clone())
+    res
+}

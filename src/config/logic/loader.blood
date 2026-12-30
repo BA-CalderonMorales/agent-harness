@@ -1,0 +1,318 @@
+namespace agent_harness.config
+
+// Precedence order matches Go internal/core/config/layered.go:
+// project defaults < user settings < local overrides < environment variables.
+pub fn discover(cwd: str, config_home: str) -> Vec<ConfigEntry> {
+    let entries: Vec<ConfigEntry> = Vec.new()
+    entries.push(ConfigEntry { source: .Project, path: std.path.join(cwd, "agent-harness.yml") })
+    entries.push(ConfigEntry { source: .Project, path: std.path.join(cwd, ".agent-harness.yml") })
+    entries.push(ConfigEntry { source: .Project, path: std.path.join(cwd, ".agent-harness/settings.json") })
+    entries.push(ConfigEntry { source: .User, path: std.path.join(config_home, "settings.json") })
+    entries.push(ConfigEntry { source: .Local, path: std.path.join(cwd, ".agent-harness/settings.local.json") })
+    entries
+}
+
+pub fn load(cwd: str, config_home: str) -> LayeredConfig needs { std.sys.Fs, std.sys.Env } fails { agent_harness.contracts.HarnessError } {
+    let cfg = default_config()
+    let entries = discover(cwd, config_home)
+    for entry in entries {
+        let exists = try { std.sys.Fs.exists(entry.path)? } catch { std.sys.IoError { .. } => false }
+        if !exists {
+            continue
+        }
+        let text = try {
+            std.sys.Fs.read_text(entry.path)?
+        } catch {
+            std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to read ${entry.path}"),
+            std.Malformed { .. } => fail agent_harness.contracts.harness_err("invalid UTF-8 in ${entry.path}"),
+        }
+        let layer = parse_config_file(entry.path, text)?
+        apply_raw_layer(mut cfg, layer)
+        cfg.loaded_entries.push(entry.clone())
+    }
+    apply_env_overrides(mut cfg)
+    finalize_config(mut cfg)
+    cfg
+}
+
+pub fn load_ro(cwd: str, config_home: str) -> LayeredConfig needs { agent_harness.contracts.ReadOnlyHost } fails { agent_harness.contracts.HarnessError } {
+    let cfg = default_config()
+    let entries = discover(cwd, config_home)
+    for entry in entries {
+        if !agent_harness.contracts.ReadOnlyHost.exists(entry.path) {
+            continue
+        }
+        if agent_harness.contracts.ReadOnlyHost.read_text(entry.path) is .Some(text) {
+            let layer = parse_config_file(entry.path, text)?
+            apply_raw_layer(mut cfg, layer)
+            cfg.loaded_entries.push(entry.clone())
+        }
+    }
+    apply_env_overrides_ro(mut cfg)
+    finalize_config(mut cfg)
+    cfg
+}
+
+priv fn finalize_config(mut cfg: LayeredConfig) {
+    let provider_env = cfg.provider_pinned
+    let endpoint_env = cfg.endpoint_pinned
+    if cfg.endpoint_url.is_empty() || (provider_env && !endpoint_env) {
+        cfg.endpoint_url = default_endpoint_for_provider(cfg.provider)
+    }
+    if cfg.model.is_empty() {
+        cfg.model = default_model_for_provider(cfg.provider)
+    }
+    if cfg.endpoint_url.is_empty() {
+        cfg.endpoint_url = default_endpoint_for_provider(cfg.provider)
+    }
+    cfg.apply_timeout_defaults()
+}
+
+pub fn apply_raw_layer(mut cfg: LayeredConfig, layer: RawConfigLayer) {
+    apply_str_field(layer.strings, "provider", mut cfg.provider, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "api_key", mut cfg.api_key, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "model", mut cfg.model, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "runtime", mut cfg.runtime, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "model_path", mut cfg.model_path, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "endpoint_url", mut cfg.endpoint_url, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "workspace_path", mut cfg.workspace_path, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "local_server_command", mut cfg.server_command, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "persona", mut cfg.persona, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "tagline", mut cfg.tagline, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "theme", mut cfg.theme, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "session_dir", mut cfg.session_dir, mut cfg.layer_keys)
+    apply_str_field(layer.strings, "execution_mode", mut cfg.execution_mode, mut cfg.layer_keys)
+
+    if layer.strings.lookup("reasoning_effort") is .Some(eff) {
+        if eff == "low" || eff == "medium" || eff == "high" {
+            cfg.effort = eff
+            cfg.layer_keys.insert("reasoning_effort")
+        }
+    }
+    if layer.strings.lookup("permission_mode") is .Some(pm) {
+        if try_parse_perm_mode(pm) is .Some(mode) {
+            cfg.permission_mode = mode
+            cfg.layer_keys.insert("permission_mode")
+        }
+    }
+    if layer.perm_strings.lookup("mode") is .Some(pm) {
+        if try_parse_perm_mode(pm) is .Some(mode) {
+            cfg.permission_mode = mode
+            cfg.layer_keys.insert("permissions")
+        }
+    }
+    if layer.ints.lookup("context_length") is .Some(v) {
+        cfg.context_length = v
+        cfg.layer_keys.insert("context_length")
+    }
+    if layer.ints.lookup("max_tokens") is .Some(v) {
+        cfg.max_tokens = v
+        cfg.layer_keys.insert("max_tokens")
+    }
+    if layer.floats.lookup("temperature") is .Some(v) {
+        cfg.temperature = v
+        cfg.temperature_set = true
+        cfg.layer_keys.insert("temperature")
+    }
+    if layer.bools.lookup("reduced_motion") is .Some(b) {
+        cfg.reduced_motion = b
+        cfg.layer_keys.insert("reduced_motion")
+    }
+    apply_perm_bools(layer.perm_bools, mut cfg)
+    apply_perm_bools(layer.bools, mut cfg)
+    if layer.has_always_allow {
+        cfg.always_allow = layer.always_allow.clone()
+        cfg.layer_keys.insert("always_allow")
+    }
+    if layer.has_always_deny {
+        cfg.always_deny = layer.always_deny.clone()
+        let _ = cfg.layer_keys.insert("always_deny")
+    }
+}
+
+priv fn apply_str_field(m: Map<str, str>, key: str, mut target: str, mut seen: Set<str>) {
+    if m.lookup(key) is .Some(v) && !v.is_empty() {
+        target = v.clone()
+        let _ = seen.insert(key.clone())
+    }
+}
+
+priv fn apply_perm_bools(m: Map<str, bool>, mut cfg: LayeredConfig) {
+    if m.lookup("perm_read") is .Some(b) { cfg.perm_read = b; cfg.perm_explicit = true }
+    if m.lookup("read") is .Some(b) { cfg.perm_read = b; cfg.perm_explicit = true }
+    if m.lookup("perm_write") is .Some(b) { cfg.perm_write = b; cfg.perm_explicit = true }
+    if m.lookup("write") is .Some(b) { cfg.perm_write = b; cfg.perm_explicit = true }
+    if m.lookup("perm_delete") is .Some(b) { cfg.perm_delete = b; cfg.perm_explicit = true }
+    if m.lookup("delete") is .Some(b) { cfg.perm_delete = b; cfg.perm_explicit = true }
+    if m.lookup("perm_execute") is .Some(b) { cfg.perm_execute = b; cfg.perm_explicit = true }
+    if m.lookup("execute") is .Some(b) { cfg.perm_execute = b; cfg.perm_explicit = true }
+}
+
+priv fn try_parse_perm_mode(s: str) -> Option<PermissionMode> {
+    try {
+        .Some(parse_permission_mode(s)?)
+    } catch {
+        agent_harness.contracts.HarnessError { .. } => .None,
+    }
+}
+
+priv fn first_env2(a: str, b: str) -> Option<(str, str)> needs { std.sys.Env } {
+    if std.sys.Env.var(a) is .Some(v) && !v.is_empty() { return .Some((v, a.clone())) }
+    if std.sys.Env.var(b) is .Some(v) && !v.is_empty() { return .Some((v, b.clone())) }
+    .None
+}
+
+priv fn first_env2_ro(a: str, b: str) -> Option<(str, str)> needs { agent_harness.contracts.ReadOnlyHost } {
+    if agent_harness.contracts.ReadOnlyHost.env_var(a) is .Some(v) && !v.is_empty() { return .Some((v, a.clone())) }
+    if agent_harness.contracts.ReadOnlyHost.env_var(b) is .Some(v) && !v.is_empty() { return .Some((v, b.clone())) }
+    .None
+}
+
+pub fn apply_env_overrides(mut cfg: LayeredConfig) needs { std.sys.Env } {
+    if first_env2("AH_PROVIDER", "AGENT_HARNESS_PROVIDER") is .Some((v, name)) {
+        cfg.provider = v; cfg.provider_pinned = true; cfg.env_overrides.insert("provider", name)
+    }
+    if first_env2("AH_RUNTIME", "AGENT_HARNESS_RUNTIME") is .Some((v, name)) {
+        cfg.runtime = v; cfg.runtime_pinned = true; cfg.env_overrides.insert("runtime", name)
+    }
+    if first_env2("AH_MODEL", "AGENT_HARNESS_MODEL") is .Some((v, name)) {
+        cfg.model = v; cfg.model_pinned = true; cfg.env_overrides.insert("model", name)
+    }
+    if first_env2("AH_MODEL_PATH", "AGENT_HARNESS_MODEL_PATH") is .Some((v, _)) {
+        cfg.model_path = v
+    }
+    if first_env2("AH_ENDPOINT_URL", "AGENT_HARNESS_ENDPOINT_URL") is .Some((v, name)) {
+        cfg.endpoint_url = v; cfg.endpoint_pinned = true; cfg.env_overrides.insert("endpoint_url", name)
+    }
+    apply_api_key_env(mut cfg, std.sys.Env.var("AH_API_KEY"), std.sys.Env.var("AGENT_HARNESS_API_KEY"),
+        std.sys.Env.var("OPENROUTER_API_KEY"), std.sys.Env.var("NVIDIA_API_KEY"), std.sys.Env.var("OMNIROUTE_API_KEY"))
+    apply_numeric_env(mut cfg, first_env2("AH_CONTEXT_LENGTH", "AGENT_HARNESS_CONTEXT_LENGTH"),
+        first_env2("AH_TEMPERATURE", "AGENT_HARNESS_TEMPERATURE"),
+        first_env2("AH_MAX_TOKENS", "AGENT_HARNESS_MAX_TOKENS"))
+    if first_env2("AH_WORKSPACE_PATH", "AGENT_HARNESS_WORKSPACE_PATH") is .Some((v, _)) { cfg.workspace_path = v }
+    if first_env2("AH_LOCAL_SERVER_COMMAND", "AGENT_HARNESS_LOCAL_SERVER_COMMAND") is .Some((v, _)) { cfg.server_command = v }
+    if first_env2("AH_PERSONA", "AGENT_HARNESS_PERSONA") is .Some((v, name)) {
+        cfg.persona = v; cfg.env_overrides.insert("persona", name)
+    }
+    if first_env2("AH_SESSION_DIR", "AGENT_HARNESS_SESSION_DIR") is .Some((v, name)) {
+        cfg.session_dir = v; cfg.env_overrides.insert("session_dir", name)
+    }
+    if first_env2("AH_PERMISSION_MODE", "AGENT_HARNESS_PERMISSION_MODE") is .Some((v, name)) {
+        if try_parse_perm_mode(v) is .Some(mode) {
+            cfg.permission_mode = mode; cfg.env_overrides.insert("permission_mode", name)
+        }
+    }
+    if first_env2("AH_EXECUTION_MODE", "AGENT_HARNESS_EXECUTION_MODE") is .Some((v, name)) {
+        cfg.execution_mode = v; cfg.env_overrides.insert("execution_mode", name)
+    }
+    if first_env2("AH_REDUCED_MOTION", "AGENT_HARNESS_REDUCED_MOTION") is .Some((v, name)) {
+        if parse_bool_str(v) is .Some(b) { cfg.reduced_motion = b; cfg.env_overrides.insert("reduced_motion", name) }
+    }
+    apply_perm_env(mut cfg, first_env2("AH_PERM_READ", "AGENT_HARNESS_PERM_READ"),
+        first_env2("AH_PERM_WRITE", "AGENT_HARNESS_PERM_WRITE"),
+        first_env2("AH_PERM_DELETE", "AGENT_HARNESS_PERM_DELETE"),
+        first_env2("AH_PERM_EXECUTE", "AGENT_HARNESS_PERM_EXECUTE"))
+    if first_env2("AH_STREAM_IDLE_TIMEOUT", "AGENT_HARNESS_STREAM_IDLE_TIMEOUT") is .Some((v, _)) {
+        if parse_duration_secs(v) is .Some(s) { cfg.stream_idle_secs = s; cfg.timeout_pinned = true }
+    }
+    if first_env2("AH_HTTP_TIMEOUT", "AGENT_HARNESS_HTTP_TIMEOUT") is .Some((v, _)) {
+        if parse_duration_secs(v) is .Some(s) { cfg.http_timeout_secs = s; cfg.timeout_pinned = true }
+    }
+}
+
+pub fn apply_env_overrides_ro(mut cfg: LayeredConfig) needs { agent_harness.contracts.ReadOnlyHost } {
+    if first_env2_ro("AH_PROVIDER", "AGENT_HARNESS_PROVIDER") is .Some((v, name)) {
+        cfg.provider = v; cfg.provider_pinned = true; cfg.env_overrides.insert("provider", name)
+    }
+    if first_env2_ro("AH_RUNTIME", "AGENT_HARNESS_RUNTIME") is .Some((v, name)) {
+        cfg.runtime = v; cfg.runtime_pinned = true; cfg.env_overrides.insert("runtime", name)
+    }
+    if first_env2_ro("AH_MODEL", "AGENT_HARNESS_MODEL") is .Some((v, name)) {
+        cfg.model = v; cfg.model_pinned = true; cfg.env_overrides.insert("model", name)
+    }
+    if first_env2_ro("AH_MODEL_PATH", "AGENT_HARNESS_MODEL_PATH") is .Some((v, _)) { cfg.model_path = v }
+    if first_env2_ro("AH_ENDPOINT_URL", "AGENT_HARNESS_ENDPOINT_URL") is .Some((v, name)) {
+        cfg.endpoint_url = v; cfg.endpoint_pinned = true; cfg.env_overrides.insert("endpoint_url", name)
+    }
+    apply_api_key_env(mut cfg,
+        agent_harness.contracts.ReadOnlyHost.env_var("AH_API_KEY"),
+        agent_harness.contracts.ReadOnlyHost.env_var("AGENT_HARNESS_API_KEY"),
+        agent_harness.contracts.ReadOnlyHost.env_var("OPENROUTER_API_KEY"),
+        agent_harness.contracts.ReadOnlyHost.env_var("NVIDIA_API_KEY"),
+        agent_harness.contracts.ReadOnlyHost.env_var("OMNIROUTE_API_KEY"))
+    apply_numeric_env(mut cfg, first_env2_ro("AH_CONTEXT_LENGTH", "AGENT_HARNESS_CONTEXT_LENGTH"),
+        first_env2_ro("AH_TEMPERATURE", "AGENT_HARNESS_TEMPERATURE"),
+        first_env2_ro("AH_MAX_TOKENS", "AGENT_HARNESS_MAX_TOKENS"))
+    if first_env2_ro("AH_WORKSPACE_PATH", "AGENT_HARNESS_WORKSPACE_PATH") is .Some((v, _)) { cfg.workspace_path = v }
+    if first_env2_ro("AH_LOCAL_SERVER_COMMAND", "AGENT_HARNESS_LOCAL_SERVER_COMMAND") is .Some((v, _)) { cfg.server_command = v }
+    if first_env2_ro("AH_PERSONA", "AGENT_HARNESS_PERSONA") is .Some((v, name)) {
+        cfg.persona = v; cfg.env_overrides.insert("persona", name)
+    }
+    if first_env2_ro("AH_PERMISSION_MODE", "AGENT_HARNESS_PERMISSION_MODE") is .Some((v, name)) {
+        if try_parse_perm_mode(v) is .Some(mode) {
+            cfg.permission_mode = mode; cfg.env_overrides.insert("permission_mode", name)
+        }
+    }
+    if first_env2_ro("AH_EXECUTION_MODE", "AGENT_HARNESS_EXECUTION_MODE") is .Some((v, name)) {
+        cfg.execution_mode = v; cfg.env_overrides.insert("execution_mode", name)
+    }
+    apply_perm_env(mut cfg, first_env2_ro("AH_PERM_READ", "AGENT_HARNESS_PERM_READ"),
+        first_env2_ro("AH_PERM_WRITE", "AGENT_HARNESS_PERM_WRITE"),
+        first_env2_ro("AH_PERM_DELETE", "AGENT_HARNESS_PERM_DELETE"),
+        first_env2_ro("AH_PERM_EXECUTE", "AGENT_HARNESS_PERM_EXECUTE"))
+}
+
+priv fn apply_api_key_env(mut cfg: LayeredConfig, ah: Option<str>, full: Option<str>, or_key: Option<str>, nv_key: Option<str>, omni_key: Option<str>) {
+    let explicit = (ah ?? "").is_empty() && (full ?? "").is_empty()
+    if ah is .Some(v) && !v.is_empty() { cfg.api_key = v.clone(); return }
+    if full is .Some(v) && !v.is_empty() { cfg.api_key = v.clone(); return }
+    if or_key is .Some(v) && !v.is_empty() { cfg.api_key = v.clone(); return }
+    if nv_key is .Some(v) && !v.is_empty() { cfg.api_key = v.clone(); return }
+    if cfg.provider == "omniroute" && explicit {
+        if omni_key is .Some(v) && !v.is_empty() { cfg.api_key = v.clone() }
+    }
+}
+
+priv fn apply_numeric_env(mut cfg: LayeredConfig, ctx_len: Option<(str, str)>, temp: Option<(str, str)>, max_tok: Option<(str, str)>) {
+    if ctx_len is .Some((v, name)) {
+        if try_parse_u64(v) is .Some(n) { cfg.context_length = n; cfg.env_overrides.insert("context_length", name.clone()) }
+    }
+    if temp is .Some((v, name)) {
+        if try_parse_f64(v) is .Some(f) { cfg.temperature = f; cfg.temperature_set = true; cfg.env_overrides.insert("temperature", name.clone()) }
+    }
+    if max_tok is .Some((v, name)) {
+        if try_parse_u64(v) is .Some(n) { cfg.max_tokens = n; cfg.env_overrides.insert("max_tokens", name.clone()) }
+    }
+}
+
+priv fn apply_perm_env(mut cfg: LayeredConfig, pr: Option<(str, str)>, pw: Option<(str, str)>, pd: Option<(str, str)>, pe: Option<(str, str)>) {
+    if pr is .Some((v, name)) {
+        if parse_bool_str(v) is .Some(b) { cfg.perm_read = b; cfg.perm_explicit = true; cfg.env_overrides.insert("perm_read", name.clone()) }
+    }
+    if pw is .Some((v, name)) {
+        if parse_bool_str(v) is .Some(b) { cfg.perm_write = b; cfg.perm_explicit = true; cfg.env_overrides.insert("perm_write", name.clone()) }
+    }
+    if pd is .Some((v, name)) {
+        if parse_bool_str(v) is .Some(b) { cfg.perm_delete = b; cfg.perm_explicit = true; cfg.env_overrides.insert("perm_delete", name.clone()) }
+    }
+    if pe is .Some((v, name)) {
+        if parse_bool_str(v) is .Some(b) { cfg.perm_execute = b; cfg.perm_explicit = true; cfg.env_overrides.insert("perm_execute", name.clone()) }
+    }
+}
+
+pub fn parse_duration_secs(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.is_empty() { return .None }
+    if t.ends_with("s") {
+        return try_parse_u64(t[0..(t.len() - 1u64)])
+    }
+    if t.ends_with("m") {
+        if try_parse_u64(t[0..(t.len() - 1u64)]) is .Some(n) { return .Some(n * 60u64) }
+        return .None
+    }
+    if t.ends_with("h") {
+        if try_parse_u64(t[0..(t.len() - 1u64)]) is .Some(n) { return .Some(n * 3600u64) }
+        return .None
+    }
+    try_parse_u64(t)
+}

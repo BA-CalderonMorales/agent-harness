@@ -1,0 +1,268 @@
+namespace agent_harness.tui
+
+pub fn read_key_polled(last_size: Size) -> Key needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll } {
+    let poller_opt: Option<std.sys.Poller> = try {
+        let p = std.sys.Poll.open()?
+        std.sys.Poll.register(mut p, 0i32, std.sys.Token { raw: 1u64 }, std.sys.Interest.of(.Readable))?
+        .Some(move p)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    if poller_opt is .Some(p) {
+        let events: Vec<std.sys.PollEvent> = Vec.new()
+        let got_ready = false
+        loop {
+            let n: u64 = try {
+                std.sys.Poll.wait(mut p, mut events, .Some(250_000_000u64))?
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+            }
+            if n > 0u64 { got_ready = true; break }
+            if term_size() != last_size {
+                let _ = try { std.sys.Poll.close(mut p)?; () } catch { std.sys.IoError { .. } => () }
+                return .Resized
+            }
+        }
+        let _ = try { std.sys.Poll.close(mut p)?; () } catch { std.sys.IoError { .. } => () }
+        if !got_ready { return .Dead }
+    }
+    read_key_bytes()
+}
+
+pub fn poll_key_nonblocking() -> Option<Key> needs { std.sys.Stdio, std.sys.Poll } {
+    let p_opt: Option<std.sys.Poller> = try {
+        let p = std.sys.Poll.open()?
+        std.sys.Poll.register(mut p, 0i32, std.sys.Token { raw: 1u64 }, std.sys.Interest.of(.Readable))?
+        .Some(move p)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    if p_opt is .Some(p) {
+        let events: Vec<std.sys.PollEvent> = Vec.new()
+        let n: u64 = try {
+            std.sys.Poll.wait(mut p, mut events, .Some(0u64))?
+        } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        let _ = try { std.sys.Poll.close(mut p)?; () } catch { std.sys.IoError { .. } => () }
+        if n > 0u64 {
+            return .Some(read_key_bytes())
+        }
+    }
+    .None
+}
+
+pub fn poll_cancel_nonblocking() -> bool needs { std.sys.Stdio, std.sys.Poll } {
+    match poll_key_nonblocking() {
+        .Some(.CtrlC) | .Some(.Esc) => true,
+        _ => false,
+    }
+}
+
+priv fn read_one_byte() -> Option<u8> needs { std.sys.Stdio } {
+    let buf = std.bytes.Bytes.new()
+    let n: u64 = try {
+        std.sys.Stdio.read_in_max(mut buf, 1u64)?
+    } catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    if n == 0u64 { return .None }
+    let view = buf.view_of()
+    if view.is_empty() { .None } else { .Some(view[0u64]) }
+}
+
+priv fn wait_byte_within(timeout_ns: u64) -> Option<u8> needs { std.sys.Stdio, std.sys.Poll } {
+    let p_opt: Option<std.sys.Poller> = try {
+        let p = std.sys.Poll.open()?
+        std.sys.Poll.register(mut p, 0i32, std.sys.Token { raw: 1u64 }, std.sys.Interest.of(.Readable))?
+        .Some(move p)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    if p_opt is .Some(p) {
+        let events: Vec<std.sys.PollEvent> = Vec.new()
+        let n: u64 = try {
+            std.sys.Poll.wait(mut p, mut events, .Some(timeout_ns))?
+        } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        let _ = try { std.sys.Poll.close(mut p)?; () } catch { std.sys.IoError { .. } => () }
+        if n == 0u64 { return .None }
+    }
+    read_one_byte()
+}
+
+priv fn read_utf8_char(first: u8) -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let extra: u64 = if (first & 0xE0u8) == 0xC0u8 { 1u64 }
+        else if (first & 0xF0u8) == 0xE0u8 { 2u64 }
+        else if (first & 0xF8u8) == 0xF0u8 { 3u64 }
+        else { return .Noop }
+    let buf = std.bytes.Bytes.new()
+    buf.push_byte(first)
+    let i: u64 = 0u64
+    loop {
+        if i >= extra { break }
+        if wait_byte_within(15_000_000u64) is .Some(nb) {
+            buf.push_byte(nb)
+        } else {
+            return .Noop
+        }
+        i = i + 1u64
+    }
+    let s = try { buf.to_str()? } catch { std.Malformed { .. } => return .Noop }
+    .Char { text: s }
+}
+
+priv fn read_key_bytes() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let b = read_one_byte() ?? return .Dead
+    match b {
+        1u8 => .CtrlA,
+        3u8 => .CtrlC,
+        4u8 => .CtrlD,
+        5u8 => .CtrlE,
+        9u8 => .Tab,
+        11u8 => .CtrlK,
+        14u8 => .CtrlN,
+        16u8 => .CtrlP,
+        18u8 => .CtrlR,
+        21u8 => .CtrlU,
+        23u8 => .CtrlW,
+        13u8 => .Enter,
+        10u8 => .AltEnter,
+        127u8 | 8u8 => .Backspace,
+        27u8 => decode_esc(),
+        _ => {
+            if b >= 32u8 && b < 127u8 {
+                let buf = std.bytes.Bytes.new()
+                buf.push_byte(b)
+                let s = try { buf.to_str()? } catch { std.Malformed { .. } => return .Noop }
+                return .Char { text: s }
+            }
+            if b >= 0xC0u8 {
+                return read_utf8_char(b)
+            }
+            .Noop
+        },
+    }
+}
+
+pub const MAX_PASTE_BYTES: u64 = 65_536u64
+
+priv fn read_bracketed_paste() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let out = std.bytes.Bytes.new()
+    // Match terminator ESC [ 2 0 1 ~
+    let tail: Vec<u8> = Vec.new()
+    let prev_cr = false
+    loop {
+        let bo = wait_byte_within(250_000_000u64)
+        let b = match bo { .Some(v) => v, .None => break }
+        if tail.is_empty() && b == 27u8 {
+            tail.push(b)
+            continue
+        }
+        if !tail.is_empty() {
+            let tlen = tail.len()
+            let expect: u8 = match tlen {
+                1u64 => 91u8,
+                2u64 => 50u8,
+                3u64 => 48u8,
+                4u64 => 49u8,
+                5u64 => 126u8,
+                _ => 0u8,
+            }
+            if b == expect {
+                tail.push(b)
+                if tail.len() == 6u64 { break }
+                continue
+            }
+            // Flush false-alarm prefix bytes.
+            for tb in tail {
+                if out.len() < MAX_PASTE_BYTES { out.push_byte(tb) }
+            }
+            tail = Vec.new()
+            prev_cr = false
+            if b == 27u8 { tail.push(b); continue }
+        }
+        if out.len() < MAX_PASTE_BYTES {
+            if b == 13u8 {
+                out.push_byte(10u8)
+                prev_cr = true
+            } else if b == 10u8 {
+                if !prev_cr { out.push_byte(10u8) }
+                prev_cr = false
+            } else {
+                out.push_byte(b)
+                prev_cr = false
+            }
+        }
+    }
+    let text = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    .Paste { text }
+}
+
+priv fn decode_csi() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let params = std.bytes.Bytes.new()
+    let final_b: u8 = 0u8
+    let steps: u64 = 0u64
+    loop {
+        if steps >= 16u64 { return .Noop }
+        let nb = wait_byte_within(25_000_000u64) ?? return .Noop
+        if nb >= 0x30u8 && nb <= 0x3Fu8 {
+            params.push_byte(nb)
+            steps = steps + 1u64
+            continue
+        }
+        if nb >= 0x40u8 && nb <= 0x7Eu8 {
+            final_b = nb
+            break
+        }
+        return .Noop
+    }
+    let pstr = try { params.to_str()? } catch { std.Malformed { .. } => "" }
+    if pstr == "200" && final_b == 126u8 {
+        return read_bracketed_paste()
+    }
+    if pstr == "1;5" || pstr == "1;3" {
+        return match final_b {
+            68u8 => .WordLeft,
+            67u8 => .WordRight,
+            65u8 => .Up,
+            66u8 => .Down,
+            _ => .Noop,
+        }
+    }
+    if final_b == 126u8 {
+        return match pstr {
+            "3" => .Delete,
+            "5" => .PageUp,
+            "6" => .PageDown,
+            "1" | "7" => .Home,
+            "4" | "8" => .End,
+            _ => .Noop,
+        }
+    }
+    if pstr.is_empty() {
+        return match final_b {
+            65u8 => .Up,
+            66u8 => .Down,
+            67u8 => .Right,
+            68u8 => .Left,
+            72u8 => .Home,
+            70u8 => .End,
+            90u8 => .ShiftTab,
+            _ => .Noop,
+        }
+    }
+    .Noop
+}
+
+priv fn decode_esc() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    if wait_byte_within(25_000_000u64) is .Some(next) {
+        if next == 13u8 || next == 10u8 { return .AltEnter }
+        if next == 98u8 { return .WordLeft }
+        if next == 102u8 { return .WordRight }
+        if next == 91u8 { return decode_csi() }
+        return .Noop
+    }
+    .Esc
+}

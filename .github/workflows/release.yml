@@ -1,6 +1,5 @@
-# Multi-OS CD Workflow for agent-harness
-# Builds and releases binaries for Linux, macOS, and Windows
-# Supports both AMD64 and ARM64 architectures
+# Multi-OS CD Workflow for agent-harness (std-only Blood)
+# Builds and releases binaries for Linux AMD64 and macOS ARM64.
 #
 # Runs on a pushed v* tag, or by workflow_dispatch. The Cut release workflow
 # dispatches it on the tag it just pushed (a tag pushed with the workflow
@@ -16,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, e.g. v0.1.0 (leave empty when running on a tag)'
+        description: 'Version to release, e.g. v0.5.0 (leave empty when running on a tag)'
         required: false
         default: ''
 
@@ -24,51 +23,29 @@ permissions:
   contents: write
 
 jobs:
-  # Build binaries for all platforms
   build:
     strategy:
       matrix:
         include:
-          # Linux AMD64
           - os: ubuntu-latest
-            goos: linux
-            goarch: amd64
             suffix: linux-amd64
-          # Linux ARM64
-          - os: ubuntu-latest
-            goos: linux
-            goarch: arm64
-            suffix: linux-arm64
-          # macOS AMD64 (Intel)
           - os: macos-latest
-            goos: darwin
-            goarch: amd64
-            suffix: darwin-amd64
-          # macOS ARM64 (Apple Silicon)
-          - os: macos-latest
-            goos: darwin
-            goarch: arm64
             suffix: darwin-arm64
-          # Windows AMD64
-          - os: windows-latest
-            goos: windows
-            goarch: amd64
-            suffix: windows-amd64.exe
-          # Windows ARM64
-          - os: windows-latest
-            goos: windows
-            goarch: arm64
-            suffix: windows-arm64.exe
 
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.12'
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang curl ca-certificates xz-utils
+
+      - name: Install Blood toolchain
+        shell: bash
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Get version
         id: version
@@ -85,32 +62,18 @@ jobs:
             exit 1
           fi
 
-      - name: Build binary
+      - name: Build release binary
         shell: bash
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
         run: |
           mkdir -p dist
-          ldflags="-s -w -X main.Version=${{ steps.version.outputs.VERSION }} -X main.GitTag=${{ steps.version.outputs.VERSION }} -X main.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.GitSHA=${{ github.sha }}"
-          go build -trimpath -ldflags="$ldflags" -o "dist/agent-harness-${{ matrix.suffix }}" ./cmd/agent-harness
+          blood build --release -o "dist/agent-harness-${{ matrix.suffix }}"
 
-      - name: Create archive (Unix)
-        if: matrix.goos != 'windows'
+      - name: Create archive
         shell: bash
         run: |
           cd dist
           tar czf "agent-harness-${{ matrix.suffix }}.tar.gz" "agent-harness-${{ matrix.suffix }}"
           rm "agent-harness-${{ matrix.suffix }}"
-
-      - name: Create archive (Windows)
-        if: matrix.goos == 'windows'
-        shell: pwsh
-        run: |
-          cd dist
-          Compress-Archive -Path "agent-harness-${{ matrix.suffix }}" -DestinationPath "agent-harness-${{ matrix.suffix }}.zip"
-          Remove-Item "agent-harness-${{ matrix.suffix }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -119,7 +82,6 @@ jobs:
           path: dist/*
           retention-days: 1
 
-  # Create release and upload assets
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -163,15 +125,3 @@ jobs:
           prerelease: ${{ contains(steps.version.outputs.VERSION, 'alpha') || contains(steps.version.outputs.VERSION, 'beta') || contains(steps.version.outputs.VERSION, 'rc') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # NOTE: Docker image building removed - requires GitHub Container Registry
-  # permissions that may not be available in all repositories.
-  # 
-  # To enable Docker builds in your fork:
-  # 1. Go to Repository Settings → Actions → General
-  # 2. Under "Workflow permissions", select "Read and write permissions"
-  # 3. Go to Packages → Package settings
-  # 4. Enable "Inherit access from source repository"
-  # 5. Uncomment the docker job below
-  #
-  # See docs/ARCHITECTURE.md for the full Docker job configuration.

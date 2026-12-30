@@ -1,0 +1,118 @@
+namespace agent_harness.cli
+
+pub fn write_stdout(s: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(s)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn write_stderr(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+pub fn resolve_cwd(flag_cwd: str) -> str needs { std.sys.Env } {
+    if !flag_cwd.trim().is_empty() { return flag_cwd.trim() }
+    std.sys.Env.var("PWD") ?? "."
+}
+
+pub fn apply_cli_overrides(mut cfg: agent_harness.config.LayeredConfig, model: str, provider: str) {
+    if !provider.trim().is_empty() {
+        let pr = provider.trim()
+        if pr != cfg.provider {
+            cfg.provider = pr.clone()
+            let ep = agent_harness.config.default_endpoint_for_provider(pr)
+            if !ep.is_empty() { cfg.endpoint_url = ep }
+        }
+    }
+    if !model.trim().is_empty() {
+        cfg.model = model.trim()
+    }
+}
+
+priv fn load_cfg(cwd: str, model: str, provider: str) -> Result<agent_harness.config.LayeredConfig, str> needs { std.sys.Fs, std.sys.Env } {
+    let res: Result<agent_harness.config.LayeredConfig, str> = try {
+        .Ok(agent_harness.config.load(cwd, agent_harness.config.config_home())?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match res {
+        .Err(m) => .Err(m),
+        .Ok(cfg) => {
+            apply_cli_overrides(mut cfg, model, provider)
+            .Ok(cfg)
+        },
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    match parse_args(args) {
+        .Version => { write_stdout(version_text()); 0u8 },
+        .Help => { write_stderr(help_text()); 0u8 },
+        .Diagnose => {
+            let report = provide { agent_harness.contracts.SystemReadOnly } { render_diagnose() }
+            write_stdout(report)
+            0u8
+        },
+        .Settings { args: sargs, cwd: fcwd } => {
+            let cwd = resolve_cwd(fcwd)
+            let (code, text) = run_settings(sargs, cwd, agent_harness.config.config_home())
+            if code == 0u8 { write_stdout(text) } else { write_stderr(text.trim()) }
+            code
+        },
+        .Sessions { json_out, cwd: fcwd } => {
+            let cwd = resolve_cwd(fcwd)
+            let (code, text) = run_sessions_list(agent_harness.config.data_home(), cwd, json_out)
+            if code == 0u8 { write_stdout(text) } else { write_stderr(text.trim()) }
+            code
+        },
+        .Projects { json_out, .. } => {
+            let (code, text) = run_projects_list(agent_harness.config.data_home(), json_out)
+            if code == 0u8 { write_stdout(text) } else { write_stderr(text.trim()) }
+            code
+        },
+        .Setup { models, test_reply, json_out, help, cwd: fcwd, model, provider } => {
+            let cwd = resolve_cwd(fcwd)
+            match load_cfg(cwd, model, provider) {
+                .Err(msg) => { write_stderr(msg); 1u8 },
+                .Ok(cfg) => {
+                    let (code, text) = run_setup(cfg, models, test_reply, json_out, help)
+                    if code == 0u8 || json_out { write_stdout(text) } else { write_stderr(text.trim()) }
+                    code
+                },
+            }
+        },
+        .Ask { prompt, json_out, no_stream, cwd: fcwd, model, provider } => {
+            let cwd = resolve_cwd(fcwd)
+            match load_cfg(cwd, model, provider) {
+                .Err(msg) => { write_stderr(msg); 1u8 },
+                .Ok(cfg) => {
+                    let (code, text) = run_ask(cfg, prompt, json_out, no_stream)
+                    if code == 0u8 { write_stdout(text) } else { write_stderr(text.trim()) }
+                    code
+                },
+            }
+        },
+        .Run { prompt, yes, plan: _, max_turns, json_out, cwd: fcwd, model, provider } => {
+            let cwd = resolve_cwd(fcwd)
+            match load_cfg(cwd, model, provider) {
+                .Err(msg) => { write_stderr(msg); 1u8 },
+                .Ok(cfg) => {
+                    let (code, text) = run_agent_headless(cfg, cwd, prompt, yes, max_turns, json_out)
+                    if code == 0u8 { write_stdout(text) } else { write_stderr(text.trim()) }
+                    code
+                },
+            }
+        },
+        .Tui { cwd: fcwd, model, provider } => {
+            let cwd = resolve_cwd(fcwd)
+            let cfg = match load_cfg(cwd, model, provider) {
+                .Ok(c) => c,
+                .Err(_) => {
+                    let dc = agent_harness.config.default_config()
+                    apply_cli_overrides(mut dc, model, provider)
+                    dc
+                },
+            }
+            agent_harness.tui.run_tui(cfg, cwd)
+        },
+        .Error { message } => { write_stderr(message); 1u8 },
+    }
+}

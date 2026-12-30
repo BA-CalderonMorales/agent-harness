@@ -1,0 +1,223 @@
+namespace agent_harness.tui
+
+pub fn logs_filter_label(filter: u64) -> str {
+    match filter % 3u64 {
+        1u64 => "denies/errors",
+        2u64 => "tool runs",
+        _ => "all",
+    }
+}
+
+pub fn filtered_audit_entries(state: TuiState) -> Vec<agent_harness.contracts.AuditEntry> {
+    let f = state.logs_filter % 3u64
+    if f == 0u64 { return state.audit_log.clone() }
+    let out: Vec<agent_harness.contracts.AuditEntry> = Vec.new()
+    for e in state.audit_log {
+        if f == 1u64 && (e.behavior == "deny" || e.event == "failure") {
+            out.push(e.clone())
+        } else if f == 2u64 && (e.event == "start" || e.event == "success" || e.event == "failure") {
+            out.push(e.clone())
+        }
+    }
+    out
+}
+
+pub fn format_audit_target(input_json: str) -> str {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return "" }
+    let parsed: Result<str, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        let fp = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("path", "")?) }
+        if !fp.is_empty() { return fp }
+        let cmd = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("command", "")?)
+        if !cmd.is_empty() { return "$ ${cmd}" }
+        let pat = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("pattern", "")?)
+        if !pat.is_empty() { return "pattern: ${pat}" }
+        let q = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("query", "")?)
+        if !q.is_empty() { return "query: ${q}" }
+        let u = agent_harness.tools.sanitize_llm_tool_arg(cur.str_or("url", "")?)
+        if !u.is_empty() { return u }
+        .Ok("")
+    } catch {
+        std.json.Bad { .. } => .Err(""),
+    }
+    match parsed { .Ok(v) => v, .Err(_) => "" }
+}
+
+pub fn format_audit_detail(e: agent_harness.contracts.AuditEntry) -> str {
+    let target = format_audit_target(e.input_json)
+    if !target.is_empty() && !e.message.is_empty() { return "${target} · ${e.message}" }
+    if !target.is_empty() { return target }
+    e.message.clone()
+}
+
+pub fn format_audit_time(e: agent_harness.contracts.AuditEntry) -> str {
+    if e.duration_ms > 0u64 { return fmt_elapsed_ms(e.duration_ms) }
+    if e.event == "success" || e.event == "failure" { return "<1ms" }
+    "—"
+}
+
+priv fn build_logs_stats_line(entries: Vec<agent_harness.contracts.AuditEntry>, p: Palette) -> str {
+    let ok_n: u64 = 0u64
+    let err_n: u64 = 0u64
+    let deny_n: u64 = 0u64
+    let total_ms: u64 = 0u64
+    for e in entries {
+        if e.behavior == "deny" { deny_n = deny_n + 1u64 }
+        if e.event == "success" { ok_n = ok_n + 1u64; total_ms = total_ms + e.duration_ms }
+        else if e.event == "failure" { err_n = err_n + 1u64; total_ms = total_ms + e.duration_ms }
+    }
+    let ok_s = paint(p, if ok_n > 0u64 { Role.Success } else { Role.Dim }, "${ok_n} ok")
+    let err_s = paint(p, if err_n > 0u64 { Role.Error } else { Role.Dim }, "${err_n} err")
+    let den_s = paint(p, if deny_n > 0u64 { Role.Warning } else { Role.Dim }, "${deny_n} denied")
+    let dur_s = paint(p, .Muted, "total ${fmt_elapsed_ms(total_ms)}")
+    "${paint(p, .Dim, "${entries.len()} events")} · ${ok_s} · ${err_s} · ${den_s} · ${dur_s}"
+}
+
+pub fn render_logs_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
+    let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
+    let out: Vec<str> = Vec.new()
+    let visible = filtered_audit_entries(state)
+    let filter_tag = paint(p, .Info, "[filter: ${logs_filter_label(state.logs_filter)}]")
+    out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Logs & Tool Audit")}  ${paint(p, .Dim, "(${visible.len()} / ${state.audit_log.len()})")}  ${filter_tag}", width))
+    if !state.audit_log.is_empty() {
+        out.push(clip_to_width("${pad}${build_logs_stats_line(state.audit_log, p)}", width))
+    } else {
+        out.push("")
+    }
+
+    if state.logs_detail_open && !visible.is_empty() {
+        let idx = if state.logs_cursor < visible.len() { state.logs_cursor } else { visible.len() - 1u64 }
+        for ln in build_audit_detail_lines(visible[idx], iw, p) {
+            out.push(clip_to_width("${pad}${ln}", width))
+        }
+        fill_logs_footer(mut out, height, "${pad}${paint(p, .Dim, "esc / q close detail")}", width)
+        return out
+    }
+
+    if visible.is_empty() {
+        let msg = if state.audit_log.is_empty() {
+            "No tool audit events recorded yet. Run /demo or send a prompt."
+        } else {
+            "No events match filter '${logs_filter_label(state.logs_filter)}'. Press f to cycle filter."
+        }
+        out.push(clip_to_width("${pad}${paint(p, .Dim, msg)}", width))
+        fill_logs_footer(mut out, height, "${pad}${paint(p, .Dim, "f filter · 1-6 tabs · ? help")}", width)
+        return out
+    }
+
+    let sel_idx = if state.logs_cursor < visible.len() { state.logs_cursor } else { visible.len() - 1u64 }
+    let body_h = if height > 3u64 { height - 3u64 } else { 1u64 }
+    if iw >= 94u64 {
+        let left_w = (iw * 58u64) / 100u64
+        let right_w = iw - left_w - 3u64
+        let left_lines = build_logs_table_lines(visible, sel_idx, left_w, body_h, p)
+        let right_lines = build_audit_detail_lines(visible[sel_idx], right_w, p)
+        let div = paint(p, .Border, "│")
+        let row: u64 = 0u64
+        loop {
+            if row >= body_h { break }
+            let l = if row < left_lines.len() { left_lines[row].clone() } else { "" }
+            let r = if row < right_lines.len() { right_lines[row].clone() } else { "" }
+            out.push(clip_to_width("${pad}${pad_cells(clip_to_width(l, left_w), left_w)} ${div} ${clip_to_width(r, right_w)}", width))
+            row = row + 1u64
+        }
+    } else {
+        for ln in build_logs_table_lines(visible, sel_idx, iw, body_h, p) {
+            out.push(clip_to_width("${pad}${ln}", width))
+        }
+    }
+    fill_logs_footer(mut out, height, "${pad}${paint(p, .Dim, "j/k move · enter detail · f filter (${logs_filter_label(state.logs_filter)}) · 1-6 tabs")}", width)
+    out
+}
+
+priv fn build_logs_table_lines(
+    visible: Vec<agent_harness.contracts.AuditEntry>,
+    sel_idx: u64,
+    max_w: u64,
+    body_h: u64,
+    p: Palette,
+) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let hdr = "${pad_cells("  BEHAVIOR", 10u64)} ${pad_cells("PHASE", 9u64)} ${pad_cells("TOOL", 10u64)} ${pad_cells("TIME", 6u64)} DETAIL"
+    out.push(clip_to_width(paint(p, .Muted, hdr), max_w))
+    out.push(paint(p, .Border, repeat_char("─", max_w)))
+
+    let list_cap = if body_h > 2u64 { body_h - 2u64 } else { 1u64 }
+    let start = if visible.len() > list_cap && sel_idx >= list_cap { sel_idx + 1u64 - list_cap } else { 0u64 }
+    let det_w = if max_w > 39u64 { max_w - 39u64 } else { 8u64 }
+    let i = start
+    let shown: u64 = 0u64
+    loop {
+        if i >= visible.len() || shown >= list_cap { break }
+        let e = visible[i]
+        let sel = i == sel_idx
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let b_role = if e.behavior == "deny" { Role.Error } else if e.behavior == "ask" { Role.Warning } else { Role.Success }
+        let beh = pad_cells(paint(p, b_role, e.behavior), 8u64)
+        let phase = pad_cells(paint(p, .Info, clip_ellipsis(e.event, 9u64)), 9u64)
+        let tool = pad_cells(clip_ellipsis(e.tool_name, 10u64), 10u64)
+        let dur = pad_cells(paint(p, .Muted, format_audit_time(e)), 6u64)
+        let msg = paint(p, if sel { Role.Text } else { Role.Dim }, clip_ellipsis(format_audit_detail(e), det_w))
+        out.push(clip_to_width("${lead}${beh} ${phase} ${tool} ${dur} ${msg}", max_w))
+        i = i + 1u64
+        shown = shown + 1u64
+    }
+    out
+}
+
+priv fn build_audit_detail_lines(e: agent_harness.contracts.AuditEntry, max_w: u64, p: Palette) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let bw = if max_w > 2u64 { max_w - 2u64 } else { 8u64 }
+    out.push(paint(p, .BoldAccent, "Event Detail"))
+    out.push(paint(p, .Border, repeat_char("─", if max_w > 2u64 { max_w - 2u64 } else { 6u64 })))
+    out.push("${paint(p, .Dim, "phase     ")} ${paint(p, .Info, e.event)}")
+    out.push("${paint(p, .Dim, "tool      ")} ${e.tool_name}")
+    let b_role = if e.behavior == "deny" { Role.Error } else if e.behavior == "ask" { Role.Warning } else { Role.Success }
+    out.push("${paint(p, .Dim, "behavior  ")} ${paint(p, b_role, e.behavior)}")
+    out.push("${paint(p, .Dim, "duration  ")} ${format_audit_time(e)}")
+    let target = format_audit_target(e.input_json)
+    if !target.is_empty() {
+        out.push("${paint(p, .Dim, "target    ")} ${clip_ellipsis(target, if max_w > 11u64 { max_w - 11u64 } else { 8u64 })}")
+    }
+    if !e.message.is_empty() {
+        out.push("")
+        out.push(paint(p, .Dim, "Message:"))
+        for ln in wrap_plain_lines(e.message, bw) {
+            out.push("  ${ln}")
+        }
+    }
+    if !e.input_json.is_empty() {
+        out.push("")
+        out.push(paint(p, .Dim, "Arguments:"))
+        let ln_n: u64 = 0u64
+        for ln in wrap_plain_lines(e.input_json, bw) {
+            if ln_n >= 6u64 { out.push("  ${paint(p, .Muted, "…")}"); break }
+            out.push("  ${paint(p, .Muted, ln)}")
+            ln_n = ln_n + 1u64
+        }
+    }
+    out
+}
+
+priv fn fill_logs_footer(mut out: Vec<str>, height: u64, hint: str, width: u64) {
+    if height <= 1u64 { return }
+    let body_max = height - 1u64
+    let res: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= out.len() || i >= body_max { break }
+        res.push(out[i].clone())
+        i = i + 1u64
+    }
+    loop {
+        if res.len() >= body_max { break }
+        res.push("")
+    }
+    res.push(clip_to_width(hint, width))
+    out = res
+}

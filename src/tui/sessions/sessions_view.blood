@@ -1,0 +1,249 @@
+namespace agent_harness.tui
+
+priv fn ascii_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn sessions_project_filter_label(state: TuiState) -> str {
+    if state.sessions_project_filter.is_empty() { return "all" }
+    if state.sessions_project_filter == "__unfiled__" { return "unfiled" }
+    for pr in state.projects.projects {
+        if pr.id == state.sessions_project_filter { return pr.name.clone() }
+    }
+    "all"
+}
+
+pub fn cycle_sessions_project_filter(mut state: TuiState) {
+    let opts: Vec<str> = Vec.new()
+    opts.push("")
+    for pr in state.projects.projects {
+        opts.push(pr.id.clone())
+    }
+    opts.push("__unfiled__")
+    let next_i: u64 = 0u64
+    let i: u64 = 0u64
+    loop {
+        if i >= opts.len() { break }
+        if opts[i] == state.sessions_project_filter {
+            next_i = (i + 1u64) % opts.len()
+            break
+        }
+        i = i + 1u64
+    }
+    state.sessions_project_filter = opts[next_i].clone()
+    state.sessions_cursor = 0u64
+    state.sessions_delete_confirm = .None
+    flash(mut state, "sessions filter: ${sessions_project_filter_label(state)}", "info")
+}
+
+pub fn filtered_sessions(state: TuiState) -> Vec<SessionListItem> {
+    let q = ascii_lower_str(state.sessions_filter.trim())
+    let pf = state.sessions_project_filter
+    let out: Vec<SessionListItem> = Vec.new()
+    for s in state.saved_sessions {
+        let proj_opt = agent_harness.projects.project_for_session(state.projects, s.id)
+        if pf == "__unfiled__" {
+            if proj_opt.is_some() { continue }
+        } else if !pf.is_empty() {
+            match proj_opt {
+                .Some(pr) => { if pr.id != pf { continue } },
+                .None => continue,
+            }
+        }
+        if !q.is_empty() {
+            let pn = match proj_opt { .Some(pr) => ascii_lower_str(pr.name), .None => "" }
+            let hit = ascii_lower_str(s.title).contains(q)
+                || ascii_lower_str(s.last_preview).contains(q)
+                || ascii_lower_str(s.id).contains(q)
+                || ascii_lower_str(s.model).contains(q)
+                || pn.contains(q)
+            if !hit { continue }
+        }
+        out.push(s.clone())
+    }
+    out
+}
+
+pub fn step_sessions_filter_key(mut state: TuiState, key: Key) {
+    match key {
+        .Esc => {
+            state.sessions_filter_active = false
+            state.sessions_filter = ""
+            state.sessions_cursor = 0u64
+        },
+        .Enter => {
+            state.sessions_filter_active = false
+        },
+        .Backspace => {
+            if !state.sessions_filter.is_empty() {
+                let cut = state.sessions_filter.floor_char_boundary(state.sessions_filter.len() - 1u64)
+                state.sessions_filter = state.sessions_filter[0..cut].clone()
+                state.sessions_cursor = 0u64
+            }
+        },
+        .Char { text } => {
+            state.sessions_filter = "${state.sessions_filter}${text}"
+            state.sessions_cursor = 0u64
+        },
+        _ => {},
+    }
+}
+
+pub fn render_sessions_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
+    let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
+    let out: Vec<str> = Vec.new()
+    let total = state.saved_sessions.len()
+    let visible = filtered_sessions(state)
+    let pf_tag = if !state.sessions_project_filter.is_empty() {
+        "  ${paint(p, .Info, "[project: ${sessions_project_filter_label(state)}]")}"
+    } else { "" }
+    let sq_tag = if !state.sessions_filter.is_empty() && !state.sessions_filter_active {
+        "  ${paint(p, .Accent, "[search: ${state.sessions_filter}]")}"
+    } else { "" }
+    let count_s = if visible.len() == total { "(${total})" } else { "(${visible.len()} / ${total})" }
+    out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Sessions")}  ${paint(p, .Dim, count_s)}${pf_tag}${sq_tag}", width))
+    if state.sessions_filter_active {
+        out.push(clip_to_width("${pad}${paint(p, .Dim, "Search:")} ${state.sessions_filter}${paint(p, .Primary, "▍")}", width))
+    } else {
+        out.push("")
+    }
+
+    if total == 0u64 {
+        out.push("${pad}${paint(p, .BoldText, "No saved sessions yet.")}")
+        out.push("")
+        out.push("${pad}${paint(p, .Dim, "Start a conversation to persist your first session.")}")
+        out.push("${pad}  ${paint(p, .Info, "2")}  ${paint(p, .Dim, "Open Chat")}")
+        out.push("${pad}  ${paint(p, .Info, "n")}  ${paint(p, .Dim, "Start a new chat")}")
+        fill_sessions_footer(mut out, height, "${pad}${paint(p, .Dim, "2 chat · n new · 1-6 tabs · ? help")}", width)
+        return out
+    }
+    if visible.is_empty() {
+        out.push("${pad}${paint(p, .Dim, "No sessions match the current search/project filter.")}")
+        out.push("${pad}${paint(p, .Dim, "Press / to edit search or p to cycle project filter.")}")
+        fill_sessions_footer(mut out, height, "${pad}${paint(p, .Dim, "/ search · p filter project · 1-6 tabs")}", width)
+        return out
+    }
+
+    let body_h = if height > 3u64 { height - 3u64 } else { 1u64 }
+    let sel_idx = if state.sessions_cursor < visible.len() { state.sessions_cursor } else { visible.len() - 1u64 }
+
+    if iw >= 76u64 {
+        let list_w = iw / 2u64 - 2u64
+        let det_w = iw - list_w - 3u64
+        let left_lines = build_session_list_lines(state, visible, sel_idx, list_w, body_h)
+        let right_lines = build_session_detail_lines(state, visible[sel_idx], det_w)
+        let div = paint(p, .Border, "│")
+        let row: u64 = 0u64
+        loop {
+            if row >= body_h { break }
+            let l = if row < left_lines.len() { left_lines[row].clone() } else { "" }
+            let r = if row < right_lines.len() { right_lines[row].clone() } else { "" }
+            out.push(clip_to_width("${pad}${pad_cells(clip_to_width(l, list_w), list_w)} ${div} ${clip_to_width(r, det_w)}", width))
+            row = row + 1u64
+        }
+    } else {
+        for ln in build_session_list_lines(state, visible, sel_idx, iw, body_h) {
+            out.push(clip_to_width("${pad}${ln}", width))
+        }
+    }
+    let hint = if state.sessions_filter_active {
+        "type to filter · enter apply · esc clear"
+    } else if state.sessions_delete_confirm.is_some() {
+        "y confirm delete · n / esc cancel"
+    } else {
+        "/ search · p project · j/k move · enter open · m file · n new · d del · e export"
+    }
+    fill_sessions_footer(mut out, height, "${pad}${paint(p, .Dim, hint)}", width)
+    out
+}
+
+priv fn build_session_list_lines(state: TuiState, visible: Vec<SessionListItem>, sel_idx: u64, max_w: u64, max_rows: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .BoldText, "All Sessions"))
+    let cap = if max_rows > 1u64 { max_rows - 1u64 } else { 1u64 }
+    let start = if visible.len() > cap && sel_idx >= cap { sel_idx + 1u64 - cap } else { 0u64 }
+    let i = start
+    let shown: u64 = 0u64
+    loop {
+        if i >= visible.len() || shown >= cap { break }
+        let s = visible[i]
+        let sel = i == sel_idx
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let raw_title = if !s.title.is_empty() { s.title } else { s.id }
+        let badge = match agent_harness.projects.project_for_session(state.projects, s.id) {
+            .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
+            .None => "",
+        }
+        let active = if s.id == state.session.id { paint(p, .Success, " [active]") } else { "" }
+        let del = if state.sessions_delete_confirm == .Some(i) { paint(p, .Error, " [delete? y/n]") } else { "" }
+        let tags_w = visible_width(badge) + visible_width(active) + visible_width(del)
+        let title_w = if max_w > tags_w + 4u64 { max_w - tags_w - 4u64 } else { 8u64 }
+        let t_s = clip_ellipsis(raw_title, title_w)
+        let styled_t = if sel { paint(p, .BoldAccent, t_s) } else { t_s }
+        out.push(clip_to_width("${lead}${styled_t}${badge}${active}${del}", max_w))
+        i = i + 1u64
+        shown = shown + 1u64
+    }
+    out
+}
+
+priv fn build_session_detail_lines(state: TuiState, s: SessionListItem, max_w: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    let title = if !s.title.is_empty() { s.title } else { s.id }
+    out.push(paint(p, .BoldPrimary, clip_ellipsis(title, max_w)))
+    out.push(paint(p, .Border, repeat_char("─", if max_w > 2u64 { max_w - 2u64 } else { 4u64 })))
+    let proj_s = match agent_harness.projects.project_for_session(state.projects, s.id) {
+        .Some(pr) => paint(p, .Info, pr.name),
+        .None => paint(p, .Muted, "none (press m to file)"),
+    }
+    let val_w = if max_w > 10u64 { max_w - 10u64 } else { 8u64 }
+    out.push("${paint(p, .Dim, "id       ")} ${clip_ellipsis(s.id, val_w)}")
+    out.push("${paint(p, .Dim, "project  ")} ${proj_s}")
+    out.push("${paint(p, .Dim, "model    ")} ${clip_ellipsis(s.model, val_w)}")
+    out.push("${paint(p, .Dim, "activity ")} ${s.msg_count} msgs · ${s.turns} turns")
+    if !s.updated_at.is_empty() {
+        out.push("${paint(p, .Dim, "updated  ")} ${clip_ellipsis(s.updated_at, val_w)}")
+    }
+    if !s.last_preview.is_empty() {
+        out.push("")
+        out.push(paint(p, .Dim, "Last message:"))
+        let line_n: u64 = 0u64
+        for ln in wrap_plain_lines(s.last_preview, if max_w > 2u64 { max_w - 2u64 } else { 8u64 }) {
+            if line_n >= 4u64 { break }
+            out.push(paint(p, .Muted, ln))
+            line_n = line_n + 1u64
+        }
+    }
+    out
+}
+
+priv fn fill_sessions_footer(mut out: Vec<str>, height: u64, hint: str, width: u64) {
+    if height <= 1u64 { return }
+    let body_max = height - 1u64
+    let res: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= out.len() || i >= body_max { break }
+        res.push(out[i].clone())
+        i = i + 1u64
+    }
+    loop {
+        if res.len() >= body_max { break }
+        res.push("")
+    }
+    res.push(clip_to_width(hint, width))
+    out = res
+}

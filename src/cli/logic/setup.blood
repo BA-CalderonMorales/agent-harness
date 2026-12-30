@@ -1,0 +1,170 @@
+namespace agent_harness.cli
+
+@derive(Eq, Show)
+pub struct SetupReport {
+    pub provider: str,
+    pub model: str,
+    pub state: str,
+    pub detail: str,
+    pub next: str,
+}
+
+pub fn encode_setup_json(r: SetupReport) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"provider\":")
+    agent_harness.state.push_json_escaped(mut out, r.provider)
+    out.push_str(",\"model\":")
+    agent_harness.state.push_json_escaped(mut out, r.model)
+    out.push_str(",\"state\":")
+    agent_harness.state.push_json_escaped(mut out, r.state)
+    out.push_str(",\"detail\":")
+    agent_harness.state.push_json_escaped(mut out, r.detail)
+    out.push_str(",\"next\":")
+    agent_harness.state.push_json_escaped(mut out, r.next)
+    out.push_str("}\n")
+    try { out.to_str()? } catch { std.Malformed { .. } => "{}\n" }
+}
+
+pub fn encode_setup_text(r: SetupReport) -> str {
+    "\n  ${sanitize_terminal_text(r.provider)}  ·  ${sanitize_terminal_text(r.model)}  [${r.state}]\n  ${sanitize_terminal_text(r.detail)}\n\n  → ${r.next}\n\n"
+}
+
+pub fn encode_models_json(
+    ids: Vec<str>,
+    selected: str,
+    hw: agent_harness.hardware.HardwareProfile,
+    provider: str,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    let first = true
+    for id in ids {
+        if !first { out.push_byte(44u8) }
+        first = false
+        let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, id)
+        out.push_str("{\"id\":")
+        agent_harness.state.push_json_escaped(mut out, id)
+        out.push_str(",\"selected\":")
+        out.push_str(if id == selected { "true" } else { "false" })
+        out.push_str(",\"fit\":")
+        agent_harness.state.push_json_escaped(mut out, fit.badge)
+        out.push_str(",\"reason\":")
+        agent_harness.state.push_json_escaped(mut out, fit.reason)
+        out.push_str("}")
+    }
+    out.push_str("]\n")
+    try { out.to_str()? } catch { std.Malformed { .. } => "[]\n" }
+}
+
+pub fn run_setup(
+    cfg: agent_harness.config.LayeredConfig,
+    models: bool,
+    test_reply: bool,
+    json_out: bool,
+    help: bool,
+) -> (u8, str) needs { std.sys.Net, std.sys.Dns, std.sys.Process, std.sys.Fs } {
+    if help {
+        return (0u8, "${SETUP_USAGE}\nCheck the server without loading weights. --models lists local choices. --test sends one short prompt to the configured local runtime and may load the model.\n")
+    }
+    if models {
+        if !agent_harness.config.is_local_provider(cfg.provider) {
+            return (1u8, "--models lists local providers only\n")
+        }
+        let ids_res: Result<Vec<str>, str> = try {
+            .Ok(agent_harness.http.list_models(cfg.endpoint_url, "", 3u64)?)
+        } catch {
+            e => .Err(e.detail()),
+        }
+        return match ids_res {
+            .Err(_) => (1u8, "cannot list local models · ${agent_harness.config.local_step(cfg.provider)}\n"),
+            .Ok(ids) => {
+                let hw = agent_harness.hardware.detect_hardware()
+                let ranked = agent_harness.hardware.rank_models_for_hardware(hw, cfg.provider, ids)
+                if json_out {
+                    (0u8, encode_models_json(ranked, cfg.model, hw, cfg.provider))
+                } else if ranked.is_empty() {
+                    (1u8, "no models listed · install a model in your local runtime\n")
+                } else {
+                    let lines: Vec<str> = Vec.new()
+                    lines.push("Hardware: ${hw.full_summary()}")
+                    lines.push(agent_harness.hardware.hardware_tier_guidance(hw, cfg.provider))
+                    lines.push("* selected · ranked best fit first:")
+                    for id in ranked {
+                        let mark = if id == cfg.model { "*" } else { " " }
+                        let fit = agent_harness.hardware.evaluate_model_fit(hw, cfg.provider, id)
+                        lines.push("${mark} ${sanitize_terminal_text(id)}  [${fit.badge}]")
+                    }
+                    lines.push("Choose with agent-harness settings set model MODEL_ID, then run agent-harness setup --test.")
+                    (0u8, "${std.text.join(lines, "\n")}\n")
+                }
+            },
+        }
+    }
+    let report = check_setup(cfg, test_reply)
+    let out = if json_out { encode_setup_json(report) } else { encode_setup_text(report) }
+    let code: u8 = if test_reply && report.state != "ready" { 1u8 } else { 0u8 }
+    (code, out)
+}
+
+pub fn check_setup(
+    cfg: agent_harness.config.LayeredConfig,
+    test_reply: bool,
+) -> SetupReport needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+    if !agent_harness.config.is_local_provider(cfg.provider) {
+        return SetupReport {
+            provider: cfg.provider.clone(),
+            model: cfg.model.clone(),
+            state: "unverified",
+            detail: "Hosted inference can incur fees. No prompt sent.",
+            next: "Open Home and press p to configure a provider. --test is local only.",
+        }
+    }
+    let probe = agent_harness.http.probe_local(cfg.endpoint_url, cfg.model)
+    if probe.state != .Ready {
+        let next = if probe.state == .Warning {
+            "Choose a listed model with agent-harness settings set model MODEL_ID or press p on Home."
+        } else if cfg.provider == "local" && cfg.endpoint_url == agent_harness.config.DEFAULT_ENDPOINT_URL {
+            "For Lemonade, run agent-harness settings set provider lemonade, then agent-harness setup --models. For a custom server, check AH_ENDPOINT_URL."
+        } else {
+            agent_harness.config.local_step(cfg.provider)
+        }
+        return SetupReport {
+            provider: cfg.provider.clone(),
+            model: cfg.model.clone(),
+            state: probe.state.as_str(),
+            detail: probe.detail,
+            next,
+        }
+    }
+    if !test_reply {
+        return SetupReport {
+            provider: cfg.provider.clone(),
+            model: cfg.model.clone(),
+            state: "listed",
+            detail: "Server reachable. The first request may load the model.",
+            next: "agent-harness setup --test or agent-harness setup --models",
+        }
+    }
+    let reply_res: Result<(), str> = try {
+        let _ = send_single_ask(cfg, "Reply with OK.")?
+        .Ok(())
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match reply_res {
+        .Err(detail) => SetupReport {
+            provider: cfg.provider.clone(),
+            model: cfg.model.clone(),
+            state: "failed",
+            detail,
+            next: "Run agent-harness setup --models to check local choices, then agent-harness setup --test.",
+        },
+        .Ok(()) => SetupReport {
+            provider: cfg.provider.clone(),
+            model: cfg.model.clone(),
+            state: "ready",
+            detail: "Received a text reply from the selected model.",
+            next: "agent-harness ask 'Explain goroutines simply'",
+        },
+    }
+}

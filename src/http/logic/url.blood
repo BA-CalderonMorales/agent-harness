@@ -1,0 +1,78 @@
+namespace agent_harness.http
+
+@derive(Eq, Show)
+pub struct ParsedUrl {
+    pub is_https: bool,
+    pub host: str,
+    pub host_header: str,
+    pub port: u16,
+    pub base_path: str,
+}
+
+pub fn parse_url(raw: str) -> ParsedUrl fails { agent_harness.contracts.HarnessError } {
+    let trimmed = raw.trim()
+    let is_https = false
+    let rest = ""
+    if trimmed.starts_with("https://") {
+        is_https = true
+        rest = trimmed[8..trimmed.len()].clone()
+    } else if trimmed.starts_with("http://") {
+        is_https = false
+        rest = trimmed[7..trimmed.len()].clone()
+    } else {
+        fail agent_harness.contracts.harness_err("unsupported URL scheme: ${trimmed}")
+    }
+    let slash_idx: Option<u64> = try { .Some(rest.find("/")?) } catch { std.NotFound => .None }
+    let authority = match slash_idx {
+        .Some(i) => rest[0..i].clone(),
+        .None => rest.clone(),
+    }
+    let base_path = match slash_idx {
+        .Some(i) => strip_trailing_slashes(rest[i..rest.len()].clone()),
+        .None => "",
+    }
+    if authority.is_empty() {
+        fail agent_harness.contracts.harness_err("missing host in URL: ${trimmed}")
+    }
+    let default_port: u16 = if is_https { 443u16 } else { 80u16 }
+    let colon_idx: Option<u64> = try { .Some(authority.find(":")?) } catch { std.NotFound => .None }
+    let (host, port) = match colon_idx {
+        .Some(ci) => {
+            let h = authority[0..ci].clone()
+            let p_str = authority[(ci + 1u64)..authority.len()].clone()
+            let p_u64 = try {
+                std.num.parse_u64(p_str)?
+            } catch {
+                std.Malformed { .. } | std.Overflow { .. } => fail agent_harness.contracts.harness_err("invalid port in URL: ${trimmed}"),
+            }
+            if p_u64 == 0u64 || p_u64 > 65535u64 {
+                fail agent_harness.contracts.harness_err("port out of range in URL: ${trimmed}")
+            }
+            (h, p_u64.to_u16())
+        },
+        .None => (authority.clone(), default_port),
+    }
+    if host.is_empty() {
+        fail agent_harness.contracts.harness_err("missing host in URL: ${trimmed}")
+    }
+    let host_header = if port == default_port { host.clone() } else { "${host}:${port}" }
+    ParsedUrl { is_https, host, host_header, port, base_path }
+}
+
+pub fn join_endpoint_path(base_path: str, sub: str) -> str {
+    let bp = strip_trailing_slashes(base_path)
+    let sp = if sub.starts_with("/") { sub.clone() } else { "/${sub}" }
+    if bp.is_empty() { sp } else { "${bp}${sp}" }
+}
+
+priv fn strip_trailing_slashes(s: str) -> str {
+    let end = s.len()
+    loop {
+        if end > 0u64 && s.byte(end - 1u64) == 47u8 {
+            end = end - 1u64
+        } else {
+            break
+        }
+    }
+    s[0..end].clone()
+}

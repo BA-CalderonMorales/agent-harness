@@ -1,0 +1,247 @@
+namespace agent_harness.tui
+
+priv fn is_hr_line(trimmed: str) -> bool {
+    if trimmed.len() < 3u64 { return false }
+    let ch = trimmed.byte(0u64)
+    if ch != 45u8 && ch != 42u8 && ch != 95u8 { return false }
+    let count: u64 = 0u64
+    let i: u64 = 0u64
+    loop {
+        if i >= trimmed.len() { break }
+        let b = trimmed.byte(i)
+        if b == ch { count = count + 1u64 }
+        else if b != 32u8 { return false }
+        i = i + 1u64
+    }
+    count >= 3u64
+}
+
+priv fn is_numbered_item(trimmed: str) -> Option<(str, str)> {
+    let i: u64 = 0u64
+    let n = trimmed.len()
+    loop {
+        if i >= n || i >= 4u64 { break }
+        let b = trimmed.byte(i)
+        if b >= 48u8 && b <= 57u8 { i = i + 1u64 } else { break }
+    }
+    if i == 0u64 || i + 1u64 >= n { return .None }
+    if trimmed.byte(i) == 46u8 && trimmed.byte(i + 1u64) == 32u8 {
+        return .Some((trimmed[0..(i + 1u64)].clone(), trimmed[(i + 2u64)..n].clone()))
+    }
+    .None
+}
+
+priv fn leading_spaces(raw: str) -> u64 {
+    let i: u64 = 0u64
+    loop {
+        if i >= raw.len() || raw.byte(i) != 32u8 { break }
+        i = i + 1u64
+    }
+    i
+}
+
+priv fn render_code_line(raw: str, is_diff: bool, p: Palette) -> str {
+    if is_diff {
+        if raw.starts_with("+++") || raw.starts_with("---") || raw.starts_with("diff --git") || raw.starts_with("index ") {
+            return paint(p, .BoldText, raw)
+        }
+        if raw.starts_with("@@") { return paint(p, .Info, raw) }
+        if raw.starts_with("+") { return paint(p, .Success, raw) }
+        if raw.starts_with("-") { return paint(p, .Error, raw) }
+    }
+    paint(p, .Secondary, raw)
+}
+
+// Renders markdown lines with Unicode tables, blockquotes, lists, horizontal rules,
+// and Codex/Claude-style framed fenced code blocks (with colorized diff support).
+pub fn push_markdown_lines(
+    mut out: Vec<str>,
+    text: str,
+    width: u64,
+    pad: str,
+    bar: str,
+    p: Palette,
+) {
+    let lines = text.lines()
+    let in_code = false
+    let is_diff = false
+    let code_w = if width > 3u64 { width - 3u64 } else { 8u64 }
+    let i: u64 = 0u64
+    let n = lines.len()
+    loop {
+        if i >= n { break }
+        let raw = lines[i]
+        let trimmed = raw.trim()
+        if trimmed.starts_with("```") {
+            if !in_code {
+                let lang = trimmed[3..trimmed.len()].trim()
+                let label = if lang.is_empty() { "code" } else { lang }
+                is_diff = label == "diff" || label == "patch"
+                out.push("${pad}${bar}${paint(p, .Muted, "┌─ ${label}")}")
+                in_code = true
+            } else {
+                out.push("${pad}${bar}${paint(p, .Muted, "└─")}")
+                in_code = false
+                is_diff = false
+            }
+            i = i + 1u64
+            continue
+        }
+        if in_code {
+            let wrapped = wrap_plain_lines(raw, code_w)
+            if wrapped.is_empty() {
+                out.push("${pad}${bar}${paint(p, .Muted, "│ ")}")
+            } else {
+                for cl in wrapped {
+                    out.push("${pad}${bar}${paint(p, .Muted, "│ ")}${render_code_line(cl, is_diff, p)}")
+                }
+            }
+            i = i + 1u64
+            continue
+        }
+        // Detect GFM Markdown table block (pipe header + separator row).
+        if i + 1u64 < n && is_table_pipe_line(raw) && is_table_separator_line(lines[i + 1u64]) {
+            let trows: Vec<str> = Vec.new()
+            trows.push(raw.clone())
+            trows.push(lines[i + 1u64].clone())
+            let j = i + 2u64
+            loop {
+                if j >= n || !is_table_pipe_line(lines[j]) { break }
+                trows.push(lines[j].clone())
+                j = j + 1u64
+            }
+            push_table_block(mut out, trows, width, pad, bar, p)
+            i = j
+            continue
+        }
+        if is_hr_line(trimmed) {
+            let rw = if width > 4u64 { width - 2u64 } else { width }
+            out.push("${pad}${bar}${paint(p, .Border, repeat_char("─", rw))}")
+            i = i + 1u64
+            continue
+        }
+        if trimmed.starts_with("> ") || trimmed == ">" {
+            let body = if trimmed.len() > 2u64 { trimmed[2..trimmed.len()].clone() } else { "" }
+            let qw = if width > 2u64 { width - 2u64 } else { 8u64 }
+            for ln in wrap_plain_lines(body, qw) {
+                out.push("${pad}${bar}${paint(p, .Info, "▎")} ${paint(p, .Dim, render_inline_markdown_line(ln, p))}")
+            }
+            i = i + 1u64
+            continue
+        }
+        if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            let ind = leading_spaces(raw)
+            let ind_s = spaces(if ind > 6u64 { 6u64 } else { ind })
+            let body = trimmed[2..trimmed.len()].clone()
+            let prefix_w = visible_width(ind_s) + 2u64
+            let bw = if width > prefix_w + 4u64 { width - prefix_w } else { 8u64 }
+            let wrapped = wrap_plain_lines(body, bw)
+            let li: u64 = 0u64
+            for ln in wrapped {
+                let lead = if li == 0u64 { "${ind_s}${paint(p, .Accent, "•")} " } else { "${ind_s}  " }
+                out.push("${pad}${bar}${lead}${render_inline_markdown_line(ln, p)}")
+                li = li + 1u64
+            }
+            i = i + 1u64
+            continue
+        }
+        if is_numbered_item(trimmed) is .Some((num, body)) {
+            let ind = leading_spaces(raw)
+            let ind_s = spaces(if ind > 6u64 { 6u64 } else { ind })
+            let prefix_w = visible_width(ind_s) + num.len() + 1u64
+            let bw = if width > prefix_w + 4u64 { width - prefix_w } else { 8u64 }
+            let li: u64 = 0u64
+            for ln in wrap_plain_lines(body, bw) {
+                let lead = if li == 0u64 { "${ind_s}${paint(p, .Accent, num)} " } else { "${ind_s}${spaces(num.len() + 1u64)}" }
+                out.push("${pad}${bar}${lead}${render_inline_markdown_line(ln, p)}")
+                li = li + 1u64
+            }
+            i = i + 1u64
+            continue
+        }
+        for ln in wrap_plain_lines(raw, width) {
+            out.push("${pad}${bar}${render_inline_markdown_line(ln, p)}")
+        }
+        i = i + 1u64
+    }
+}
+
+pub fn render_chat_top_rule(state: TuiState, width: u64) -> str {
+    let p = state.palette
+    let rule_role = if state.mode == .Insert { Role.Primary } else { Role.Border }
+    if !state.steer_queue.is_empty() {
+        let badge = " ↳ steering: ${clip_ellipsis(state.steer_queue[0u64], 32u64)} "
+        let bw = visible_width(badge)
+        if width <= bw + 4u64 { return paint(p, .Info, clip_ellipsis(badge, width)) }
+        let left_w: u64 = 3u64
+        let right_w = width - left_w - bw
+        return "${paint(p, rule_role, repeat_char("─", left_w))}${paint(p, .Info, badge)}${paint(p, rule_role, repeat_char("─", right_w))}"
+    }
+    if state.scroll == 0u64 {
+        return paint(p, rule_role, repeat_char("─", width))
+    }
+    let badge = " ↑ ${state.scroll} lines above · G bottom "
+    let bw = visible_width(badge)
+    if width <= bw + 4u64 {
+        return paint(p, .Warning, clip_ellipsis(badge, width))
+    }
+    let left_w: u64 = 3u64
+    let right_w = width - left_w - bw
+    "${paint(p, rule_role, repeat_char("─", left_w))}${paint(p, .Warning, badge)}${paint(p, rule_role, repeat_char("─", right_w))}"
+}
+
+pub fn render_empty_chat_fit_hint(state: TuiState) -> str {
+    let p = state.palette
+    let hw_s = state.hardware.accelerator_label()
+    let fit_s = if !state.cfg.model.is_empty() {
+        let fit = agent_harness.hardware.evaluate_model_fit(state.hardware, state.cfg.provider, state.cfg.model)
+        fit.badge
+    } else {
+        ""
+    }
+    if !fit_s.is_empty() && !hw_s.is_empty() {
+        return "${paint(p, .Success, fit_s)} ${paint(p, .Dim, "· ${hw_s}")}"
+    }
+    if !fit_s.is_empty() { return paint(p, .Success, fit_s) }
+    if !hw_s.is_empty() { return paint(p, .Dim, hw_s) }
+    ""
+}
+
+pub fn push_chat_mention_rows(
+    mut out: Vec<str>,
+    mentions: Vec<str>,
+    men_extra: u64,
+    sel_idx: u64,
+    pad: str,
+    width: u64,
+    p: Palette,
+) {
+    let mi: u64 = 0u64
+    loop {
+        if mi >= mentions.len() { break }
+        let mp = mentions[mi]
+        let sel = mi == (sel_idx % mentions.len())
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let nm = if sel { paint(p, .BoldAccent, "@${mp}") } else { paint(p, .Info, "@${mp}") }
+        let hint = if sel { "  ${paint(p, .Dim, "Tab/Enter to attach")}" } else { "" }
+        out.push(clip_to_width("${pad}${lead}${nm}${hint}", width))
+        mi = mi + 1u64
+    }
+    if men_extra > 0u64 {
+        out.push(clip_to_width("${pad}  ${paint(p, .Muted, "… +${men_extra} more files (keep typing to narrow)")}", width))
+    }
+}
+
+pub fn composer_vpad(height: u64) -> u64 {
+    if height >= 10u64 { 1u64 } else { 0u64 }
+}
+
+pub fn chat_composer_placeholder(state: TuiState) -> str {
+    if state.turn_active {
+        "Type to steer mid-turn · Enter to redirect · Esc to stop…"
+    } else if state.mode == .Insert {
+        "Ask anything, / for commands, @ for files, Alt+Enter for newline…"
+    } else {
+        "Press i to type, / for commands, ? for help"
+    }
+}

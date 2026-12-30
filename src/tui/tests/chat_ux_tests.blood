@@ -1,0 +1,378 @@
+namespace agent_harness.tui
+
+test "chat composer matches Go styling without prompt glyph and wraps multiline drafts" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "ornith-q4"
+    let st = new_tui_state(cfg, "/home/dev/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+
+    // Empty state + placeholder + mode line below composer, no noisy prompt glyph.
+    let frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert frame.contains("Ready to help")
+    assert frame.contains("Ask anything, / for commands")
+    assert frame.contains("insert")
+    assert frame.contains("plan: read only")
+    assert !frame.contains("› ")
+
+    apply_agent_mode(mut st, .Manual)
+    let manual_frame = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert manual_frame.contains("manual: ask")
+
+    // Multi-line draft via Alt+Enter wraps and keeps cursor geometry synced.
+    let _ = step_key(mut st, .Char { text: "h" })
+    let _ = step_key(mut st, .Char { text: "i" })
+    let _ = step_key(mut st, .AltEnter)
+    let _ = step_key(mut st, .Char { text: "y" })
+    assert st.editor.text == "hi\ny"
+    let (lines, crow, ccol) = composer_wrap_and_cursor(st.editor.text, st.editor.cursor, 74u64, 5u64)
+    assert lines.len() == 2u64
+    assert crow == 1u64
+    assert ccol == 1u64
+
+    // Frame invariants across narrow/normal/wide panes.
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+    for sz in sizes {
+        let f = render_frame(st, sz)
+        let rows = f.split("\r\n")
+        assert rows.len() == sz.rows
+        for ln in rows {
+            let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+            assert visible_width(clean) <= sz.cols
+        }
+    }
+}
+
+test "chat bubbles show live working state, beat track only when active, and paired tool rows" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+
+    // Idle hides the beat track.
+    let idle = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert !idle.contains("Ask → Plan → Review → Try")
+
+    // Active turn shows live Agent spinner, phase, reasoning preview, and beat track.
+    st.transcript.push(TranscriptItem { who: "you", text: "refactor main" })
+    st.turn_active = true
+    st.beat = .Plan
+    st.live_phase = "Thinking"
+    st.turn_elapsed_ms = 1400u64
+    st.live_reasoning = "checking imports and types"
+    let live = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert live.contains("You")
+    assert live.contains("│ refactor main")
+    assert live.contains("Thinking")
+    assert live.contains("1.4s")
+    assert live.contains("checking imports")
+    assert live.contains("Plan")
+
+    // Paired streaming text shows writing caret.
+    st.live_text = "Done checking."
+    st.live_phase = "Writing"
+    let writing = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert writing.contains("Done checking.▍")
+
+    // Tool rows pair running -> done/error and todo_write renders checklist.
+    st.turn_active = false
+    st.transcript.push(TranscriptItem {
+        id: "t1", who: "tool", text: "1| hello", is_tool: true,
+        tool_name: "read", tool_detail: "a.txt", tool_status: "done", duration_ms: 120u64, is_error: false,
+    })
+    st.transcript.push(TranscriptItem {
+        id: "t2", who: "tool", text: "", is_tool: true,
+        tool_name: "todo_write", tool_detail: "1/2 complete",
+        tool_input_json: "{\"todos\":[{\"text\":\"edit\",\"status\":\"completed\"},{\"text\":\"test\",\"status\":\"in_progress\"}]}",
+        tool_status: "done", is_error: false,
+    })
+    let done = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert done.contains("Read File")
+    assert done.contains("a.txt")
+    assert done.contains("0.1s")
+    assert done.contains("✓ edit")
+    assert done.contains("→ test")
+
+    // 'e' in Normal mode expands the latest tool record; Esc closes it.
+    st.mode = .Normal
+    let _ = step_key(mut st, .Char { text: "e" })
+    assert st.expanded_item_idx == .Some(2u64)
+    let exp = render_frame(st, Size { cols: 80u64, rows: 24u64 })
+    assert exp.contains("esc to close")
+    let _ = step_key(mut st, .Esc)
+    assert st.expanded_item_idx.is_none()
+}
+
+test "append_paired_messages_to_transcript pairs ToolUse with ToolResult and preserves Thinking" {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "check"))
+    let ablocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    ablocks.push(.Thinking { thinking: "need to read", signature: "" })
+    ablocks.push(.Text { text: "Reading file." })
+    ablocks.push(.ToolUse { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: ablocks, timestamp: "", stop_reason: "tool_use", model: "" })
+    let rblocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    rblocks.push(.ToolResult { tool_use_id: "c1", content: "package main", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "u2", role: .User, content: rblocks, timestamp: "", stop_reason: "", model: "" })
+
+    let tr: Vec<TranscriptItem> = Vec.new()
+    append_paired_messages_to_transcript(mut tr, msgs, 0u64)
+    assert tr.len() == 3u64
+    assert tr[0u64].who == "you"
+    assert tr[1u64].who == "assistant"
+    assert tr[1u64].reasoning == "need to read"
+    assert tr[2u64].is_tool
+    assert tr[2u64].tool_name == "read"
+    assert tr[2u64].tool_detail == "main.go"
+    assert tr[2u64].text == "package main"
+    assert tr[2u64].tool_status == "done"
+}
+
+test "unified Agent header wraps tools and prose; status bar is inset and clears stale flash" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "qwen3.5-dflash2-4b-FLM"
+    cfg.provider = "lemonade"
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 100u64, rows: 28u64 })
+    switch_view(mut st, .Chat)
+    apply_agent_mode(mut st, .Manual)
+    st.transcript.push(TranscriptItem { who: "you", text: "inspect" })
+    st.transcript.push(TranscriptItem {
+        id: "t1", who: "tool", text: "README.md", is_tool: true,
+        tool_name: "ls", tool_detail: ".", tool_status: "done", duration_ms: 14u64, is_error: false,
+    })
+    st.transcript.push(TranscriptItem { who: "assistant", text: "All set.", duration_ms: 1200u64 })
+
+    let frame = render_frame(st, Size { cols: 100u64, rows: 28u64 })
+    // Single Agent header appears BEFORE the tool row, not repeated after it.
+    let agent_idx = try { frame.find("Agent (1.2s)")? } catch { std.NotFound => 99999u64 }
+    let tool_idx = try { frame.find("List Dir")? } catch { std.NotFound => 0u64 }
+    assert agent_idx < tool_idx
+    assert frame.contains("14ms")
+    // Mode line keeps manual: ask visible at 100 cols.
+    assert frame.contains("manual: ask")
+    // Status bar has horizontal inset inside the outer frame border.
+    assert frame.contains("│  [local] /repo")
+
+    // Stale flash clears on next key.
+    flash(mut st, "done · 2 turn(s)", "success")
+    let _ = step_key(mut st, .Char { text: "x" })
+    assert st.status_flash.is_empty()
+}
+
+test "approval dialog renders rich diff preview and bash risk badge" {
+    let cmd = agent_harness.contracts.CommandInfo {
+        id: "e1", tool_name: "edit", display_name: "edit",
+        command: "{\"file_path\":\"hello.txt\",\"old_string\":\"Hello\",\"new_string\":\"Howdy\"}",
+        description: "Replace text in a file",
+        preview: "Edit hello.txt\n- Hello\n+ Howdy",
+        is_destructive: true,
+    }
+    let st = ApprovalDialogState { cmd }
+    let frame = render_approval_overlay(st, Size { cols: 80u64, rows: 24u64 }, plain_palette())
+    assert frame.contains("Edit hello.txt")
+    assert frame.contains("- Hello")
+    assert frame.contains("+ Howdy")
+    assert !frame.contains("old_string")
+
+    assert assess_bash_risk("rm -rf /tmp/foo").starts_with("HIGH")
+    assert assess_bash_risk("git checkout main").starts_with("MEDIUM")
+    assert assess_bash_risk("ls -la").is_empty()
+}
+
+test "session title extractor and filterable scrollable model picker" {
+    let sess = agent_harness.state.new_session("s1", "2026-12-30", "m")
+    sess.add_message(move agent_harness.contracts.Message.text_msg(.User, "Summarize README.md\nplease"), "")
+    sess.add_message(move agent_harness.contracts.Message.text_msg(.Assistant, "Here is the summary."), "")
+    assert extract_session_title(sess) == "Summarize README.md please"
+    assert extract_session_preview(sess) == "Here is the summary."
+
+    let items: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= 24u64 { break }
+        items.push("model-${i}")
+        i = i + 1u64
+    }
+    items.push("qwen3.5-dflash2-4b-FLM")
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 20u64 })
+    st.overlay = .ModelPicker { state: PickerState { title: "Select Model (25 available)", items, selected: 0u64, filter: "" } }
+    let _ = step_key(mut st, .Char { text: "d" })
+    let _ = step_key(mut st, .Char { text: "f" })
+    let _ = step_key(mut st, .Char { text: "l" })
+    let f = render_frame(st, Size { cols: 80u64, rows: 20u64 })
+    assert f.contains("qwen3.5-dflash2-4b-FLM")
+    assert !f.contains("model-0")
+    let _ = step_key(mut st, .Enter)
+    assert st.cfg.model == "qwen3.5-dflash2-4b-FLM"
+}
+
+test "Agent headers show natural settled and live tok/s" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 100u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.transcript.push(TranscriptItem { who: "you", text: "hi" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: "hey", duration_ms: 3600u64, tps_x10: 202u64 })
+    let settled = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert settled.contains("Agent (3.6s · 20.2 tok/s)")
+
+    st.turn_active = true
+    st.live_phase = "Writing"
+    st.turn_elapsed_ms = 1200u64
+    st.live_tps_x10 = 448u64
+    let live = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert live.contains("44.8 tok/s")
+}
+
+test "fenced code blocks and scroll-up badge render cleanly in Chat" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.transcript.push(TranscriptItem { who: "you", text: "show code" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: "Here:\n```go\nfmt.Println(\"hi\")\n```\nDone." })
+    let f = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert f.contains("┌─ go")
+    assert f.contains("│ fmt.Println(\"hi\")")
+    assert f.contains("└─")
+
+    st.scroll = 5u64
+    let sf = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert sf.contains("↑ 5 lines above · G bottom")
+}
+
+test "@file mention picker ranks, completes, and guards path traversal" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.workspace_files.push("README.md")
+    st.workspace_files.push("src/app/main.blood")
+    st.workspace_files.push("docs/readme-extra.md")
+    let _ = step_key(mut st, .Paste { text: "inspect @read" })
+    let f = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert f.contains("@README.md")
+    assert f.contains("Tab/Enter to attach")
+    // Enter completes the mention instead of submitting the half-typed prompt.
+    let act = step_key(mut st, .Enter)
+    assert act.is_none()
+    assert st.editor.text == "inspect @README.md "
+
+    // Path traversal token never attaches; valid workspace file attaches cleanly.
+    provide { std.sys.MemFs } {
+        let _ = agent_harness.tools.tool_write("/repo", "{\"file_path\":\"README.md\",\"content\":\"# Demo\\nhello world\"}")?
+        let blocked = expand_file_mentions_for_prompt("check @../../etc/passwd please", "/repo")
+        assert blocked == "check @../../etc/passwd please"
+        let attached = expand_file_mentions_for_prompt("check @README.md", "/repo")
+        assert attached.contains("<attached_file path=\"README.md\">")
+        assert attached.contains("# Demo")
+    }
+}
+
+test "Unicode Markdown tables, lists, blockquotes, diff colors, and [/] stepper" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 34u64 })
+    switch_view(mut st, .Chat)
+    let md = "| File | Purpose |\n|---|---|\n| `calc.py` | Math **ops** |\n\n> quoted note\n- first item\n1. step one\n---"
+    st.transcript.push(TranscriptItem { who: "you", text: "summarize" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: md })
+    st.transcript.push(TranscriptItem { who: "diff", text: "```diff\n@@ -1,1 +1,1 @@\n-return a - b\n+return a + b\n```" })
+    let f = render_frame(st, Size { cols: 90u64, rows: 34u64 })
+    assert f.contains("┌─")
+    assert f.contains("┬")
+    assert f.contains("├")
+    assert f.contains("└")
+    assert f.contains("calc.py")
+    assert f.contains("▎ quoted note")
+    assert f.contains("• first item")
+    assert f.contains("1. step one")
+    assert f.contains("┌─ diff")
+    assert f.contains("+return a + b")
+
+    // [/] cycles expandable tool items & m opens ProjectPicker in Chat.
+    st.transcript.push(TranscriptItem { who: "tool", text: "out1", is_tool: true, tool_name: "read", tool_status: "ok" })
+    st.transcript.push(TranscriptItem { who: "tool", text: "out2", is_tool: true, tool_name: "edit", tool_status: "ok" })
+    st.mode = .Normal
+    let _ = step_key(mut st, .Char { text: "[" })
+    assert st.expanded_item_idx == .Some(4u64)
+    assert st.status_flash.contains("2/2")
+    let _ = step_key(mut st, .Char { text: "[" })
+    assert st.expanded_item_idx == .Some(3u64)
+    assert st.status_flash.contains("1/2")
+    let _ = step_key(mut st, .Char { text: "]" })
+    assert st.expanded_item_idx == .Some(4u64)
+
+    st.session.id = "chat-active-1"
+    let _ = step_key(mut st, .Char { text: "m" })
+    assert st.overlay is .ProjectPicker { .. }
+}
+
+test "composer adds 1 blank line above and 1 below typing area with synced cursor parking" {
+    let cfg = agent_harness.config.default_config()
+    let sz = Size { cols: 80u64, rows: 24u64 }
+    let st = new_tui_state(cfg, "/repo", false, sz)
+    switch_view(mut st, .Chat)
+    let _ = step_key(mut st, .Paste { text: "hello" })
+    let frame = render_frame(st, sz)
+    let rows = frame.split("\r\n")
+    // Row indices (0-based): 23=bottom border, 22=status, 21=blank, 20=mode line,
+    // 19=bottom vpad, 18=typing line ("hello"), 17=top vpad, 16=top rule.
+    assert rows.len() == 24u64
+    assert rows[16u64].contains("─")
+    assert rows[17u64].replace("│", "").trim().is_empty()
+    assert rows[18u64].contains("hello")
+    assert rows[19u64].replace("│", "").trim().is_empty()
+    assert rows[20u64].contains("insert")
+
+    // 1-based ANSI cursor row = 19 (line 18 zero-based + 1) even while turn_active!
+    st.turn_active = true
+    let (parked, _) = render_parked(frame, sz, st, .Some(sz))
+    assert parked.contains("\x1b[19;")
+    assert parked.contains("\x1b[?25h")
+
+    // 2-line draft keeps bottom padding intact and parks on row 19.
+    let _ = step_key(mut st, .AltEnter)
+    let _ = step_key(mut st, .Paste { text: "two" })
+    let frame2 = render_frame(st, sz)
+    let (parked2, _) = render_parked(frame2, sz, st, .Some(sz))
+    assert parked2.contains("\x1b[19;")
+
+    // Tiny terminal degrades vpad to 0 without overflowing.
+    assert composer_vpad(6u64) == 0u64
+    let tiny = Size { cols: 40u64, rows: 12u64 }
+    let tiny_frame = render_frame(st, tiny)
+    assert tiny_frame.split("\r\n").len() == 12u64
+}
+
+test "session-wide approval via s/5 or /approve-all updates UI and resets cleanly" {
+    let cmd = agent_harness.contracts.CommandInfo { id: "c1", tool_name: "bash", display_name: "bash", command: "ls" }
+    let a1 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a1, .Char { text: "s" }) == .Some((.ApproveSession, ""))
+    let a2 = ApprovalDialogState { cmd: cmd.clone() }
+    assert step_approval_key(mut a2, .Char { text: "5" }) == .Some((.ApproveSession, ""))
+    let st = new_tui_state(agent_harness.config.default_config(), "/repo", false, Size { cols: 100u64, rows: 24u64 })
+    let ov = render_approval_overlay(a2, Size { cols: 90u64, rows: 24u64 }, st.palette)
+    assert ov.contains("5 [s]")
+    assert ov.contains("Approve Session")
+
+    switch_view(mut st, .Chat)
+    let _ = apply_command(mut st, "/approve-all")
+    assert st.session_auto_approved
+    assert st.agent_mode == .Auto
+    assert st.approval_state.mode == .Yolo
+    let chat_f = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert chat_f.contains("auto: session")
+    assert chat_f.contains("Session approval enabled")
+
+    switch_view(mut st, .Home)
+    let home_f = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert home_f.contains("auto (session)")
+
+    // Cycling mode revokes session auto-approval cleanly; /clear also resets it.
+    apply_agent_mode(mut st, .Manual)
+    assert !st.session_auto_approved
+    assert st.approval_state.mode == .Interactive
+    let _ = apply_command(mut st, "/trust")
+    assert st.session_auto_approved
+    let _ = apply_command(mut st, "/clear")
+    assert !st.session_auto_approved
+}

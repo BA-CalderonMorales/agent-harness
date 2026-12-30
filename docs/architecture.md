@@ -1,108 +1,66 @@
 # Agent Harness Architecture
 
-The terminal application is wired in `cmd/agent-harness/`. Its live agent loop
-is `internal/agent/`; tools, providers, state and the interface have separate
-domain boundaries. This page describes the running application, not a catalog
-of features from another coding agent.
+Starting with `v0.5.0`, Agent Harness is a std-only Blood package defined in
+root `package.blood` (`src: "src"`, zero external dependencies). The final Go
+implementation stays preserved in git history at tag `v0.4.8`.
 
 ## A turn through the application
 
-1. App wiring resolves configuration, credentials, model and session state,
-   registers built-in tools and configured MCP tools, and starts the TUI.
-2. A submitted prompt reaches the live `agent.Loop`. The request includes the
-   system prompt, enabled tool descriptors and conversation history.
-3. The LLM client streams text and tool calls. The executor validates tool
-   input, evaluates permission decisions and requests approval when required.
-4. Tool results carry the tool-call ID and error outcome back into the loop.
-   The loop may continue, recover within its limits, or finish the turn.
-5. TUI events display progress and results; application wiring persists session
-   and compaction state. Cancellation and continuation contracts are covered
-   beside the implementation.
-
-See [loop architecture](architecture/loop-architecture.md) and
-[conversation flow](architecture/conversation_flow.md) for the lifecycle details.
+1. `src/app/main.blood` boots under `std.sys.Host` and dispatches into
+   `src/cli/` (`agent_harness.cli.run`).
+2. Interactive launches enter the 6-tab TUI in `src/tui/` (`Home`, `Chat`,
+   `Projects`, `Sessions`, `Logs`, `Settings`); headless invocations run `ask`,
+   `run`, `setup`, `settings`, `sessions`, `projects`, or `--diagnose`.
+3. Submitted prompts invoke `src/loop/` (`engine.blood`, `executor.blood`) with
+   explicit algebraic effects defined in `src/contracts/effects/effects.blood`:
+   `LlmProvider`, `ToolRuntime`, `ApprovalGate`, `EventSink`, and `AuditLog`.
+4. `src/http/` streams OpenAI-compatible SSE responses (`decoding_speed_tps` /
+   `timings.predicted_per_second`), while `src/tools/` executes workspace tools
+   after permission checks in `src/permissions/`.
+5. `src/state/` persists append-only JSONL sessions and `src/projects/` stores
+   project assignments atomically.
 
 ## Domain map
 
-[Trace a user journey to its owner and tests](domains.md).
+[Trace a user journey to its owning files](domains.md).
 
 | Domain | Responsibility |
 |---|---|
-| `cmd/agent-harness/` | Boot, command wiring, provider/settings changes, approval callbacks, session/TUI integration. |
-| `internal/agent/` | Live request/continuation loop, streaming executor, recovery, compaction, token and cost accounting, tool-result receipts. |
-| `internal/agent/subagents/`, `internal/core/skills/` | Agent definitions and dynamically discovered skill content. |
-| `internal/core/config/` | Layered settings, environment overrides, credential store and configuration/data paths. |
-| `internal/core/state/` | Sessions, persistence, restoration, compaction and export. |
-| `internal/core/audit/`, `diag/`, `persona/` | Tool audit records, diagnostics and behavior/persona context. |
-| `internal/interface/cli/` | Headless model checks, selection guidance and single prompts. |
-| `internal/interface/tui/` | Bubble Tea views and interaction state; approval/question overlays and opt-in observation streams. |
-| `internal/interface/commands/`, `approval/` | Slash commands and shared approval types. |
-| `internal/runtime/llm/` | Provider requests, discovery, streaming protocol parsing and bounded error/retry handling. |
-| `internal/runtime/tools/` | Tool descriptor/registry interfaces, built-ins, filesystem cache and MCP adapters. |
-| `internal/runtime/services/mcp/` | Configured MCP subprocess connections, protocol, lifecycle and result conversion. |
-| `internal/runtime/permissions/` | Permission engine and classifier contracts, also exercised by e2e tests; the app's live approval wiring is in `cmd/agent-harness/tool_permissions.go`. |
-| `internal/pkg/` | Shared data, formatting, git and process helpers. |
-| `internal/testharness/`, `e2e/` | Isolated homes, MCP peer, real-model terminal frames and behavior contracts. |
-| `evals/` | Real-terminal journeys, generated task campaigns, independent host verification and bounded resource/evidence collection. |
+| `src/app/` | Entrypoint (`main.blood`) and release micro-benchmarks (`bench.blood`). |
+| `src/contracts/` | Algebraic effect signatures (`effects/`) and shared types/`CancelToken` (`structs/`). |
+| `src/config/` | Layered YAML/JSON config, env pins, defaults (`VERSION = "0.5.0"`), atomic user settings save. |
+| `src/state/` | Append-only JSONL session store, atomic rewrite, resume, legacy v1/v2/v3 compatibility. |
+| `src/projects/` | Persistent `projects.json` for creating, renaming, deleting, and assigning chats. |
+| `src/hardware/` | CPU/GPU/NPU/RAM detection (`ReadOnlyHost`) and model-fit ranking. |
+| `src/permissions/` | 5-layer policy stack (`deny > allow > ask > mode > tool`), wildcards, session approval caching. |
+| `src/loop/` | Multi-turn dispatch, recovery, reactive compaction, repetition guard, cancellation. |
+| `src/commands/` | 31 slash commands, export redaction (`text`/`markdown`/`json`), git helpers. |
+| `src/http/` | Std-only HTTP/1.1, chunked SSE streaming, OpenAI encoding, HTTPS fallback. |
+| `src/tools/` | 11 tools across `catalog/`, `fs/`, `shell/`, `todo/`, and `web/` (SSRF guard + search cascade). |
+| `src/cli/` | Argument parsing and headless subcommands (`ask`, `run`, `setup`, `settings`, `sessions`, `projects`, `--diagnose`). |
+| `src/tui/` | 6-tab TUI organized into `structs/`, `theme/`, `screen/`, `editor/`, `shell/`, `overlays/`, `home/`, `chat/`, `projects/`, `sessions/`, `logs/`, `settings/`, and `tests/`. |
+| `evals/` | Real-terminal evaluation journeys, generated task campaigns, and independent host grading. |
 
-`internal/core/planning/` is a tested workflow utility outside the app dependency
-chain. It remains deliberately; its existence does not mean the live agent
-runs an autonomous self-improvement planner.
+## Permissions and effect boundaries
 
-## Permissions and process boundaries
+- **`ReadOnlyHost`**: `--diagnose` and hardware probing run under a
+  compile-time read-only effect boundary and structurally cannot write files or
+  spawn commands.
+- **`ApprovalGate`**: synchronous effect inside the loop eliminates overlapping
+  modal approval dialogs. Pressing `5`/`s` (or `/approve-all`, `/trust`) caches
+  session-wide approval without mutating persisted `settings.json`.
+- **Workspace guards**: `src/tools/fs/` prevents workspace escapes;
+  `src/tools/web/guard.blood` blocks private/loopback fetches unless
+  `AGENT_HARNESS_ALLOW_PRIVATE_FETCH` is explicitly enabled.
 
-The app combines agent mode, configured permission settings, tool-specific
-checks, approval callbacks and audit records. Manual mode asks, auto mode
-skips interactive prompts within the permission machinery, plan mode gates
-mutations, and chat mode sends no tools. See [command approval](architecture/command-approval.md)
-and the tests next to `tool_permissions.go` for precedence and exceptions.
+## Verification
 
-Tool descriptors live in `internal/runtime/tools/tool.go`; built-ins are
-registered in `cmd/agent-harness/tools_init.go`. The live shell executor is
-`internal/runtime/tools/builtin/bash/bash_exec.go`, including platform-specific
-process helpers. It runs with the user's privileges and does not provide an
-operating-system containment boundary.
+`make verify` runs:
 
-The harness normally runs with the user's privileges. Project configuration
-and MCP commands are executable content; command warnings are not a kernel
-boundary. [Security review](architecture/security-review.md) records accepted risks, and
-[OpenShell](guides/openshell.md) describes optional external containment.
+1. `scripts/verify/verify-structure.sh --strict` (every non-test `.blood` file
+   `<= 400` lines, zero loose files directly under `src/`).
+2. `blood check` (type and ownership verification).
+3. `blood test` (deterministic unit, contract, tool, CLI, and 6-tab TUI
+   journey suite).
 
-## State, credentials and context
-
-Configuration and data roots are resolved by `internal/core/config/paths.go`.
-Credentials use the encrypted store described in [credentials](guides/credentials.md);
-the local machine key is not a master-password prompt. Session paths and export
-behavior are implemented in `internal/core/state/`.
-
-The live loop's compaction logic is `internal/agent/loop/compaction.go`.
-Session compaction is in `internal/core/state/session.go`; application wiring
-synchronizes the durable result. Do not replace these with a historical
-context-manager implementation. Existing compaction and resume tests are part
-of the required regression surface.
-
-## Retired scaffolding and future work
-
-The 0.4.1 cleanup retires the unwired `internal/session/` loop/context manager,
-alternate executor and filesystem/permission buckets, and unused environment,
-service and task scaffolding. Their source remains in the
-[v0.4.0 tree](https://github.com/BA-CalderonMorales/agent-harness/tree/v0.4.0/internal).
-No active implementation or regression test was removed with them.
-
-Add a future capability through a tested live entry point. A registry, stub,
-or proposed extension in a historical document does not establish that the
-application supports it. [Services and features](architecture/services-features.md) separates
-current integration boundaries from future ideas.
-
-## Build and release
-
-`make verify` runs structure guidance and the Go suite. The CI workflows also
-cover quality, security, Linux terminal evals, Windows and container builds.
-The release workflow builds six platform archives and checksums from a
-tag on `main`, stamping the tag into each binary as its version.
-
-A release is a tag on `origin/main`, cut by the Cut release workflow in
-GitHub Actions; see
-[the release runbook](../.agent-harness/skills/release-workflow/SKILL.md).
-Generated evidence and local campaign results are excluded from source
-checkouts/build context under the [retention policy](../evals/evidence/README.md).
+`make build` compiles the release binary to `./build/agent-harness`.

@@ -1,0 +1,251 @@
+namespace agent_harness.tools
+
+pub const WEB_USER_AGENT: str = "agent-harness/0.4 (+https://github.com/BA-CalderonMorales/agent-harness)"
+pub const WEB_DEFAULT_MAX_CHARS: u64 = 8000u64
+pub const WEB_MAX_CHARS_CAP: u64 = 16000u64
+pub const WEB_DEFAULT_MAX_RESULTS: u64 = 5u64
+pub const WEB_MAX_RESULTS_CAP: u64 = 8u64
+
+@derive(Eq, Show)
+pub struct WebSearchResult {
+    pub title: str,
+    pub url: str,
+    pub snippet: str,
+}
+
+@derive(Eq, Show)
+pub struct GuardedHttpResp {
+    pub status: u64,
+    pub final_url: str,
+    pub body: str,
+}
+
+pub fn parse_opt_str_web(input_json: str, key: str, fallback: str) -> str {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return fallback.clone() }
+    let res: Result<str, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        .Ok(cur.str_or(key, fallback)?)
+    } catch {
+        std.json.Bad { .. } => .Err(""),
+    }
+    match res { .Ok(v) => v, .Err(_) => fallback.clone() }
+}
+
+pub fn parse_opt_u64_web(input_json: str, key: str, fallback: u64) -> u64 {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return fallback }
+    let res: Result<u64, u64> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        .Ok(cur.u64_or(key, fallback)?)
+    } catch {
+        std.json.Bad { .. } => .Err(fallback),
+    }
+    match res { .Ok(v) => v, .Err(d) => d }
+}
+
+pub fn is_bot_challenge_html(html: str) -> bool {
+    let low = html.lower()
+    low.contains("anomaly-modal")
+        || low.contains("challenge-form")
+        || low.contains("select all squares")
+        || low.contains("verify you are human")
+}
+
+priv fn unwrap_ddg_href(raw_href: str) -> str {
+    let href = decode_html_entities(raw_href.trim())
+    let uddg_opt: Option<u64> = try { .Some(href.find("uddg=")?) } catch { std.NotFound => .None }
+    if uddg_opt is .Some(ui) {
+        let after = href[(ui + 5u64)..href.len()].clone()
+        let amp_opt: Option<u64> = try { .Some(after.find("&")?) } catch { std.NotFound => .None }
+        let enc = match amp_opt { .Some(ai) => after[0..ai].clone(), .None => after }
+        return url_decode(enc)
+    }
+    if href.starts_with("//") { return "https:${href}" }
+    href
+}
+
+pub fn strip_inline_tags(s: str) -> str {
+    extract_readable_html(s).replace("\n", " ").trim()
+}
+
+pub fn parse_ddg_lite_results(html: str, max_results: u64) -> Vec<WebSearchResult> {
+    let out: Vec<WebSearchResult> = Vec.new()
+    let pos: u64 = 0u64
+    let n = html.len()
+    loop {
+        if pos >= n || out.len() >= max_results { break }
+        let a_opt: Option<u64> = try { .Some(html.find_from("<a ", pos)?) } catch { std.NotFound => .None }
+        let a_start = match a_opt { .Some(v) => v, .None => break }
+        let gt_opt: Option<u64> = try { .Some(html.find_from(">", a_start)?) } catch { std.NotFound => .None }
+        let a_gt = match gt_opt { .Some(v) => v, .None => break }
+        let open_tag = html[a_start..a_gt].clone()
+        if !open_tag.contains("result-link") {
+            pos = a_gt + 1u64
+            continue
+        }
+        let close_opt: Option<u64> = try { .Some(html.find_from("</a>", a_gt + 1u64)?) } catch { std.NotFound => .None }
+        let a_close = match close_opt { .Some(v) => v, .None => break }
+        let title = strip_inline_tags(html[(a_gt + 1u64)..a_close].clone())
+        let raw_href = extract_attr(open_tag, "href")
+        let target_url = unwrap_ddg_href(raw_href)
+        pos = a_close + 4u64
+
+        // Pair with the following result-snippet table cell if it appears before the next link.
+        let snippet = ""
+        let next_a_opt: Option<u64> = try { .Some(html.find_from("result-link", pos)?) } catch { std.NotFound => .None }
+        let next_a: u64 = next_a_opt ?? n
+        let sn_opt: Option<u64> = try { .Some(html.find_from("result-snippet", pos)?) } catch { std.NotFound => .None }
+        if sn_opt is .Some(sn_idx) && sn_idx < next_a {
+            let sgt_opt: Option<u64> = try { .Some(html.find_from(">", sn_idx)?) } catch { std.NotFound => .None }
+            if sgt_opt is .Some(s_gt) {
+                let send_opt: Option<u64> = try { .Some(html.find_from("</td>", s_gt + 1u64)?) } catch { std.NotFound => .None }
+                if send_opt is .Some(s_end) {
+                    snippet = strip_inline_tags(html[(s_gt + 1u64)..s_end].clone())
+                    pos = s_end + 5u64
+                }
+            }
+        }
+        let ok_url = (try validate_fetch_url(target_url)).is_ok()
+        if ok_url && !title.is_empty() {
+            out.push(WebSearchResult { title, url: target_url, snippet })
+        }
+    }
+    out
+}
+
+priv fn extract_attr(tag: str, attr: str) -> str {
+    let p1 = "${attr}=\""
+    let i1: Option<u64> = try { .Some(tag.find(p1)?) } catch { std.NotFound => .None }
+    if i1 is .Some(i) {
+        let s = i + p1.len()
+        let e1: Option<u64> = try { .Some(tag.find_from("\"", s)?) } catch { std.NotFound => .None }
+        if e1 is .Some(e) { return tag[s..e].clone() }
+    }
+    let p2 = "${attr}='"
+    let i2: Option<u64> = try { .Some(tag.find(p2)?) } catch { std.NotFound => .None }
+    if i2 is .Some(i) {
+        let s = i + p2.len()
+        let e2: Option<u64> = try { .Some(tag.find_from("'", s)?) } catch { std.NotFound => .None }
+        if e2 is .Some(e) { return tag[s..e].clone() }
+    }
+    ""
+}
+
+pub fn format_search_results(query: str, source: str, results: Vec<WebSearchResult>) -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("Search results for \"${query}\" (source: ${source} · untrusted web excerpts):")
+    let i: u64 = 0u64
+    loop {
+        if i >= results.len() { break }
+        let r = results[i]
+        lines.push("${i + 1u64}. ${r.title}")
+        lines.push("   ${r.url}")
+        if !r.snippet.is_empty() {
+            lines.push("   ${r.snippet}")
+        }
+        i = i + 1u64
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn sanitize_header_part(s: str) -> str {
+    s.replace("\r", "").replace("\n", "").trim()
+}
+
+priv fn guarded_web_exec(url: str, extra_args: Vec<str>) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let parsed = validate_fetch_url(url)?
+    let allow_priv = allow_private_fetch()
+    refuse_private_host(parsed.host, allow_priv)?
+    let cmd = std.sys.command("curl")
+    std.sys.arg(mut cmd, "-sS")
+    std.sys.arg(mut cmd, "-L")
+    std.sys.arg(mut cmd, "--max-redirs"); std.sys.arg(mut cmd, "3")
+    std.sys.arg(mut cmd, "--max-time"); std.sys.arg(mut cmd, "15")
+    std.sys.arg(mut cmd, "--max-filesize"); std.sys.arg(mut cmd, "1048576")
+    std.sys.arg(mut cmd, "--proto"); std.sys.arg(mut cmd, "=http,https")
+    std.sys.arg(mut cmd, "--proto-redir"); std.sys.arg(mut cmd, "=http,https")
+    std.sys.arg(mut cmd, "-A"); std.sys.arg(mut cmd, WEB_USER_AGENT)
+    for a in extra_args {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.arg(mut cmd, "-w"); std.sys.arg(mut cmd, "\n__AH_FINAL_URL__:%{url_effective}\n__AH_STATUS__:%{http_code}")
+    std.sys.arg(mut cmd, url.trim())
+    let res = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => fail agent_harness.contracts.ToolError { message: "web request failed for ${url}" },
+    }
+    let raw = res.stdout
+    let url_marker = "\n__AH_FINAL_URL__:"
+    let st_marker = "\n__AH_STATUS__:"
+    let body = raw.clone()
+    let final_url = url.trim()
+    let status: u64 = 200u64
+    let ui_opt: Option<u64> = try { .Some(raw.find(url_marker)?) } catch { std.NotFound => .None }
+    if ui_opt is .Some(ui) {
+        body = raw[0..ui].clone()
+        let meta = raw[(ui + url_marker.len())..raw.len()].clone()
+        let si_opt: Option<u64> = try { .Some(meta.find(st_marker)?) } catch { std.NotFound => .None }
+        if si_opt is .Some(si) {
+            final_url = meta[0..si].trim()
+            let st_s = meta[(si + st_marker.len())..meta.len()].trim()
+            status = try { std.num.parse_u64(st_s)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }
+        }
+    }
+    if !allow_priv && final_url != url.trim() {
+        let fparsed = validate_fetch_url(final_url)?
+        if fparsed.host != parsed.host {
+            refuse_private_host(fparsed.host, false)?
+        }
+    }
+    GuardedHttpResp { status, final_url, body }
+}
+
+pub fn guarded_web_get(url: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    guarded_web_exec(url, Vec.new())?
+}
+
+pub fn guarded_web_get_with_header(url: str, header_name: str, header_val: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let extra: Vec<str> = Vec.new()
+    let hn = sanitize_header_part(header_name)
+    let hv = sanitize_header_part(header_val)
+    if !hn.is_empty() && !hv.is_empty() {
+        extra.push("-H")
+        extra.push("${hn}: ${hv}")
+    }
+    guarded_web_exec(url, extra)?
+}
+
+pub fn guarded_web_post_json(url: str, json_body: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let extra: Vec<str> = Vec.new()
+    extra.push("-X")
+    extra.push("POST")
+    extra.push("-H")
+    extra.push("Content-Type: application/json")
+    extra.push("--data-raw")
+    extra.push(json_body.clone())
+    guarded_web_exec(url, extra)?
+}
+
+priv fn looks_like_html(body: str) -> bool {
+    let head = if body.len() > 256u64 { body[0..body.floor_char_boundary(256u64)].lower() } else { body.lower() }
+    head.contains("<!doctype html") || head.contains("<html") || head.contains("<body")
+}
+
+pub fn tool_web_fetch(input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let url = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "url", ""))
+    if url.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "web_fetch requires a 'url' string" }
+    }
+    let req_max = parse_opt_u64_web(input_json, "max_chars", WEB_DEFAULT_MAX_CHARS)
+    let max_chars = if req_max == 0u64 { WEB_DEFAULT_MAX_CHARS } else if req_max > WEB_MAX_CHARS_CAP { WEB_MAX_CHARS_CAP } else { req_max }
+    let resp = guarded_web_get(url)?
+    let cleaned = if looks_like_html(resp.body) { extract_readable_html(resp.body) } else { resp.body.trim() }
+    let bounded = bounded_web_text(cleaned, max_chars)
+    let is_err = resp.status < 200u64 || resp.status >= 300u64
+    agent_harness.contracts.ToolOutcome {
+        content: "Status: ${resp.status}\nURL: ${resp.final_url}\n\n${bounded}",
+        is_error: is_err,
+    }
+}

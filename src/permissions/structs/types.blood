@@ -1,0 +1,167 @@
+namespace agent_harness.permissions
+
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    Default,
+    AcceptEdits,
+    DontAsk,
+    Plan,
+    Auto,
+    BypassPermissions,
+    Bubble,
+}
+
+pub fn Mode.as_str(m: Mode) -> str {
+    match m {
+        .Default => "default",
+        .AcceptEdits => "acceptEdits",
+        .DontAsk => "dontAsk",
+        .Plan => "plan",
+        .Auto => "auto",
+        .BypassPermissions => "bypassPermissions",
+        .Bubble => "bubble",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum RuleSource {
+    UserSettings,
+    ProjectSettings,
+    LocalSettings,
+    FlagSettings,
+    PolicySettings,
+    CliArg,
+    Command,
+    Session,
+}
+
+pub fn RuleSource.as_str(s: RuleSource) -> str {
+    match s {
+        .UserSettings => "userSettings",
+        .ProjectSettings => "projectSettings",
+        .LocalSettings => "localSettings",
+        .FlagSettings => "flagSettings",
+        .PolicySettings => "policySettings",
+        .CliArg => "cliArg",
+        .Command => "command",
+        .Session => "session",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum DecisionBehavior {
+    Allow,
+    Deny,
+    Ask,
+}
+
+pub fn DecisionBehavior.as_str(b: DecisionBehavior) -> str {
+    match b {
+        .Allow => "allow",
+        .Deny => "deny",
+        .Ask => "ask",
+    }
+}
+
+@derive(Eq, Show)
+pub struct PermissionRule {
+    pub tool_name: str,
+    pub rule_content: str = "",
+    pub behavior: DecisionBehavior,
+    pub source: RuleSource,
+}
+
+@derive(Eq, Show)
+pub struct PermissionContext {
+    pub mode: Mode = .Default,
+    pub always_allow_rules: Vec<PermissionRule> = Vec.new(),
+    pub always_deny_rules: Vec<PermissionRule> = Vec.new(),
+    pub always_ask_rules: Vec<PermissionRule> = Vec.new(),
+    pub is_bypass_permissions_available: bool = false,
+    pub should_avoid_prompts: bool = false,
+}
+
+pub fn empty_context() -> PermissionContext {
+    PermissionContext {
+        mode: .Default,
+        always_allow_rules: Vec.new(),
+        always_deny_rules: Vec.new(),
+        always_ask_rules: Vec.new(),
+        is_bypass_permissions_available: false,
+        should_avoid_prompts: false,
+    }
+}
+
+@derive(Eq, Show)
+pub struct PermissionDecision {
+    pub behavior: DecisionBehavior,
+    pub message: str = "",
+    pub decision_reason: str = "",
+    pub updated_input_json: Option<str> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub struct DenialTrackingState {
+    pub consecutive_denials: u64 = 0u64,
+    pub should_fallback_to_prompting: bool = false,
+}
+
+pub fn DenialTrackingState.record_denial(mut d: DenialTrackingState) {
+    d.consecutive_denials = d.consecutive_denials + 1u64
+    if d.consecutive_denials >= 3u64 {
+        d.should_fallback_to_prompting = true
+    }
+}
+
+pub fn DenialTrackingState.record_allow(mut d: DenialTrackingState) {
+    d.consecutive_denials = 0u64
+    d.should_fallback_to_prompting = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum ExecutionMode {
+    Interactive,
+    Yolo,
+}
+
+pub fn ExecutionMode.as_str(m: ExecutionMode) -> str {
+    match m {
+        .Interactive => "interactive",
+        .Yolo => "yolo",
+    }
+}
+
+pub fn parse_execution_mode(s: str) -> ExecutionMode fails { agent_harness.contracts.HarnessError } {
+    match s {
+        "interactive" | "ask" | "confirm" => .Interactive,
+        "yolo" | "auto" | "trust" => .Yolo,
+        _ => fail agent_harness.contracts.harness_err("unknown execution mode: ${s}"),
+    }
+}
+
+@derive(Eq, Show)
+pub struct ApprovalState {
+    pub mode: ExecutionMode = .Interactive,
+    pub approved_patterns: Set<str> = Set.new(),
+    pub rejected_patterns: Set<str> = Set.new(),
+}
+
+pub fn new_approval_state(mode: ExecutionMode) -> ApprovalState {
+    ApprovalState {
+        mode,
+        approved_patterns: Set.new(),
+        rejected_patterns: Set.new(),
+    }
+}
+
+@derive(Eq, Show)
+pub struct ApprovalOutcome {
+    pub decision: agent_harness.contracts.ApprovalDecision,
+    pub error: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub struct ClassifierResult {
+    pub safe: bool,
+    pub reason: str,
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "agent_harness"
+    version: "0.5.0"
+    entry: "agent_harness.main"
+    src: "src"
+}

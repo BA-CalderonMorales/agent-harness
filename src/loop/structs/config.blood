@@ -1,0 +1,102 @@
+namespace agent_harness.loop
+
+pub const MAX_TOOL_LIMIT: u64 = 500u64
+pub const DEFAULT_CONTEXT_LIMIT: u64 = 180000u64
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 8192u64
+pub const MAX_OUTPUT_TOKENS_CAP: u64 = 64000u64
+pub const MAX_REACTIVE_COMPACTIONS: u64 = 3u64
+pub const MAX_SUMMARY_SHRINKS: u64 = 3u64
+pub const TOOL_CLEARING_KEEP_RECENT: u64 = 3u64
+pub const TOOL_CLEARING_MIN_CHARS: u64 = 256u64
+
+@derive(Copy, Eq, Show)
+pub struct LoopConfig {
+    pub auto_compact_enabled: bool = true,
+    pub max_output_tokens_recovery: u64 = 3u64,
+    pub default_max_turns: u64 = 50u64,
+    pub max_tool_calls: u64 = 100u64,
+    pub max_identical_tool_uses: u64 = 1u64,
+    pub blocking_token_limit: u64 = 180000u64,
+}
+
+pub fn default_loop_config() -> LoopConfig {
+    LoopConfig {
+        auto_compact_enabled: true,
+        max_output_tokens_recovery: 3u64,
+        default_max_turns: 50u64,
+        max_tool_calls: 100u64,
+        max_identical_tool_uses: 1u64,
+        blocking_token_limit: 180000u64,
+    }
+}
+
+@derive(Eq, Show)
+pub struct QueryParams {
+    pub messages: Vec<agent_harness.contracts.Message>,
+    pub system_prompt: str,
+    pub system_context: Map<str, str>,
+    pub tools: Vec<agent_harness.contracts.ToolSpec>,
+    pub model: str,
+    pub max_output_tokens: u64 = 0u64,
+    pub temperature: f64 = 0.2,
+    pub temperature_set: bool = false,
+    pub reasoning_effort: str = "medium",
+    pub max_turns: u64 = 0u64,
+    pub max_tool_calls: u64 = 0u64,
+    pub prompt_tokens: u64 = 0u64,
+}
+
+@derive(Eq, Show)
+pub struct LoopState {
+    pub messages: Vec<agent_harness.contracts.Message>,
+    pub max_output_tokens_recovery_count: u64 = 0u64,
+    pub reactive_compactions: u64 = 0u64,
+    pub max_output_tokens_override: u64 = 0u64,
+    pub turn_count: u64 = 0u64,
+    pub tool_call_count: u64 = 0u64,
+    pub executed_tools: Map<str, u64>,
+    pub repeated_read_recovery_used: bool = false,
+    pub prompt_tokens: u64 = 0u64,
+    pub context_limit: u64 = 0u64,
+    pub usage: agent_harness.contracts.TokenUsage,
+}
+
+pub fn new_loop_state(params: QueryParams) -> LoopState {
+    LoopState {
+        messages: params.messages.clone(),
+        max_output_tokens_recovery_count: 0u64,
+        reactive_compactions: 0u64,
+        max_output_tokens_override: params.max_output_tokens,
+        turn_count: 0u64,
+        tool_call_count: 0u64,
+        executed_tools: Map.new(),
+        repeated_read_recovery_used: false,
+        prompt_tokens: params.prompt_tokens,
+        context_limit: 0u64,
+        usage: agent_harness.contracts.TokenUsage.zero(),
+    }
+}
+
+pub fn effective_context_limit(state: LoopState, cfg: LoopConfig) -> u64 {
+    if state.context_limit > 0u64 {
+        return state.context_limit
+    }
+    if cfg.blocking_token_limit > 0u64 {
+        return cfg.blocking_token_limit
+    }
+    DEFAULT_CONTEXT_LIMIT
+}
+
+pub fn is_at_blocking_limit(state: LoopState, cfg: LoopConfig) -> bool {
+    agent_harness.contracts.estimate_tokens(state.messages) + state.prompt_tokens
+        > effective_context_limit(state, cfg)
+}
+
+@derive(Eq, Show)
+pub struct QueryResult {
+    pub messages: Vec<agent_harness.contracts.Message>,
+    pub terminal: agent_harness.contracts.Terminal,
+    pub usage: agent_harness.contracts.TokenUsage,
+    pub turns: u64,
+    pub tool_calls: u64,
+}

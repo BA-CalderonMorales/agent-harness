@@ -48,10 +48,9 @@ if ! curl -fsS "$LOCAL_ENDPOINT/models" >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ ! -f "$BINARY" ]] || [[ "$PROJECT_ROOT/cmd/agent-harness/main.go" -nt "$BINARY" ]]; then
+if [[ ! -f "$BINARY" ]] || [[ "$PROJECT_ROOT/src/app/main.blood" -nt "$BINARY" ]]; then
     log "Building agent-harness"
-    cd "$PROJECT_ROOT"
-    go build -ldflags "-X main.Version=local-dev" -o "$BINARY" ./cmd/agent-harness
+    make -C "$PROJECT_ROOT" build
 fi
 
 export AH_PROVIDER="${AH_PROVIDER:-local}"

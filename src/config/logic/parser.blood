@@ -1,0 +1,322 @@
+namespace agent_harness.config
+
+@derive(Eq, Show)
+pub struct RawConfigLayer {
+    pub strings: Map<str, str>,
+    pub bools: Map<str, bool>,
+    pub ints: Map<str, u64>,
+    pub floats: Map<str, f64>,
+    pub perm_strings: Map<str, str>,
+    pub perm_bools: Map<str, bool>,
+    pub always_allow: Vec<str>,
+    pub always_deny: Vec<str>,
+    pub has_always_allow: bool,
+    pub has_always_deny: bool,
+}
+
+pub fn empty_raw_layer() -> RawConfigLayer {
+    RawConfigLayer {
+        strings: Map.new(),
+        bools: Map.new(),
+        ints: Map.new(),
+        floats: Map.new(),
+        perm_strings: Map.new(),
+        perm_bools: Map.new(),
+        always_allow: Vec.new(),
+        always_deny: Vec.new(),
+        has_always_allow: false,
+        has_always_deny: false,
+    }
+}
+
+pub fn parse_config_file(path: str, content: str) -> RawConfigLayer fails { agent_harness.contracts.HarnessError } {
+    if path.ends_with(".yml") || path.ends_with(".yaml") {
+        parse_yaml_layer(content)
+    } else {
+        parse_json_layer(content)?
+    }
+}
+
+pub fn parse_json_layer(content: str) -> RawConfigLayer fails { agent_harness.contracts.HarnessError } {
+    let layer = empty_raw_layer()
+    let trimmed = content.trim()
+    if trimmed.is_empty() {
+        return layer
+    }
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        let root_k = cur.kind()?
+        if root_k != .Object {
+            fail agent_harness.contracts.harness_err("invalid JSON config: expected object")
+        }
+        parse_json_object_fields(cur, mut layer)?
+        layer
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.harness_err("invalid JSON config"),
+        agent_harness.contracts.HarnessError { message } => fail agent_harness.contracts.harness_err(message),
+    }
+}
+
+priv fn parse_json_object_fields(obj: std.json.Cursor, mut layer: RawConfigLayer) fails { std.json.Bad } {
+    let keys: Vec<str> = Vec.new()
+    keys.push("provider")
+    keys.push("api_key")
+    keys.push("model")
+    keys.push("runtime")
+    keys.push("model_path")
+    keys.push("endpoint_url")
+    keys.push("workspace_path")
+    keys.push("local_server_command")
+    keys.push("persona")
+    keys.push("reasoning_effort")
+    keys.push("tagline")
+    keys.push("theme")
+    keys.push("session_dir")
+    keys.push("permission_mode")
+    keys.push("execution_mode")
+    for k in keys {
+        if obj.opt_field(k)? is .Some(fc) {
+            if fc.kind()? == .Str {
+                let v = fc.as_str()?
+                if !v.is_empty() {
+                    layer.strings.insert(k.clone(), v)
+                }
+            }
+        }
+    }
+    if obj.opt_field("context_length")? is .Some(fc) {
+        if fc.kind()? == .Number {
+            layer.ints.insert("context_length", fc.as_u64()?)
+        }
+    }
+    if obj.opt_field("max_tokens")? is .Some(fc) {
+        if fc.kind()? == .Number {
+            layer.ints.insert("max_tokens", fc.as_u64()?)
+        }
+    }
+    if obj.opt_field("temperature")? is .Some(fc) {
+        if fc.kind()? == .Number {
+            layer.floats.insert("temperature", fc.as_f64()?)
+        }
+    }
+    let bool_keys: Vec<str> = Vec.new()
+    bool_keys.push("reduced_motion")
+    bool_keys.push("perm_read")
+    bool_keys.push("read")
+    bool_keys.push("perm_write")
+    bool_keys.push("write")
+    bool_keys.push("perm_delete")
+    bool_keys.push("delete")
+    bool_keys.push("perm_execute")
+    bool_keys.push("execute")
+    for bk in bool_keys {
+        if obj.opt_field(bk)? is .Some(fc) {
+            if fc.kind()? == .Bool {
+                layer.bools.insert(bk.clone(), fc.as_bool()?)
+            }
+        }
+    }
+    if obj.opt_field("permissions")? is .Some(pc) {
+        if pc.kind()? == .Object {
+            if pc.opt_field("mode")? is .Some(mc) {
+                if mc.kind()? == .Str {
+                    let mv = mc.as_str()?
+                    if !mv.is_empty() {
+                        layer.perm_strings.insert("mode", mv)
+                    }
+                }
+            }
+            for pbk in bool_keys {
+                if pc.opt_field(pbk)? is .Some(fc) {
+                    if fc.kind()? == .Bool {
+                        layer.perm_bools.insert(pbk.clone(), fc.as_bool()?)
+                    }
+                }
+            }
+        }
+    }
+    if obj.opt_field("always_allow")? is .Some(ac) {
+        if ac.kind()? == .Array {
+            layer.has_always_allow = true
+            layer.always_allow = read_json_str_array(ac)?
+        }
+    }
+    if obj.opt_field("always_deny")? is .Some(dc) {
+        if dc.kind()? == .Array {
+            layer.has_always_deny = true
+            layer.always_deny = read_json_str_array(dc)?
+        }
+    }
+}
+
+priv fn read_json_str_array(arr: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = Vec.new()
+    let c = arr
+    loop {
+        if c.next_elem()? is .Some(elem) {
+            if elem.kind()? == .Str {
+                out.push(elem.as_str()?)
+            }
+        } else {
+            break
+        }
+    }
+    out
+}
+
+pub fn parse_yaml_layer(content: str) -> RawConfigLayer {
+    let layer = empty_raw_layer()
+    let section = ""
+    for raw_line in content.lines() {
+        let stripped = strip_yaml_comment(raw_line)
+        let trimmed = stripped.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let indented = raw_line.starts_with(" ") || raw_line.starts_with("\t")
+        if indented && section == "permissions" {
+            if parse_kv(trimmed) is .Some((k, v)) {
+                let val = unquote_yaml(v)
+                if k == "mode" {
+                    if !val.is_empty() {
+                        layer.perm_strings.insert("mode", val)
+                    }
+                } else if parse_bool_str(val) is .Some(b) {
+                    layer.perm_bools.insert(k, b)
+                }
+            }
+            continue
+        }
+        if indented && (section == "always_allow" || section == "always_deny") {
+            if trimmed.starts_with("- ") {
+                let item = unquote_yaml(trimmed[2..trimmed.len()].trim())
+                if section == "always_allow" {
+                    layer.always_allow.push(item)
+                } else {
+                    layer.always_deny.push(item)
+                }
+            }
+            continue
+        }
+        section = ""
+        if parse_kv(trimmed) is .Some((k, v)) {
+            let val = unquote_yaml(v)
+            if k == "permissions" && val.is_empty() {
+                section = "permissions"
+                continue
+            }
+            if k == "always_allow" {
+                layer.has_always_allow = true
+                if val.is_empty() {
+                    section = "always_allow"
+                } else if val == "[]" {
+                    layer.always_allow = Vec.new()
+                }
+                continue
+            }
+            if k == "always_deny" {
+                layer.has_always_deny = true
+                if val.is_empty() {
+                    section = "always_deny"
+                } else if val == "[]" {
+                    layer.always_deny = Vec.new()
+                }
+                continue
+            }
+            apply_yaml_scalar(k, val, mut layer)
+        }
+    }
+    layer
+}
+
+priv fn apply_yaml_scalar(k: str, val: str, mut layer: RawConfigLayer) {
+    if k == "context_length" || k == "max_tokens" {
+        if try_parse_u64(val) is .Some(n) {
+            layer.ints.insert(k.clone(), n)
+        }
+        return
+    }
+    if k == "temperature" {
+        if try_parse_f64(val) is .Some(f) {
+            layer.floats.insert("temperature", f)
+        }
+        return
+    }
+    if k == "reduced_motion" || k == "perm_read" || k == "perm_write" || k == "perm_delete" || k == "perm_execute"
+        || k == "read" || k == "write" || k == "delete" || k == "execute" {
+        if parse_bool_str(val) is .Some(b) {
+            layer.bools.insert(k.clone(), b)
+        }
+        return
+    }
+    if !val.is_empty() {
+        layer.strings.insert(k.clone(), val.clone())
+    }
+}
+
+priv fn parse_kv(line: str) -> Option<(str, str)> {
+    let idx: u64 = try { line.find(":")? } catch { std.NotFound => return .None }
+    let k = line[0..idx].trim()
+    if k.is_empty() {
+        return .None
+    }
+    let v = line[(idx + 1u64)..line.len()].trim()
+    .Some((k, v))
+}
+
+priv fn strip_yaml_comment(line: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let in_single = false
+    let in_double = false
+    let n = line.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = line.byte(i)
+        if b == 39u8 && !in_double {
+            in_single = !in_single
+        } else if b == 34u8 && !in_single {
+            in_double = !in_double
+        } else if b == 35u8 && !in_single && !in_double {
+            break
+        }
+        out.push_byte(b)
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => line.clone() }
+}
+
+priv fn unquote_yaml(s: str) -> str {
+    if s.len() >= 2u64 {
+        let first = s.byte(0u64)
+        let last = s.byte(s.len() - 1u64)
+        if (first == 34u8 && last == 34u8) || (first == 39u8 && last == 39u8) {
+            return s[1..(s.len() - 1u64)].clone()
+        }
+    }
+    s.clone()
+}
+
+pub fn parse_bool_str(s: str) -> Option<bool> {
+    match s.trim() {
+        "true" | "True" | "TRUE" | "1" | "yes" => .Some(true),
+        "false" | "False" | "FALSE" | "0" | "no" => .Some(false),
+        _ => .None,
+    }
+}
+
+pub fn try_parse_u64(s: str) -> Option<u64> {
+    try {
+        .Some(std.num.parse_u64(s.trim())?)
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => .None,
+    }
+}
+
+pub fn try_parse_f64(s: str) -> Option<f64> {
+    try {
+        .Some(std.num.parse_f64(s.trim())?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}

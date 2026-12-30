@@ -1,0 +1,224 @@
+namespace agent_harness.tui
+
+pub fn sessions_root(cfg: agent_harness.config.LayeredConfig) -> str needs { std.sys.Env } {
+    if !cfg.session_dir.is_empty() { return cfg.session_dir.clone() }
+    agent_harness.config.data_sessions()
+}
+
+pub fn generate_session_id() -> str needs { std.sys.Clock } {
+    let sec = std.sys.Clock.wall().ns / 1_000_000_000i64
+    let mono = std.sys.Clock.now()
+    let suffix = mono % 65536u64
+    "chat-${sec}-${suffix}"
+}
+
+pub fn extract_session_title(sess: agent_harness.state.Session) -> str {
+    for m in sess.messages {
+        if m.role == .User {
+            for b in m.content {
+                if b is .Text { text } {
+                    let clean = std.text.join(text.lines(), " ").trim()
+                    if !clean.is_empty() {
+                        return clip_ellipsis(clean, 48u64)
+                    }
+                }
+            }
+        }
+    }
+    sess.id.clone()
+}
+
+pub fn extract_session_preview(sess: agent_harness.state.Session) -> str {
+    let i = sess.messages.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        let m = sess.messages[i]
+        for b in m.content {
+            if b is .Text { text } {
+                let clean = std.text.join(text.lines(), " ").trim()
+                if !clean.is_empty() {
+                    return clip_ellipsis(clean, 140u64)
+                }
+            }
+        }
+    }
+    ""
+}
+
+pub fn refresh_saved_sessions(mut state: TuiState) needs { std.sys.Fs, std.sys.Env } {
+    let root = sessions_root(state.cfg)
+    let paths_res: Result<Vec<str>, str> = try {
+        .Ok(agent_harness.state.list_project_sessions(root, state.cwd)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let items: Vec<SessionListItem> = Vec.new()
+    if paths_res is .Ok(paths) {
+        let i = paths.len()
+        loop {
+            if i == 0u64 || items.len() >= 30u64 { break }
+            i = i - 1u64
+            let p = paths[i]
+            let s_res: Result<agent_harness.state.Session, str> = try {
+                .Ok(agent_harness.state.load_session(p)?)
+            } catch {
+                agent_harness.contracts.HarnessError { message } => .Err(message),
+            }
+            if s_res is .Ok(s) {
+                let title = extract_session_title(s)
+                let last_preview = extract_session_preview(s)
+                items.push(SessionListItem {
+                    id: s.id,
+                    path: p.clone(),
+                    model: s.model,
+                    turns: s.turns,
+                    msg_count: s.messages.len(),
+                    updated_at: s.updated_at,
+                    title,
+                    last_preview,
+                })
+            }
+        }
+    }
+    state.saved_sessions = items
+}
+
+pub fn save_active_session(mut state: TuiState, force_rewrite: bool) needs { std.sys.Fs, std.sys.Env } {
+    if state.session.messages.is_empty() && !force_rewrite { return }
+    let root = sessions_root(state.cfg)
+    let res: Result<str, str> = try {
+        .Ok(agent_harness.state.save_session(root, state.cwd, state.session, force_rewrite)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if res is .Err(m) {
+        flash(mut state, "save failed: ${m}", "error")
+    }
+}
+
+// Pairs ToolUse and ToolResult blocks by call ID into single structured TranscriptItems,
+// attaching any Thinking block to the matching assistant bubble.
+pub fn append_paired_messages_to_transcript(
+    mut transcript: Vec<TranscriptItem>,
+    messages: Vec<agent_harness.contracts.Message>,
+    start_idx: u64,
+) {
+    let i = start_idx
+    loop {
+        if i >= messages.len() { break }
+        let m = messages[i]
+        let pending_thinking = ""
+        for b in m.content {
+            match b {
+                .Thinking { thinking, .. } => {
+                    pending_thinking = "${pending_thinking}${thinking}"
+                },
+                .Text { text } => {
+                    if !text.is_empty() {
+                        let who = if m.role == .User { "you" } else if m.role == .Assistant { "assistant" } else { "system" }
+                        let is_asst = who == "assistant"
+                        transcript.push(TranscriptItem {
+                            who: who.clone(),
+                            text: text.clone(),
+                            reasoning: if is_asst { pending_thinking.clone() } else { "" },
+                        })
+                        if is_asst { pending_thinking = "" }
+                    }
+                },
+                .ToolUse { id, name, input_json } => {
+                    transcript.push(TranscriptItem {
+                        id: id.clone(),
+                        who: "tool",
+                        text: "",
+                        is_tool: true,
+                        tool_name: name.clone(),
+                        tool_detail: extract_tool_detail(name, input_json),
+                        tool_input_json: input_json.clone(),
+                        tool_status: "running",
+                        tool_summary: extract_tool_detail(name, input_json),
+                        is_error: false,
+                    })
+                },
+                .ToolResult { tool_use_id, content, is_error } => {
+                    settle_tool_item(mut transcript, tool_use_id, "", content, is_error, 0u64)
+                },
+            }
+        }
+        i = i + 1u64
+    }
+}
+
+pub fn settle_tool_item(
+    mut transcript: Vec<TranscriptItem>,
+    id: str,
+    name: str,
+    content: str,
+    is_error: bool,
+    duration_ms: u64,
+) {
+    let i = transcript.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        if transcript[i].is_tool && !id.is_empty() && transcript[i].id == id {
+            let item = transcript[i].clone()
+            item.text = content.clone()
+            item.is_error = is_error
+            item.tool_status = if is_error { "error" } else { "done" }
+            if duration_ms > 0u64 { item.duration_ms = duration_ms }
+            let _ = try { std.Vec.replace(mut transcript, i, item)?; () } catch { std.NotFound => () }
+            return
+        }
+    }
+    let display = if name.is_empty() { "tool" } else { name.clone() }
+    transcript.push(TranscriptItem {
+        id: id.clone(),
+        who: "tool",
+        text: content.clone(),
+        is_tool: true,
+        tool_name: display.clone(),
+        tool_detail: content.clone(),
+        tool_status: if is_error { "error" } else { "done" },
+        tool_summary: content.clone(),
+        duration_ms,
+        is_error,
+    })
+}
+
+pub fn load_saved_session(mut state: TuiState, path: str) needs { std.sys.Fs } {
+    let s_res: Result<agent_harness.state.Session, str> = try {
+        .Ok(agent_harness.state.load_session(path)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    match s_res {
+        .Err(m) => flash(mut state, "load failed: ${m}", "error"),
+        .Ok(sess) => {
+            state.transcript = Vec.new()
+            append_paired_messages_to_transcript(mut state.transcript, sess.messages, 0u64)
+            state.session = sess
+            state.expanded_item_idx = .None
+            switch_view(mut state, .Chat)
+            flash(mut state, "loaded session ${state.session.id}", "success")
+        },
+    }
+}
+
+pub fn persist_setting(state: TuiState, key: str, val: str) needs { std.sys.Fs } {
+    if state.cfg_home.is_empty() { return }
+    let patches: Vec<agent_harness.config.SettingPatch> = Vec.new()
+    let val_res: Result<agent_harness.config.SettingPatch, str> = try {
+        .Ok(agent_harness.config.validate_setting(key, val)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if val_res is .Ok(p) {
+        patches.push(p)
+        try {
+            agent_harness.config.save_user_settings_patch(state.cfg_home, patches)?
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => (),
+        }
+    }
+}

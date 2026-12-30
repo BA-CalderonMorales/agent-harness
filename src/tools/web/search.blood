@@ -1,0 +1,204 @@
+namespace agent_harness.tools
+
+priv fn try_fetch_rss(url: str, max_res: u64) -> Result<Vec<WebSearchResult>, str> needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    try {
+        let resp = guarded_web_get(url)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            return .Err("HTTP ${resp.status}")
+        }
+        if is_bot_challenge_html(resp.body) {
+            return .Err("bot check")
+        }
+        .Ok(parse_rss_results(resp.body, max_res))
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+}
+
+priv fn try_fetch_wiki(query: str, max_res: u64) -> Result<Vec<WebSearchResult>, str> needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    let cap = if max_res < 3u64 { max_res } else { 3u64 }
+    let url = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${url_encode(query)}&srlimit=${cap}&format=json"
+    try {
+        let resp = guarded_web_get(url)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            return .Err("HTTP ${resp.status}")
+        }
+        .Ok(parse_wikipedia_results(resp.body, cap)?)
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+}
+
+priv fn try_fetch_hn(query: str, max_res: u64) -> Result<Vec<WebSearchResult>, str> needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    let cap = if max_res < 4u64 { max_res } else { 4u64 }
+    let url = "https://hn.algolia.com/api/v1/search?query=${url_encode(query)}&hitsPerPage=${cap}"
+    try {
+        let resp = guarded_web_get(url)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            return .Err("HTTP ${resp.status}")
+        }
+        .Ok(parse_hn_algolia_results(resp.body, cap)?)
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+}
+
+priv fn env_nonempty(name: str) -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) && !v.trim().is_empty() {
+        return .Some(v.trim())
+    }
+    .None
+}
+
+pub fn active_search_provider_ro() -> str needs { agent_harness.contracts.ReadOnlyHost } {
+    if agent_harness.contracts.ReadOnlyHost.env_var("AGENT_HARNESS_SEARCH_ENDPOINT") is .Some(v) && !v.trim().is_empty() {
+        return "SearXNG (${v.trim()})"
+    }
+    if agent_harness.contracts.ReadOnlyHost.env_var("BRAVE_API_KEY") is .Some(v) && !v.trim().is_empty() {
+        return "Brave Search API"
+    }
+    if agent_harness.contracts.ReadOnlyHost.env_var("TAVILY_API_KEY") is .Some(v) && !v.trim().is_empty() {
+        return "Tavily Search API"
+    }
+    "public RSS/API cascade (Bing Web/News RSS, Google News RSS, HN Algolia, Wikipedia)"
+}
+
+priv fn search_outcome_or_empty(query: str, source: str, results: Vec<WebSearchResult>) -> agent_harness.contracts.ToolOutcome {
+    if results.is_empty() {
+        return agent_harness.contracts.ToolOutcome { content: "No search results found for \"${query}\".", is_error: false }
+    }
+    agent_harness.contracts.ToolOutcome { content: format_search_results(query, source, results), is_error: false }
+}
+
+priv fn run_rss_step(
+    label: str,
+    query: str,
+    url: str,
+    max_res: u64,
+    mut combined: Vec<WebSearchResult>,
+    mut sources: Vec<str>,
+    mut errs: Vec<str>,
+) needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    match try_fetch_rss(url, max_res) {
+        .Ok(raw) => {
+            let r = filter_relevant_results(query, raw)
+            if !r.is_empty() {
+                let before = combined.len()
+                combined = merge_dedup_results(combined, r, max_res)
+                if combined.len() > before { sources.push(label.clone()) }
+            }
+        },
+        .Err(e) => errs.push("${label}: ${e}"),
+    }
+}
+
+priv fn run_api_step(
+    label: str,
+    query: str,
+    res: Result<Vec<WebSearchResult>, str>,
+    max_res: u64,
+    mut combined: Vec<WebSearchResult>,
+    mut sources: Vec<str>,
+    mut errs: Vec<str>,
+) {
+    match res {
+        .Ok(raw) => {
+            let r = filter_relevant_results(query, raw)
+            if !r.is_empty() {
+                let before = combined.len()
+                combined = merge_dedup_results(combined, r, max_res)
+                if combined.len() > before { sources.push(label.clone()) }
+            }
+        },
+        .Err(e) => errs.push("${label}: ${e}"),
+    }
+}
+
+pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "query", ""))
+    if query.is_empty() { query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "q", "")) }
+    if query.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "web_search requires a 'query' string" }
+    }
+    let topic = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "topic", "auto"))
+    let req_max = parse_opt_u64_web(input_json, "max_results", WEB_DEFAULT_MAX_RESULTS)
+    let max_res = if req_max == 0u64 { WEB_DEFAULT_MAX_RESULTS } else if req_max > WEB_MAX_RESULTS_CAP { WEB_MAX_RESULTS_CAP } else { req_max }
+
+    // 1. Enterprise/self-hosted SearXNG endpoint
+    if env_nonempty("AGENT_HARNESS_SEARCH_ENDPOINT") is .Some(ep) {
+        let sep = if ep.contains("?") { "&" } else { "?" }
+        let resp = guarded_web_get("${ep}${sep}q=${url_encode(query)}&format=json")?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            fail agent_harness.contracts.ToolError { message: "SearXNG search returned HTTP ${resp.status}" }
+        }
+        return search_outcome_or_empty(query, "SearXNG", parse_searxng_results(resp.body, max_res)?)
+    }
+
+    // 2. Brave Search API
+    if env_nonempty("BRAVE_API_KEY") is .Some(bkey) {
+        let url = "https://api.search.brave.com/res/v1/web/search?q=${url_encode(query)}&count=${max_res}"
+        let resp = guarded_web_get_with_header(url, "X-Subscription-Token", bkey)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            fail agent_harness.contracts.ToolError { message: "Brave search returned HTTP ${resp.status}" }
+        }
+        return search_outcome_or_empty(query, "Brave Search", parse_brave_results(resp.body, max_res)?)
+    }
+
+    // 3. Tavily Search API
+    if env_nonempty("TAVILY_API_KEY") is .Some(tkey) {
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"api_key\":")
+        agent_harness.state.push_json_escaped(mut b, tkey)
+        b.push_str(",\"query\":")
+        agent_harness.state.push_json_escaped(mut b, query)
+        b.push_str(",\"max_results\":${max_res}}")
+        let payload = try { b.to_str()? } catch { std.Malformed { .. } => "{}" }
+        let resp = guarded_web_post_json("https://api.tavily.com/search", payload)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            fail agent_harness.contracts.ToolError { message: "Tavily search returned HTTP ${resp.status}" }
+        }
+        return search_outcome_or_empty(query, "Tavily", parse_tavily_results(resp.body, max_res)?)
+    }
+
+    // 4. Zero-CAPTCHA public RSS/API cascade
+    let enc_q = url_encode(query)
+    let bing_web = "https://www.bing.com/search?q=${enc_q}&format=rss"
+    let bing_news = "https://www.bing.com/news/search?q=${enc_q}&format=rss"
+    let google_news = "https://news.google.com/rss/search?q=${enc_q}&hl=en-US&gl=US&ceid=US:en"
+
+    let combined: Vec<WebSearchResult> = Vec.new()
+    let sources: Vec<str> = Vec.new()
+    let errs: Vec<str> = Vec.new()
+
+    if query_wants_news(query, topic) {
+        run_rss_step("Bing News RSS", query, bing_news, max_res, mut combined, mut sources, mut errs)
+        if combined.len() < max_res {
+            run_rss_step("Bing Web RSS", query, bing_web, max_res, mut combined, mut sources, mut errs)
+        }
+        if combined.len() < 2u64 {
+            run_rss_step("Google News RSS", query, google_news, max_res, mut combined, mut sources, mut errs)
+        }
+    } else {
+        run_rss_step("Bing Web RSS", query, bing_web, max_res, mut combined, mut sources, mut errs)
+        if combined.len() < 2u64 {
+            run_rss_step("Bing News RSS", query, bing_news, max_res, mut combined, mut sources, mut errs)
+        }
+        if combined.len() < 2u64 {
+            run_rss_step("Google News RSS", query, google_news, max_res, mut combined, mut sources, mut errs)
+        }
+        if combined.len() < 2u64 && topic.lower().trim() != "web" {
+            let wiki_q = std.text.join(meaningful_query_tokens(query), " ")
+            run_api_step("HN Algolia", query, try_fetch_hn(if wiki_q.is_empty() { query } else { wiki_q }, max_res), max_res, mut combined, mut sources, mut errs)
+            if combined.len() < max_res {
+                run_api_step("Wikipedia", query, try_fetch_wiki(if wiki_q.is_empty() { query } else { wiki_q }, max_res), max_res, mut combined, mut sources, mut errs)
+            }
+        }
+    }
+
+    if combined.is_empty() && !errs.is_empty() {
+        fail agent_harness.contracts.ToolError {
+            message: "web search unavailable (${std.text.join(errs, "; ")}). Configure AGENT_HARNESS_SEARCH_ENDPOINT, BRAVE_API_KEY, or TAVILY_API_KEY, or use web_fetch on a direct public URL.",
+        }
+    }
+    search_outcome_or_empty(query, std.text.join(sources, " + "), combined)
+}
