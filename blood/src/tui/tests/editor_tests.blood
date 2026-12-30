@@ -1,0 +1,85 @@
+namespace agent_harness.tui
+
+test "readline editor ops handle single-line, multi-line, and UTF-8 drafts" {
+    let e = editor_new()
+    e.insert_str("hello world foo/bar")
+    editor_delete_word_back(mut e)
+    assert e.text == "hello world foo/"
+    editor_delete_word_back(mut e)
+    assert e.text == "hello world "
+    editor_move_word_left(mut e)
+    assert e.cursor == 6u64
+    editor_kill_to_end(mut e)
+    assert e.text == "hello "
+    editor_kill_to_start(mut e)
+    assert e.text == ""
+
+    // Multi-line Ctrl+A / Ctrl+E stay on logical line.
+    let m = editor_new()
+    m.insert_str("first\nsecond line\nthird")
+    m.cursor = 9u64
+    editor_line_home(mut m)
+    assert m.cursor == 6u64
+    editor_line_end(mut m)
+    assert m.cursor == 17u64
+
+    // UTF-8 safe word nav + delete.
+    let u = editor_new()
+    u.insert_str("café naïve")
+    editor_move_word_left(mut u)
+    assert u.text[u.cursor..u.text.len()] == "naïve"
+    editor_delete_word_back(mut u)
+    assert u.text == "naïve"
+}
+
+test "bracketed paste inserts multiline text without submitting" {
+    let st = new_tui_state(agent_harness.config.default_config(), "/tmp", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    let act = step_key(mut st, .Paste { text: "line one\r\nline two\nline three" })
+    assert act.is_none()
+    assert st.editor.text == "line one\nline two\nline three"
+    assert st.editor.cursor == st.editor.text.len()
+}
+
+test "slash menu supports up/down and enter resolves partial prefix" {
+    let st = new_tui_state(agent_harness.config.default_config(), "/tmp", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    let _ = step_key(mut st, .Char { text: "/" })
+    let _ = step_key(mut st, .Char { text: "m" })
+    let _ = step_key(mut st, .Char { text: "o" })
+    let _ = step_key(mut st, .Char { text: "d" })
+    let matches = agent_harness.commands.filter_commands("/mod")
+    assert matches.len() >= 2u64
+    assert resolve_slash_enter("/mod", 0u64) == matches[0u64].name
+    // Move selection down to the second match and confirm Enter resolves it.
+    let _ = step_key(mut st, .Down)
+    assert st.suggestions_idx == 1u64
+    assert resolve_slash_enter("/mod", st.suggestions_idx) == matches[1u64].name
+    let act = step_key(mut st, .Enter)
+    assert act.is_none()
+    assert st.agent_mode == .Chat
+}
+
+test "history recall preserves unsent draft and page scroll works in insert mode" {
+    let st = new_tui_state(agent_harness.config.default_config(), "/tmp", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.input_history.push("first prompt")
+    st.input_history.push("second prompt")
+    let _ = step_key(mut st, .Paste { text: "unsent draft" })
+    let _ = step_key(mut st, .Up)
+    assert st.editor.text == "second prompt"
+    let _ = step_key(mut st, .Up)
+    assert st.editor.text == "first prompt"
+    let _ = step_key(mut st, .Down)
+    assert st.editor.text == "second prompt"
+    let _ = step_key(mut st, .Down)
+    assert st.editor.text == "unsent draft"
+    assert st.history_idx.is_none()
+
+    let _ = step_key(mut st, .PageUp)
+    assert st.scroll == 8u64
+    let _ = step_key(mut st, .PageDown)
+    assert st.scroll == 0u64
+    let _ = step_key(mut st, .Noop)
+    assert !st.should_quit
+}

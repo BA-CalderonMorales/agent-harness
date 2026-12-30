@@ -48,11 +48,11 @@ pub fn write_out(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn alt_enter() needs { std.sys.Stdio } {
-    write_out("\x1b[?1049h\x1b[2J\x1b[H")
+    write_out("\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[H")
 }
 
 pub fn alt_leave() needs { std.sys.Stdio } {
-    write_out("\x1b[?1049l")
+    write_out("\x1b[?2004l\x1b[?1049l")
 }
 
 pub fn ansi_enabled() -> bool needs { std.sys.Env, std.sys.Stdio } {

@@ -327,6 +327,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
         if state.should_quit { break }
         let key = read_key_polled(cur_sz)
         if key == .Dead { break }
+        if key == .Noop { continue }
         if key == .Resized { state.last_painted = .None; continue }
         let prev_view = state.view
         let prev_theme = state.theme_name.clone()

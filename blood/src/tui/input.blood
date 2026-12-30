@@ -87,16 +87,41 @@ priv fn wait_byte_within(timeout_ns: u64) -> Option<u8> needs { std.sys.Stdio, s
     read_one_byte()
 }
 
+priv fn read_utf8_char(first: u8) -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let extra: u64 = if (first & 0xE0u8) == 0xC0u8 { 1u64 }
+        else if (first & 0xF0u8) == 0xE0u8 { 2u64 }
+        else if (first & 0xF8u8) == 0xF0u8 { 3u64 }
+        else { return .Noop }
+    let buf = std.bytes.Bytes.new()
+    buf.push_byte(first)
+    let i: u64 = 0u64
+    loop {
+        if i >= extra { break }
+        if wait_byte_within(15_000_000u64) is .Some(nb) {
+            buf.push_byte(nb)
+        } else {
+            return .Noop
+        }
+        i = i + 1u64
+    }
+    let s = try { buf.to_str()? } catch { std.Malformed { .. } => return .Noop }
+    .Char { text: s }
+}
+
 priv fn read_key_bytes() -> Key needs { std.sys.Stdio, std.sys.Poll } {
     let b = read_one_byte() ?? return .Dead
     match b {
+        1u8 => .CtrlA,
         3u8 => .CtrlC,
         4u8 => .CtrlD,
+        5u8 => .CtrlE,
         9u8 => .Tab,
+        11u8 => .CtrlK,
         14u8 => .CtrlN,
         16u8 => .CtrlP,
         18u8 => .CtrlR,
         21u8 => .CtrlU,
+        23u8 => .CtrlW,
         13u8 => .Enter,
         10u8 => .AltEnter,
         127u8 | 8u8 => .Backspace,
@@ -105,36 +130,134 @@ priv fn read_key_bytes() -> Key needs { std.sys.Stdio, std.sys.Poll } {
             if b >= 32u8 && b < 127u8 {
                 let buf = std.bytes.Bytes.new()
                 buf.push_byte(b)
-                let s = try { buf.to_str()? } catch { std.Malformed { .. } => return .Dead }
+                let s = try { buf.to_str()? } catch { std.Malformed { .. } => return .Noop }
                 return .Char { text: s }
             }
-            .Dead
+            if b >= 0xC0u8 {
+                return read_utf8_char(b)
+            }
+            .Noop
         },
     }
 }
 
-priv fn decode_esc() -> Key needs { std.sys.Stdio, std.sys.Poll } {
-    if wait_byte_within(25_000_000u64) is .Some(next) {
-        if next == 13u8 || next == 10u8 {
-            return .AltEnter
+pub const MAX_PASTE_BYTES: u64 = 65_536u64
+
+priv fn read_bracketed_paste() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let out = std.bytes.Bytes.new()
+    // Match terminator ESC [ 2 0 1 ~
+    let tail: Vec<u8> = Vec.new()
+    let prev_cr = false
+    loop {
+        let bo = wait_byte_within(250_000_000u64)
+        let b = match bo { .Some(v) => v, .None => break }
+        if tail.is_empty() && b == 27u8 {
+            tail.push(b)
+            continue
         }
-        if next == 91u8 {
-            if wait_byte_within(25_000_000u64) is .Some(code) {
-                return match code {
-                    65u8 => .Up,
-                    66u8 => .Down,
-                    67u8 => .Right,
-                    68u8 => .Left,
-                    72u8 => .Home,
-                    70u8 => .End,
-                    90u8 => .ShiftTab,
-                    51u8 => { let _ = wait_byte_within(10_000_000u64); .Delete },
-                    53u8 => { let _ = wait_byte_within(10_000_000u64); .PageUp },
-                    54u8 => { let _ = wait_byte_within(10_000_000u64); .PageDown },
-                    _ => .Esc,
-                }
+        if !tail.is_empty() {
+            let tlen = tail.len()
+            let expect: u8 = match tlen {
+                1u64 => 91u8,
+                2u64 => 50u8,
+                3u64 => 48u8,
+                4u64 => 49u8,
+                5u64 => 126u8,
+                _ => 0u8,
+            }
+            if b == expect {
+                tail.push(b)
+                if tail.len() == 6u64 { break }
+                continue
+            }
+            // Flush false-alarm prefix bytes.
+            for tb in tail {
+                if out.len() < MAX_PASTE_BYTES { out.push_byte(tb) }
+            }
+            tail = Vec.new()
+            prev_cr = false
+            if b == 27u8 { tail.push(b); continue }
+        }
+        if out.len() < MAX_PASTE_BYTES {
+            if b == 13u8 {
+                out.push_byte(10u8)
+                prev_cr = true
+            } else if b == 10u8 {
+                if !prev_cr { out.push_byte(10u8) }
+                prev_cr = false
+            } else {
+                out.push_byte(b)
+                prev_cr = false
             }
         }
+    }
+    let text = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    .Paste { text }
+}
+
+priv fn decode_csi() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    let params = std.bytes.Bytes.new()
+    let final_b: u8 = 0u8
+    let steps: u64 = 0u64
+    loop {
+        if steps >= 16u64 { return .Noop }
+        let nb = wait_byte_within(25_000_000u64) ?? return .Noop
+        if nb >= 0x30u8 && nb <= 0x3Fu8 {
+            params.push_byte(nb)
+            steps = steps + 1u64
+            continue
+        }
+        if nb >= 0x40u8 && nb <= 0x7Eu8 {
+            final_b = nb
+            break
+        }
+        return .Noop
+    }
+    let pstr = try { params.to_str()? } catch { std.Malformed { .. } => "" }
+    if pstr == "200" && final_b == 126u8 {
+        return read_bracketed_paste()
+    }
+    if pstr == "1;5" || pstr == "1;3" {
+        return match final_b {
+            68u8 => .WordLeft,
+            67u8 => .WordRight,
+            65u8 => .Up,
+            66u8 => .Down,
+            _ => .Noop,
+        }
+    }
+    if final_b == 126u8 {
+        return match pstr {
+            "3" => .Delete,
+            "5" => .PageUp,
+            "6" => .PageDown,
+            "1" | "7" => .Home,
+            "4" | "8" => .End,
+            _ => .Noop,
+        }
+    }
+    if pstr.is_empty() {
+        return match final_b {
+            65u8 => .Up,
+            66u8 => .Down,
+            67u8 => .Right,
+            68u8 => .Left,
+            72u8 => .Home,
+            70u8 => .End,
+            90u8 => .ShiftTab,
+            _ => .Noop,
+        }
+    }
+    .Noop
+}
+
+priv fn decode_esc() -> Key needs { std.sys.Stdio, std.sys.Poll } {
+    if wait_byte_within(25_000_000u64) is .Some(next) {
+        if next == 13u8 || next == 10u8 { return .AltEnter }
+        if next == 98u8 { return .WordLeft }
+        if next == 102u8 { return .WordRight }
+        if next == 91u8 { return decode_csi() }
+        return .Noop
     }
     .Esc
 }

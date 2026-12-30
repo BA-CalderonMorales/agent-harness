@@ -3,6 +3,7 @@ namespace agent_harness.tui
 // Pure key dispatcher powering both the real TTY loop and deterministic journey tests.
 // Returns .Some(action) when a key triggers a host effect (LLM call, fs, git, probe).
 pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
+    if key == .Noop { return .None }
     if key != .Resized && key != .Dead { clear_flash(mut state) }
     // Active overlay owns all keys.
     match state.overlay {
@@ -113,86 +114,7 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
 
     // Insert mode in Chat.
     if state.view == .Chat && state.mode == .Insert {
-        let showing_sug = state.editor.text.starts_with("/")
-        match key {
-            .Esc => { state.mode = .Normal; return .None },
-            .ShiftTab => {
-                apply_agent_mode(mut state, state.agent_mode.next())
-                flash(mut state, state.agent_mode.description(), "info")
-                return .None
-            },
-            .CtrlN => {
-                if showing_sug { state.suggestions_idx = state.suggestions_idx + 1u64 }
-                return .None
-            },
-            .Tab => {
-                if showing_sug {
-                    let matches = agent_harness.commands.filter_commands(state.editor.text)
-                    if !matches.is_empty() {
-                        let pick = matches[state.suggestions_idx % matches.len()].name.clone()
-                        state.editor.text = "${pick} "
-                        state.editor.cursor = state.editor.text.len()
-                        state.suggestions_idx = 0u64
-                    }
-                } else {
-                    switch_view(mut state, View.from_index(state.view.index() + 1u64))
-                }
-                return .None
-            },
-            .AltEnter => { state.editor.insert_str("\n"); return .None },
-            .Backspace => { state.editor.backspace(); state.suggestions_idx = 0u64; return .None },
-            .Delete => { state.editor.delete_fwd(); return .None },
-            .Left => { state.editor.move_left(); return .None },
-            .Right => { state.editor.move_right(); return .None },
-            .Home => { state.editor.cursor = 0u64; return .None },
-            .End => { state.editor.cursor = state.editor.text.len(); return .None },
-            .Up => {
-                if !state.input_history.is_empty() {
-                    let idx = match state.history_idx {
-                        .None => state.input_history.len() - 1u64,
-                        .Some(i) => if i > 0u64 { i - 1u64 } else { 0u64 },
-                    }
-                    state.history_idx = .Some(idx)
-                    state.editor.text = state.input_history[idx].clone()
-                    state.editor.cursor = state.editor.text.len()
-                }
-                return .None
-            },
-            .Down => {
-                if state.history_idx is .Some(i) {
-                    if i + 1u64 < state.input_history.len() {
-                        state.history_idx = .Some(i + 1u64)
-                        state.editor.text = state.input_history[i + 1u64].clone()
-                        state.editor.cursor = state.editor.text.len()
-                    } else {
-                        state.history_idx = .None
-                        state.editor.clear()
-                    }
-                }
-                return .None
-            },
-            .Enter => {
-                let submitted = state.editor.text.trim()
-                state.editor.clear()
-                state.suggestions_idx = 0u64
-                state.history_idx = .None
-                if submitted.is_empty() { return .None }
-                state.input_history.push(submitted.clone())
-                if submitted.starts_with("/") {
-                    if apply_command(mut state, submitted) {
-                        return .Some(.RunSlash { raw: submitted })
-                    }
-                    return .None
-                }
-                return .Some(.SendPrompt { prompt: submitted })
-            },
-            .Char { text } => {
-                state.editor.insert_str(text)
-                state.suggestions_idx = 0u64
-                return .None
-            },
-            _ => return .None,
-        }
+        return step_chat_insert_key(mut state, key)
     }
 
     // Normal mode across all 6 tabs.
@@ -201,6 +123,8 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
         .ShiftTab => { switch_view(mut state, View.from_index(state.view.index() + 5u64)); return .None },
         .CtrlU => { state.scroll = state.scroll + 5u64; return .None },
         .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 }; return .None },
+        .PageUp => { state.scroll = state.scroll + 8u64; return .None },
+        .PageDown => { state.scroll = if state.scroll > 8u64 { state.scroll - 8u64 } else { 0u64 }; return .None },
         _ => {},
     }
     if state.view == .Projects {
