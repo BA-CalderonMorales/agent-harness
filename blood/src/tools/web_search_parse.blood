@@ -1,0 +1,242 @@
+namespace agent_harness.tools
+
+priv fn extract_xml_tag(block: str, tag: str) -> str {
+    let open1 = "<${tag}>"
+    let close1 = "</${tag}>"
+    let start_opt: Option<u64> = try { .Some(block.find(open1)?) } catch { std.NotFound => .None }
+    let body_start: u64 = 0u64
+    if start_opt is .Some(si) {
+        body_start = si + open1.len()
+    } else {
+        let open2 = "<${tag} "
+        let s2_opt: Option<u64> = try { .Some(block.find(open2)?) } catch { std.NotFound => .None }
+        let s2 = match s2_opt { .Some(v) => v, .None => return "" }
+        let gt_opt: Option<u64> = try { .Some(block.find_from(">", s2)?) } catch { std.NotFound => .None }
+        body_start = match gt_opt { .Some(g) => g + 1u64, .None => return "" }
+    }
+    let end_opt: Option<u64> = try { .Some(block.find_from(close1, body_start)?) } catch { std.NotFound => .None }
+    let body_end = match end_opt { .Some(ei) => ei, .None => return "" }
+    block[body_start..body_end].clone()
+}
+
+priv fn unwrap_bing_news_url(raw: str) -> str {
+    let href = decode_html_entities(strip_cdata(raw).trim())
+    if href.contains("bing.com/news/apiclick.aspx") {
+        let idx_opt: Option<u64> = try { .Some(href.find("&url=")?) } catch { std.NotFound => .None }
+        if idx_opt is .None {
+            idx_opt = try { .Some(href.find("?url=")?) } catch { std.NotFound => .None }
+        }
+        if idx_opt is .Some(idx) {
+            let after = href[(idx + 5u64)..href.len()].clone()
+            let amp_opt: Option<u64> = try { .Some(after.find("&")?) } catch { std.NotFound => .None }
+            let enc = match amp_opt { .Some(ai) => after[0..ai].clone(), .None => after }
+            let dec = url_decode(enc)
+            if !dec.is_empty() { return dec }
+        }
+    }
+    href
+}
+
+priv fn clean_rss_pubdate(raw: str) -> str {
+    let s = strip_cdata(raw).trim()
+    if s.is_empty() { return "" }
+    if s.ends_with(" GMT") && s.len() > 4u64 { s = s[0..(s.len() - 4u64)].trim() }
+    else if s.ends_with(" +0000") && s.len() > 6u64 { s = s[0..(s.len() - 6u64)].trim() }
+    s
+}
+
+pub fn parse_rss_results(xml: str, max_results: u64) -> Vec<WebSearchResult> {
+    let out: Vec<WebSearchResult> = Vec.new()
+    let pos: u64 = 0u64
+    let n = xml.len()
+    loop {
+        if pos >= n || out.len() >= max_results { break }
+        let start_opt: Option<u64> = try { .Some(xml.find_from("<item", pos)?) } catch { std.NotFound => .None }
+        let item_start = match start_opt { .Some(v) => v, .None => break }
+        let next_pos = item_start + 5u64
+        if next_pos < n {
+            let nb = xml.byte(next_pos)
+            if nb != 62u8 && nb != 32u8 && nb != 9u8 && nb != 10u8 && nb != 13u8 {
+                pos = next_pos
+                continue
+            }
+        }
+        let gt_opt: Option<u64> = try { .Some(xml.find_from(">", item_start)?) } catch { std.NotFound => .None }
+        let body_start = match gt_opt { .Some(v) => v + 1u64, .None => break }
+        let end_opt: Option<u64> = try { .Some(xml.find_from("</item>", body_start)?) } catch { std.NotFound => .None }
+        let item_end = match end_opt { .Some(v) => v, .None => break }
+        let block = xml[body_start..item_end].clone()
+        pos = item_end + 7u64
+
+        let title = strip_inline_tags(strip_cdata(extract_xml_tag(block, "title")))
+        let target_url = unwrap_bing_news_url(extract_xml_tag(block, "link"))
+        let desc = strip_inline_tags(strip_cdata(extract_xml_tag(block, "description")))
+        let pub_date = clean_rss_pubdate(extract_xml_tag(block, "pubDate"))
+        if pub_date.is_empty() { pub_date = clean_rss_pubdate(extract_xml_tag(block, "pubdate")) }
+        let snippet = if !pub_date.is_empty() && !desc.is_empty() && desc != title {
+            "[${pub_date}] ${desc}"
+        } else if !desc.is_empty() && desc != title {
+            desc
+        } else if !pub_date.is_empty() {
+            "[${pub_date}]"
+        } else {
+            ""
+        }
+        if (try validate_fetch_url(target_url)).is_ok() && !title.is_empty() {
+            out.push(WebSearchResult { title, url: target_url, snippet })
+        }
+    }
+    out
+}
+
+priv fn parse_results_array_json(body: str, max_results: u64, provider: str) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    let out: Vec<WebSearchResult> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        if cur.opt_field("results")? is .Some(arr) && arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if out.len() >= max_results { break }
+                if c.next_elem()? is .Some(item) {
+                    if item.kind()? == .Object {
+                        let title = strip_inline_tags(item.str_or("title", "")?)
+                        let u = item.str_or("url", "")?.trim()
+                        let sn = strip_inline_tags(item.str_or("content", "")?)
+                        if !u.is_empty() && (try validate_fetch_url(u)).is_ok() {
+                            out.push(WebSearchResult { title: if title.is_empty() { u.clone() } else { title }, url: u, snippet: sn })
+                        }
+                    }
+                } else { break }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid ${provider} JSON response" },
+    }
+}
+
+pub fn parse_searxng_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    parse_results_array_json(body, max_results, "SearXNG")?
+}
+
+pub fn parse_tavily_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    parse_results_array_json(body, max_results, "Tavily")?
+}
+
+pub fn parse_brave_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    let out: Vec<WebSearchResult> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        if cur.opt_field("web")? is .Some(web_obj) && web_obj.kind()? == .Object {
+            if web_obj.opt_field("results")? is .Some(arr) && arr.kind()? == .Array {
+                let c = arr
+                loop {
+                    if out.len() >= max_results { break }
+                    if c.next_elem()? is .Some(item) {
+                        if item.kind()? == .Object {
+                            let title = strip_inline_tags(item.str_or("title", "")?)
+                            let u = item.str_or("url", "")?.trim()
+                            let desc = strip_inline_tags(item.str_or("description", "")?)
+                            let age = item.str_or("age", "")?.trim()
+                            let sn = if !age.is_empty() && !desc.is_empty() { "[${age}] ${desc}" } else { desc }
+                            if !u.is_empty() && (try validate_fetch_url(u)).is_ok() {
+                                out.push(WebSearchResult { title: if title.is_empty() { u.clone() } else { title }, url: u, snippet: sn })
+                            }
+                        }
+                    } else { break }
+                }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid Brave JSON response" },
+    }
+}
+
+pub fn parse_wikipedia_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    let out: Vec<WebSearchResult> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        if cur.opt_field("query")? is .Some(qobj) && qobj.kind()? == .Object {
+            if qobj.opt_field("search")? is .Some(arr) && arr.kind()? == .Array {
+                let c = arr
+                loop {
+                    if out.len() >= max_results { break }
+                    if c.next_elem()? is .Some(item) {
+                        if item.kind()? == .Object {
+                            let title = strip_inline_tags(item.str_or("title", "")?)
+                            let sn = strip_inline_tags(item.str_or("snippet", "")?)
+                            if !title.is_empty() {
+                                let slug = url_encode(title.replace(" ", "_"))
+                                out.push(WebSearchResult { title, url: "https://en.wikipedia.org/wiki/${slug}", snippet: sn })
+                            }
+                        }
+                    } else { break }
+                }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid Wikipedia JSON response" },
+    }
+}
+
+priv fn split_query_tokens(query: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let buf = std.bytes.Bytes.new()
+    let low = query.lower()
+    let i: u64 = 0u64
+    loop {
+        if i >= low.len() { break }
+        let b = low.byte(i)
+        if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) {
+            buf.push_byte(b)
+        } else if buf.len() > 0u64 {
+            out.push(try { buf.to_str()? } catch { std.Malformed { .. } => "" })
+            buf.clear()
+        }
+        i = i + 1u64
+    }
+    if buf.len() > 0u64 {
+        out.push(try { buf.to_str()? } catch { std.Malformed { .. } => "" })
+    }
+    out
+}
+
+pub fn query_wants_news(query: str, topic: str) -> bool {
+    let t = topic.lower().trim()
+    if t == "news" { return true }
+    if t == "web" { return false }
+    for tok in split_query_tokens(query) {
+        match tok {
+            "latest" | "news" | "today" | "yesterday" | "breaking" | "recent"
+            | "announced" | "announcement" | "drama" | "ordeal" | "scandal"
+            | "outage" | "incident" | "report" | "reports" | "update" | "updates"
+            | "married" | "wedding" | "launched" | "released" | "2025" | "2026" => return true,
+            _ => (),
+        }
+    }
+    false
+}
+
+priv fn norm_dedup_url(u: str) -> str {
+    let s = u.lower().trim()
+    if s.ends_with("/") && s.len() > 8u64 { s = s[0..(s.len() - 1u64)].clone() }
+    s
+}
+
+pub fn merge_dedup_results(primary: Vec<WebSearchResult>, secondary: Vec<WebSearchResult>, max_results: u64) -> Vec<WebSearchResult> {
+    let out: Vec<WebSearchResult> = Vec.new()
+    let seen: Vec<str> = Vec.new()
+    for r in primary {
+        if out.len() >= max_results { return out }
+        let k = norm_dedup_url(r.url)
+        if !seen.contains(k) { seen.push(k); out.push(r.clone()) }
+    }
+    for r in secondary {
+        if out.len() >= max_results { return out }
+        let k = norm_dedup_url(r.url)
+        if !seen.contains(k) { seen.push(k); out.push(r.clone()) }
+    }
+    out
+}

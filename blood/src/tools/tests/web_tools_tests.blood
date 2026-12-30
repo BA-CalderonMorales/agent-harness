@@ -75,6 +75,55 @@ test "sanitize_llm_tool_arg strips leaked local-model XML tags without corruptin
     assert agent_harness.tui.format_audit_target("{\"query\":\"Omaha weather </parameter> <param=max_results> 5\"}") == "query: Omaha weather"
 }
 
+test "parse_rss_results handles Bing Web, Bing News apiclick unwrap, and Google News CDATA" {
+    let xml = "<rss><channel><item><title><![CDATA[OpenAI&#8217;s agents got married]]></title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fexample.com%2Fopenai-wedding&amp;tid=1</link><description><![CDATA[Inside the <b>viral</b> story]]></description><pubDate>Tue, 30 Dec 2026 08:00:00 GMT</pubDate></item><item><title>Bad link</title><link>file:///etc/passwd</link><description>skip me</description></item><item><title><![CDATA[Rust async trait]]></title><link>https://doc.rust-lang.org/async/</link><description>Official docs</description></item></channel></rss>"
+    let res = parse_rss_results(xml, 5u64)
+    assert res.len() == 2u64
+    assert res[0u64].title == "OpenAI’s agents got married"
+    assert res[0u64].url == "https://example.com/openai-wedding"
+    assert res[0u64].snippet == "[Tue, 30 Dec 2026 08:00:00] Inside the viral story"
+    assert res[1u64].url == "https://doc.rust-lang.org/async/"
+    assert res[1u64].snippet == "Official docs"
+}
+
+test "parse_brave_results, parse_tavily_results, and parse_wikipedia_results extract safe URLs" {
+    let brave = "{\"web\":{\"results\":[{\"title\":\"Brave Hit\",\"url\":\"https://example.com/b\",\"description\":\"<b>Fast</b> search\",\"age\":\"2 days ago\"}]}}"
+    let br = parse_brave_results(brave, 5u64)?
+    assert br.len() == 1u64
+    assert br[0u64].title == "Brave Hit"
+    assert br[0u64].snippet == "[2 days ago] Fast search"
+
+    let tavily = "{\"results\":[{\"title\":\"Tavily Hit\",\"url\":\"https://example.com/t\",\"content\":\"Clean excerpt\"},{\"title\":\"Skip\",\"url\":\"javascript:alert(1)\",\"content\":\"x\"}]}"
+    let tr = parse_tavily_results(tavily, 5u64)?
+    assert tr.len() == 1u64
+    assert tr[0u64].url == "https://example.com/t"
+    assert tr[0u64].snippet == "Clean excerpt"
+
+    let wiki = "{\"query\":{\"search\":[{\"title\":\"Omaha, Nebraska\",\"snippet\":\"<span class=\\\"searchmatch\\\">Omaha</span> is the largest city\"}]}}"
+    let wr = parse_wikipedia_results(wiki, 3u64)?
+    assert wr.len() == 1u64
+    assert wr[0u64].url == "https://en.wikipedia.org/wiki/Omaha%2C_Nebraska"
+    assert wr[0u64].snippet == "Omaha is the largest city"
+}
+
+test "query_wants_news and merge_dedup_results route and deduplicate cleanly" {
+    assert query_wants_news("latest openai subagent ordeal agents getting married", "auto")
+    assert query_wants_news("any topic", "news")
+    assert !query_wants_news("any topic", "web")
+    assert !query_wants_news("Rust async trait docs", "auto")
+    assert !query_wants_news("new york zip codes", "auto")
+
+    let a: Vec<WebSearchResult> = Vec.new()
+    a.push(WebSearchResult { title: "First", url: "https://example.com/a/", snippet: "one" })
+    let b: Vec<WebSearchResult> = Vec.new()
+    b.push(WebSearchResult { title: "Dup", url: "https://example.com/a", snippet: "dup" })
+    b.push(WebSearchResult { title: "Second", url: "https://example.com/b", snippet: "two" })
+    let m = merge_dedup_results(a, b, 5u64)
+    assert m.len() == 2u64
+    assert m[0u64].title == "First"
+    assert m[1u64].title == "Second"
+}
+
 test "parse_searxng_results and parse_ddg_lite_results extract safe public URLs" {
     let sx = "{\"results\":[{\"title\":\"Omaha Weather\",\"url\":\"https://wttr.in/Omaha,NE\",\"content\":\"<b>32F</b> sunny\"},{\"title\":\"Bad\",\"url\":\"file:///etc/passwd\",\"content\":\"nope\"}]}"
     let sr = parse_searxng_results(sx, 5u64)?

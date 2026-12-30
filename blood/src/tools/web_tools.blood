@@ -14,13 +14,13 @@ pub struct WebSearchResult {
 }
 
 @derive(Eq, Show)
-struct GuardedHttpResp {
-    status: u64,
-    final_url: str,
-    body: str,
+pub struct GuardedHttpResp {
+    pub status: u64,
+    pub final_url: str,
+    pub body: str,
 }
 
-priv fn parse_opt_str_web(input_json: str, key: str, fallback: str) -> str {
+pub fn parse_opt_str_web(input_json: str, key: str, fallback: str) -> str {
     let trimmed = input_json.trim()
     if trimmed.is_empty() { return fallback.clone() }
     let res: Result<str, str> = try {
@@ -32,7 +32,7 @@ priv fn parse_opt_str_web(input_json: str, key: str, fallback: str) -> str {
     match res { .Ok(v) => v, .Err(_) => fallback.clone() }
 }
 
-priv fn parse_opt_u64_web(input_json: str, key: str, fallback: u64) -> u64 {
+pub fn parse_opt_u64_web(input_json: str, key: str, fallback: u64) -> u64 {
     let trimmed = input_json.trim()
     if trimmed.is_empty() { return fallback }
     let res: Result<u64, u64> = try {
@@ -65,7 +65,7 @@ priv fn unwrap_ddg_href(raw_href: str) -> str {
     href
 }
 
-priv fn strip_inline_tags(s: str) -> str {
+pub fn strip_inline_tags(s: str) -> str {
     extract_readable_html(s).replace("\n", " ").trim()
 }
 
@@ -132,36 +132,6 @@ priv fn extract_attr(tag: str, attr: str) -> str {
     ""
 }
 
-pub fn parse_searxng_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
-    let out: Vec<WebSearchResult> = Vec.new()
-    try {
-        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
-        if cur.opt_field("results")? is .Some(arr) && arr.kind()? == .Array {
-            let c = arr
-            loop {
-                if out.len() >= max_results { break }
-                if c.next_elem()? is .Some(item) {
-                    if item.kind()? == .Object {
-                        let title = item.str_or("title", "")?.trim()
-                        let u = item.str_or("url", "")?.trim()
-                        let sn = item.str_or("content", "")?.trim()
-                        if !u.is_empty() && (try validate_fetch_url(u)).is_ok() {
-                            out.push(WebSearchResult {
-                                title: if title.is_empty() { u.clone() } else { title },
-                                url: u,
-                                snippet: strip_inline_tags(sn),
-                            })
-                        }
-                    }
-                } else { break }
-            }
-        }
-        out
-    } catch {
-        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid SearXNG JSON response" },
-    }
-}
-
 pub fn format_search_results(query: str, source: str, results: Vec<WebSearchResult>) -> str {
     let lines: Vec<str> = Vec.new()
     lines.push("Search results for \"${query}\" (source: ${source} · untrusted web excerpts):")
@@ -179,7 +149,11 @@ pub fn format_search_results(query: str, source: str, results: Vec<WebSearchResu
     std.text.join(lines, "\n")
 }
 
-priv fn guarded_web_get(url: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+priv fn sanitize_header_part(s: str) -> str {
+    s.replace("\r", "").replace("\n", "").trim()
+}
+
+priv fn guarded_web_exec(url: str, extra_args: Vec<str>) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
     let parsed = validate_fetch_url(url)?
     let allow_priv = allow_private_fetch()
     refuse_private_host(parsed.host, allow_priv)?
@@ -192,6 +166,9 @@ priv fn guarded_web_get(url: str) -> GuardedHttpResp needs { std.sys.Dns, std.sy
     std.sys.arg(mut cmd, "--proto"); std.sys.arg(mut cmd, "=http,https")
     std.sys.arg(mut cmd, "--proto-redir"); std.sys.arg(mut cmd, "=http,https")
     std.sys.arg(mut cmd, "-A"); std.sys.arg(mut cmd, WEB_USER_AGENT)
+    for a in extra_args {
+        std.sys.arg(mut cmd, a)
+    }
     std.sys.arg(mut cmd, "-w"); std.sys.arg(mut cmd, "\n__AH_FINAL_URL__:%{url_effective}\n__AH_STATUS__:%{http_code}")
     std.sys.arg(mut cmd, url.trim())
     let res = try {
@@ -225,6 +202,32 @@ priv fn guarded_web_get(url: str) -> GuardedHttpResp needs { std.sys.Dns, std.sy
     GuardedHttpResp { status, final_url, body }
 }
 
+pub fn guarded_web_get(url: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    guarded_web_exec(url, Vec.new())?
+}
+
+pub fn guarded_web_get_with_header(url: str, header_name: str, header_val: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let extra: Vec<str> = Vec.new()
+    let hn = sanitize_header_part(header_name)
+    let hv = sanitize_header_part(header_val)
+    if !hn.is_empty() && !hv.is_empty() {
+        extra.push("-H")
+        extra.push("${hn}: ${hv}")
+    }
+    guarded_web_exec(url, extra)?
+}
+
+pub fn guarded_web_post_json(url: str, json_body: str) -> GuardedHttpResp needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
+    let extra: Vec<str> = Vec.new()
+    extra.push("-X")
+    extra.push("POST")
+    extra.push("-H")
+    extra.push("Content-Type: application/json")
+    extra.push("--data-raw")
+    extra.push(json_body.clone())
+    guarded_web_exec(url, extra)?
+}
+
 priv fn looks_like_html(body: str) -> bool {
     let head = if body.len() > 256u64 { body[0..body.floor_char_boundary(256u64)].lower() } else { body.lower() }
     head.contains("<!doctype html") || head.contains("<html") || head.contains("<body")
@@ -245,44 +248,4 @@ pub fn tool_web_fetch(input_json: str) -> agent_harness.contracts.ToolOutcome ne
         content: "Status: ${resp.status}\nURL: ${resp.final_url}\n\n${bounded}",
         is_error: is_err,
     }
-}
-
-pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Dns, std.sys.Env, std.sys.Process } fails { agent_harness.contracts.ToolError } {
-    let query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "query", ""))
-    if query.is_empty() { query = sanitize_llm_tool_arg(parse_opt_str_web(input_json, "q", "")) }
-    if query.is_empty() {
-        fail agent_harness.contracts.ToolError { message: "web_search requires a 'query' string" }
-    }
-    let req_max = parse_opt_u64_web(input_json, "max_results", WEB_DEFAULT_MAX_RESULTS)
-    let max_res = if req_max == 0u64 { WEB_DEFAULT_MAX_RESULTS } else if req_max > WEB_MAX_RESULTS_CAP { WEB_MAX_RESULTS_CAP } else { req_max }
-    let ep_opt = std.sys.Env.var("AGENT_HARNESS_SEARCH_ENDPOINT")
-    if ep_opt is .Some(raw_ep) && !raw_ep.trim().is_empty() {
-        let ep = raw_ep.trim()
-        let sep = if ep.contains("?") { "&" } else { "?" }
-        let search_url = "${ep}${sep}q=${url_encode(query)}&format=json"
-        let resp = guarded_web_get(search_url)?
-        if resp.status < 200u64 || resp.status >= 300u64 {
-            fail agent_harness.contracts.ToolError { message: "SearXNG search returned HTTP ${resp.status}" }
-        }
-        let results = parse_searxng_results(resp.body, max_res)?
-        if results.is_empty() {
-            return agent_harness.contracts.ToolOutcome { content: "No search results found for \"${query}\".", is_error: false }
-        }
-        return agent_harness.contracts.ToolOutcome { content: format_search_results(query, "SearXNG", results), is_error: false }
-    }
-    let ddg_url = "https://lite.duckduckgo.com/lite/?q=${url_encode(query)}"
-    let resp = guarded_web_get(ddg_url)?
-    if resp.status < 200u64 || resp.status >= 300u64 {
-        fail agent_harness.contracts.ToolError { message: "web search returned HTTP ${resp.status}" }
-    }
-    if is_bot_challenge_html(resp.body) {
-        fail agent_harness.contracts.ToolError {
-            message: "web search unavailable (search engine returned a bot check). Configure AGENT_HARNESS_SEARCH_ENDPOINT with a SearXNG JSON endpoint, or use web_fetch on a direct public URL (e.g. https://wttr.in/<City>?format=3 for weather).",
-        }
-    }
-    let results = parse_ddg_lite_results(resp.body, max_res)
-    if results.is_empty() {
-        return agent_harness.contracts.ToolOutcome { content: "No search results found for \"${query}\".", is_error: false }
-    }
-    agent_harness.contracts.ToolOutcome { content: format_search_results(query, "DuckDuckGo Lite", results), is_error: false }
 }

@@ -38,6 +38,10 @@ pub fn render_diagnose() -> str needs { agent_harness.contracts.ReadOnlyHost } {
     env_names.push("OPENAI_API_KEY")
     env_names.push("ANTHROPIC_API_KEY")
     env_names.push("OLLAMA_HOST")
+    env_names.push("AGENT_HARNESS_SEARCH_ENDPOINT")
+    env_names.push("BRAVE_API_KEY")
+    env_names.push("TAVILY_API_KEY")
+    env_names.push("AGENT_HARNESS_ALLOW_PRIVATE_FETCH")
     let any_env = false
     for name in env_names {
         if agent_harness.contracts.ReadOnlyHost.env_var(name) is .Some(val) && !val.is_empty() {
@@ -138,6 +142,7 @@ pub fn render_diagnose() -> str needs { agent_harness.contracts.ReadOnlyHost } {
                 lines.push("  API Key: (not set) - will trigger interactive setup")
             }
             lines.push("  Permission Mode: ${cfg.permission_mode.as_str()}")
+            lines.push("  Web Search: ${agent_harness.tools.active_search_provider_ro()}")
             lines.push("")
 
             // 4b. Hardware & Model Fit (strictly ReadOnlyHost)
