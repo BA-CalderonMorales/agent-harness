@@ -1,0 +1,62 @@
+namespace agent_harness.tools
+
+test "validate_fetch_url accepts http/https and rejects unsafe schemes or credentials" {
+    let u1 = validate_fetch_url("https://wttr.in/Omaha,NE?format=3")?
+    assert u1.scheme == "https"
+    assert u1.host == "wttr.in"
+    assert u1.port == 443u16
+
+    let u2 = validate_fetch_url("http://example.com:8080/api")?
+    assert u2.scheme == "http"
+    assert u2.host == "example.com"
+    assert u2.port == 8080u16
+
+    assert (try validate_fetch_url("file:///etc/passwd")).is_err()
+    assert (try validate_fetch_url("ftp://example.com/a")).is_err()
+    assert (try validate_fetch_url("https://user:pass@example.com/")).is_err()
+    assert (try validate_fetch_url("https://")).is_err()
+    assert (try validate_fetch_url("https://example.com/a b")).is_err()
+}
+
+test "is_blocked_ip and is_blocked_hostname guard SSRF ranges" {
+    assert is_blocked_ip("127.0.0.1")
+    assert is_blocked_ip("10.0.0.5")
+    assert is_blocked_ip("172.16.0.1")
+    assert is_blocked_ip("172.31.255.254")
+    assert is_blocked_ip("192.168.1.1")
+    assert is_blocked_ip("169.254.169.254")
+    assert is_blocked_ip("100.64.0.1")
+    assert is_blocked_ip("0.0.0.0")
+    assert is_blocked_ip("224.0.0.1")
+    assert is_blocked_ip("::1")
+    assert is_blocked_ip("fc00::1")
+    assert is_blocked_ip("fe80::1")
+    assert is_blocked_ip("::ffff:127.0.0.1")
+
+    assert !is_blocked_ip("1.1.1.1")
+    assert !is_blocked_ip("8.8.8.8")
+    assert !is_blocked_ip("172.32.0.1")
+    assert !is_blocked_ip("100.128.0.1")
+    assert !is_blocked_ip("2606:4700:4700::1111")
+
+    assert is_blocked_hostname("localhost")
+    assert is_blocked_hostname("api.localhost")
+    assert is_blocked_hostname("printer.local")
+    assert is_blocked_hostname("metadata.google.internal")
+    assert !is_blocked_hostname("wttr.in")
+}
+
+test "url_encode/decode and extract_readable_html clean markup" {
+    let q = "Omaha, NE weather & wind"
+    assert url_decode(url_encode(q)) == q
+    assert url_decode("https%3A%2F%2Fweather.com%2Fus%2Fomaha") == "https://weather.com/us/omaha"
+
+    let html = "<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><!-- hi --><nav>Menu</nav><p>Omaha is <b>32&deg;F</b> &amp; sunny.</p><div>Clear sky</div></body></html>"
+    let text = extract_readable_html(html)
+    assert !text.contains("alert(1)")
+    assert !text.contains("color:red")
+    assert !text.contains("Menu")
+    assert text.contains("Omaha is")
+    assert text.contains("& sunny.")
+    assert text.contains("Clear sky")
+}
