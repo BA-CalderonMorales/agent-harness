@@ -1,0 +1,158 @@
+namespace agent_harness.loop
+
+@derive(Eq, Show)
+pub enum RepetitionDecision {
+    Proceed { uses: Vec<agent_harness.contracts.ToolCall> },
+    Stopped { reason: str },
+    Cancelled,
+}
+
+// Mirrors Go internal/agent/loop/repetition.go:prepareRepeatedTools.
+// Once per query, a repeated failed read-only call gets corrective feedback.
+// All other duplicates settle EVERY pending call in the batch (zero orphans) and stop.
+pub fn prepare_repeated_tools(
+    mut state: LoopState,
+    cfg: LoopConfig,
+    uses: Vec<agent_harness.contracts.ToolCall>,
+    defs: Vec<agent_harness.contracts.ToolSpec>,
+) -> RepetitionDecision needs { agent_harness.contracts.EventSink, agent_harness.contracts.CancelToken } {
+    let counts: Map<str, u64> = Map.new()
+    let suppressed: Set<u64> = Set.new()
+    let max_identical = if cfg.max_identical_tool_uses == 0u64 { 1u64 } else { cfg.max_identical_tool_uses }
+
+    let i: u64 = 0u64
+    loop {
+        if i >= uses.len() { break }
+        let u = uses[i]
+        let key = tool_call_signature(u.name, u.input_json)
+        let batch_n = (counts.lookup(key) ?? 0u64) + 1u64
+        counts.insert(key.clone(), batch_n)
+        let total = (state.executed_tools.lookup(key) ?? 0u64) + batch_n
+        if total > max_identical {
+            let can_recover = !state.repeated_read_recovery_used
+                && is_read_only_def(defs, u.name)
+                && previous_tool_failed(state.messages, key)
+            if can_recover {
+                let _ = suppressed.insert(i)
+            } else {
+                if agent_harness.contracts.CancelToken.is_cancelled() {
+                    return .Cancelled
+                }
+                let warn = "[Tool loop detected: ${u.name} was called ${total} times with identical input. The repeated call was not executed.]"
+                agent_harness.contracts.EventSink.emit(.Message {
+                    message: agent_harness.contracts.Message.text_msg(.System, warn),
+                })
+                for pending in uses {
+                    emit_rejected_tool(
+                        mut state,
+                        pending,
+                        "The repetition guard stopped this batch. This call was NOT executed. Review the previous tool error and choose a different input or approach.",
+                    )
+                }
+                return .Stopped {
+                    reason: "tool repetition limit: ${u.name} requested the same input ${total} times; the repeated call was not executed",
+                }
+            }
+        }
+        i = i + 1u64
+    }
+
+    // Carry forward only signatures seen in this consecutive round.
+    let next_executed: Map<str, u64> = Map.new()
+    let keys = counts.keys_view()
+    for k in keys {
+        let prev = state.executed_tools.lookup(k) ?? 0u64
+        let cur = counts.lookup(k) ?? 0u64
+        next_executed.insert(k.clone(), prev + cur)
+    }
+    state.executed_tools = next_executed
+
+    if suppressed.len() == 0u64 {
+        return .Proceed { uses: uses.clone() }
+    }
+    state.repeated_read_recovery_used = true
+    agent_harness.contracts.EventSink.emit(.Message {
+        message: agent_harness.contracts.Message.text_msg(
+            .System,
+            "A repeated failed read was skipped. Asking the agent to correct its input once before stopping.",
+        ),
+    })
+    let remaining: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+    let ri: u64 = 0u64
+    loop {
+        if ri >= uses.len() { break }
+        if suppressed.contains(ri) {
+            emit_rejected_tool(
+                mut state,
+                uses[ri],
+                "This identical read-only call already failed. The duplicate was NOT executed. Inspect the previous tool error and change the tool or its arguments.",
+            )
+        } else {
+            remaining.push(uses[ri].clone())
+        }
+        ri = ri + 1u64
+    }
+    .Proceed { uses: remaining }
+}
+
+priv fn emit_rejected_tool(
+    mut state: LoopState,
+    call: agent_harness.contracts.ToolCall,
+    reason: str,
+) needs { agent_harness.contracts.EventSink } {
+    let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    blocks.push(.ToolResult {
+        tool_use_id: call.id.clone(),
+        content: reason.clone(),
+        is_error: true,
+    })
+    let msg = agent_harness.contracts.Message {
+        uuid: "",
+        role: .User,
+        content: blocks,
+        timestamp: "",
+        stop_reason: "",
+        model: "",
+    }
+    state.messages.push(msg.clone())
+    agent_harness.contracts.EventSink.emit(.Message { message: msg })
+}
+
+priv fn is_read_only_def(defs: Vec<agent_harness.contracts.ToolSpec>, name: str) -> bool {
+    if find_tool_spec(defs, name) is .Some(spec) {
+        return spec.capabilities.is_read_only
+    }
+    false
+}
+
+priv fn previous_tool_failed(msgs: Vec<agent_harness.contracts.Message>, sig: str) -> bool {
+    if msgs.len() < 2u64 {
+        return false
+    }
+    let results: Map<str, bool> = Map.new()
+    let mi = msgs.len() - 2u64
+    loop {
+        let m = msgs[mi]
+        let bi = m.content.len()
+        loop {
+            if bi == 0u64 { break }
+            bi = bi - 1u64
+            match m.content[bi] {
+                .ToolResult { tool_use_id, is_error, .. } => {
+                    if !results.contains(tool_use_id) {
+                        results.insert(tool_use_id.clone(), is_error)
+                    }
+                },
+                .ToolUse { id, name, input_json } => {
+                    if tool_call_signature(name, input_json) == sig {
+                        return results.lookup(id) ?? false
+                    }
+                },
+                _ => {},
+            }
+        }
+        if mi == 0u64 { break }
+        mi = mi - 1u64
+    }
+    false
+}

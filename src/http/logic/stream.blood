@@ -1,0 +1,368 @@
+namespace agent_harness.http
+
+struct StreamFeedState {
+    headers_done: bool = false,
+    status: u64 = 0u64,
+    is_chunked: bool = false,
+    is_json_body: bool = false,
+    raw_head_buf: str = "",
+    json_buf: str = "",
+    line_buf: str = "",
+    chunked: ChunkedDecoder = new_chunked_decoder(),
+    acc: SseAccumulator = new_sse_accumulator(),
+}
+
+priv fn new_stream_feed_state() -> StreamFeedState {
+    StreamFeedState {
+        headers_done: false,
+        status: 0u64,
+        is_chunked: false,
+        is_json_body: false,
+        raw_head_buf: "",
+        json_buf: "",
+        line_buf: "",
+        chunked: new_chunked_decoder(),
+        acc: new_sse_accumulator(),
+    }
+}
+
+priv fn feed_stream_bytes(
+    mut st: StreamFeedState,
+    data: str,
+) needs { agent_harness.contracts.EventSink } fails { agent_harness.contracts.LlmError } {
+    if st.acc.done { return }
+    let body_piece = data.clone()
+    if !st.headers_done {
+        st.raw_head_buf = "${st.raw_head_buf}${data}"
+        let sep_opt: Option<u64> = try { .Some(st.raw_head_buf.find("\r\n\r\n")?) } catch { std.NotFound => .None }
+        let sep = match sep_opt {
+            .Some(i) => i,
+            .None => return,
+        }
+        let head = st.raw_head_buf[0..sep].clone()
+        let rest = st.raw_head_buf[(sep + 4u64)..st.raw_head_buf.len()].clone()
+        st.raw_head_buf = ""
+        let lines = head.split("\r\n")
+        if lines.is_empty() {
+            fail .Transport { detail: "malformed HTTP response: empty status line" }
+        }
+        let status_res: Result<u64, str> = try {
+            .Ok(parse_status_code(lines[0u64])?)
+        } catch {
+            agent_harness.contracts.HarnessError { message } => .Err(message),
+        }
+        match status_res {
+            .Ok(code) => { st.status = code },
+            .Err(m) => fail .Transport { detail: m },
+        }
+        for line in lines {
+            if eq_ascii_prefix_ci(line, "transfer-encoding:") {
+                if line.contains("chunked") || line.contains("CHUNKED") {
+                    st.is_chunked = true
+                }
+            }
+            if eq_ascii_prefix_ci(line, "content-type:") {
+                if line.contains("application/json") {
+                    st.is_json_body = true
+                }
+            }
+        }
+        st.headers_done = true
+        body_piece = rest
+    }
+    if body_piece.is_empty() { return }
+    let decoded = if st.is_chunked {
+        try {
+            st.chunked.push(body_piece)?
+        } catch {
+            agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+        }
+    } else {
+        body_piece
+    }
+    if decoded.is_empty() { return }
+    if st.status < 200u64 || st.status >= 300u64 || st.is_json_body {
+        st.json_buf = "${st.json_buf}${decoded}"
+        return
+    }
+    // Detect non-SSE JSON body from servers ignoring stream:true.
+    if st.line_buf.is_empty() && st.acc.msg_id.is_empty() && st.acc.text_buf.is_empty() && st.acc.thinking_buf.is_empty() && st.acc.calls.is_empty() {
+        let trimmed = decoded.trim()
+        if trimmed.starts_with("{") {
+            st.is_json_body = true
+            st.json_buf = "${st.json_buf}${decoded}"
+            return
+        }
+    }
+    st.line_buf = "${st.line_buf}${decoded}"
+    loop {
+        let nl_opt: Option<u64> = try { .Some(st.line_buf.find("\n")?) } catch { std.NotFound => .None }
+        let nl = match nl_opt {
+            .Some(i) => i,
+            .None => break,
+        }
+        let line = st.line_buf[0..nl].clone()
+        st.line_buf = st.line_buf[(nl + 1u64)..st.line_buf.len()].clone()
+        st.acc.feed_line_live(line)?
+        if st.acc.done { break }
+    }
+}
+
+priv fn finalize_stream_state(
+    mut st: StreamFeedState,
+) -> agent_harness.contracts.LlmTurnResponse needs { agent_harness.contracts.EventSink } fails { agent_harness.contracts.LlmError } {
+    if !st.headers_done {
+        fail .Transport { detail: "incomplete HTTP response headers" }
+    }
+    if !st.line_buf.trim().is_empty() && !st.acc.done {
+        st.acc.feed_line_live(st.line_buf.clone())?
+    }
+    if st.status < 200u64 || st.status >= 300u64 {
+        fail classify_http_error(st.status, st.json_buf)
+    }
+    if st.is_json_body {
+        let parsed = decode_chat_response(st.json_buf)?
+        let txt = parsed.message.first_text()
+        if !txt.is_empty() {
+            agent_harness.contracts.EventSink.emit(.TextDelta { delta: txt })
+        }
+        return parsed
+    }
+    st.acc.finish()
+}
+
+pub fn stream_chat_completion(
+    base_url: str,
+    api_key: str,
+    req: agent_harness.contracts.LlmRequest,
+    timeout_secs: u64,
+) -> agent_harness.contracts.LlmTurnResponse needs {
+    std.sys.Net,
+    std.sys.Dns,
+    std.sys.Process,
+    std.sys.Poll,
+    std.sys.Clock,
+    agent_harness.contracts.EventSink,
+    agent_harness.contracts.CancelToken,
+} fails { agent_harness.contracts.LlmError } {
+    let parsed = try {
+        parse_url(base_url)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+    }
+    let full_path = join_endpoint_path(parsed.base_path, "/chat/completions")
+    let body = encode_chat_request_with_stream(req, true)
+    if parsed.is_https {
+        return stream_https_via_curl(parsed, full_path, api_key, body, timeout_secs)?
+    }
+    stream_http1_plain(parsed, full_path, api_key, body, timeout_secs)?
+}
+
+priv fn stream_http1_plain(
+    parsed: ParsedUrl,
+    path: str,
+    api_key: str,
+    body_json: str,
+    timeout_secs: u64,
+) -> agent_harness.contracts.LlmTurnResponse needs {
+    std.sys.Net,
+    std.sys.Dns,
+    std.sys.Poll,
+    std.sys.Clock,
+    agent_harness.contracts.EventSink,
+    agent_harness.contracts.CancelToken,
+} fails { agent_harness.contracts.LlmError } {
+    let addr = try {
+        resolve_socket_addr(parsed.host, parsed.port)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+    }
+    let to: Option<std.os.Timespec> = if timeout_secs > 0u64 {
+        .Some(std.os.Timespec { sec: timeout_secs.to_i64(), nsec: 0i64 })
+    } else {
+        .None
+    }
+    let fd = try {
+        std.sys.Net.connect(addr, to)?
+    } catch {
+        std.sys.IoError { .. } => fail .Transport { detail: "connection refused: http://${parsed.host_header}${path}" },
+    }
+    defer std.sys.Net.close_quiet(move fd)
+
+    let req = std.bytes.Bytes.new()
+    req.push_str("POST ${path} HTTP/1.1\r\n")
+    req.push_str("Host: ${parsed.host_header}\r\n")
+    req.push_str("Accept: text/event-stream\r\n")
+    req.push_str("Connection: close\r\n")
+    if !api_key.is_empty() {
+        req.push_str("Authorization: Bearer ${api_key}\r\n")
+    }
+    req.push_str("Content-Type: application/json\r\n")
+    req.push_str("Content-Length: ${body_json.len()}\r\n\r\n")
+    req.push_str(body_json)
+    try {
+        std.sys.Net.send(fd, req.view_of())?
+    } catch {
+        std.sys.IoError { .. } => fail .Transport { detail: "failed to send streaming HTTP request" },
+    }
+
+    let _ = try { std.sys.Net.set_nonblocking(fd, true)?; () } catch { std.sys.IoError { .. } => () }
+    let started_ns = std.sys.Clock.now()
+    let limit_ns = if timeout_secs > 0u64 { timeout_secs * 1_000_000_000u64 } else { 0u64 }
+    let st = new_stream_feed_state()
+    let chunk = std.bytes.Bytes.new()
+    let events: Vec<std.sys.PollEvent> = Vec.new()
+    let total_bytes: u64 = 0u64
+
+    let poller_opt: Option<std.sys.Poller> = try {
+        let p = std.sys.Poll.open()?
+        std.sys.Poll.register_fd(mut p, std.os.Fd.borrow(fd), std.sys.Token { raw: 2u64 }, std.sys.Interest.of(.Readable))?
+        .Some(move p)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let has_poller = poller_opt.is_some()
+
+    loop {
+        if agent_harness.contracts.CancelToken.is_cancelled() {
+            close_opt_poller(move poller_opt)
+            fail .Transport { detail: "cancelled" }
+        }
+        if limit_ns > 0u64 && std.sys.Clock.now() - started_ns >= limit_ns {
+            close_opt_poller(move poller_opt)
+            fail .Transport { detail: "streaming request timed out after ${timeout_secs}s" }
+        }
+        if has_poller {
+            events.clear()
+            let ready = wait_opt_poller(mut poller_opt, mut events, 180_000_000u64)
+            if ready == 0u64 {
+                agent_harness.contracts.EventSink.emit(.Tick)
+                continue
+            }
+        }
+        chunk.clear()
+        let n = try {
+            std.sys.Net.recv_upto(fd, mut chunk, 16384u64)?
+        } catch {
+            std.sys.IoError { .. } => {
+                agent_harness.contracts.EventSink.emit(.Tick)
+                break
+            },
+        }
+        if n == 0u64 { break }
+        total_bytes = total_bytes + n
+        if total_bytes > 16_777_216u64 {
+            close_opt_poller(move poller_opt)
+            fail .Transport { detail: "streaming response exceeded 16 MiB limit" }
+        }
+        let piece = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+        if !piece.is_empty() {
+            let feed_err: Option<agent_harness.contracts.LlmError> = try {
+                feed_stream_bytes(mut st, piece)?
+                .None
+            } catch {
+                e => .Some(e),
+            }
+            if feed_err is .Some(e) {
+                close_opt_poller(move poller_opt)
+                fail e
+            }
+        }
+        if st.acc.done || st.chunked.done { break }
+    }
+    close_opt_poller(move poller_opt)
+    finalize_stream_state(mut st)?
+}
+
+priv fn stream_https_via_curl(
+    parsed: ParsedUrl,
+    full_path: str,
+    api_key: str,
+    body_json: str,
+    timeout_secs: u64,
+) -> agent_harness.contracts.LlmTurnResponse needs {
+    std.sys.Process,
+    std.sys.Clock,
+    agent_harness.contracts.EventSink,
+    agent_harness.contracts.CancelToken,
+} fails { agent_harness.contracts.LlmError } {
+    let url = "https://${parsed.host_header}${full_path}"
+    let cmd = std.sys.command("curl")
+    std.sys.arg(mut cmd, "-sS")
+    std.sys.arg(mut cmd, "-N")
+    std.sys.arg(mut cmd, "--no-buffer")
+    std.sys.arg(mut cmd, "-i")
+    std.sys.arg(mut cmd, "--config")
+    std.sys.arg(mut cmd, "-")
+    std.sys.arg(mut cmd, "-X")
+    std.sys.arg(mut cmd, "POST")
+    if timeout_secs > 0u64 {
+        std.sys.arg(mut cmd, "--max-time")
+        std.sys.arg(mut cmd, "${timeout_secs}")
+    }
+    std.sys.arg(mut cmd, "-H")
+    std.sys.arg(mut cmd, "Content-Type: application/json")
+    std.sys.arg(mut cmd, "-H")
+    std.sys.arg(mut cmd, "Accept: text/event-stream")
+    std.sys.arg(mut cmd, "--data-binary")
+    std.sys.arg(mut cmd, body_json)
+    std.sys.arg(mut cmd, url)
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    } catch {
+        std.sys.IoError { .. } => fail .Transport { detail: "failed to invoke curl for HTTPS stream" },
+    }
+    if !api_key.is_empty() {
+        let cfg = "header = \"Authorization: Bearer ${api_key}\"\n"
+        try {
+            child.write_all(std.bytes.of_str(cfg).view_of())?
+        } catch {
+            std.sys.IoError { .. } => {},
+        }
+    }
+    child.close_stdin()
+
+    let st = new_stream_feed_state()
+    let chunk = std.bytes.Bytes.new()
+    let started_ns = std.sys.Clock.now()
+    let limit_ns = if timeout_secs > 0u64 { timeout_secs * 1_000_000_000u64 } else { 0u64 }
+
+    loop {
+        if agent_harness.contracts.CancelToken.is_cancelled() {
+            child.abort()
+            fail .Transport { detail: "cancelled" }
+        }
+        if limit_ns > 0u64 && std.sys.Clock.now() - started_ns >= limit_ns {
+            child.abort()
+            fail .Transport { detail: "HTTPS stream timed out after ${timeout_secs}s" }
+        }
+        chunk.clear()
+        let n = try {
+            child.read_stdout_within(mut chunk, 180_000_000u64)?
+        } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if n > 0u64 {
+            let piece = try { chunk.to_str()? } catch { std.Malformed { .. } => "" }
+            if !piece.is_empty() {
+                let feed_err: Option<agent_harness.contracts.LlmError> = try {
+                    feed_stream_bytes(mut st, piece)?
+                    .None
+                } catch {
+                    e => .Some(e),
+                }
+                if feed_err is .Some(e) {
+                    child.abort()
+                    fail e
+                }
+            }
+            if st.acc.done { break }
+            continue
+        }
+        let exited = try { child.try_wait()? } catch { std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown) }
+        if exited.is_some() { break }
+        agent_harness.contracts.EventSink.emit(.Tick)
+    }
+    let _ = try { child.close()?; () } catch { std.sys.IoError { .. } => () }
+    finalize_stream_state(mut st)?
+}

@@ -1,0 +1,46 @@
+namespace agent_harness.tools
+
+@derive(Eq, Show)
+pub struct TodoItem {
+    pub text: str,
+    pub status: str,
+}
+
+pub fn tool_todo_write(mut items: Vec<TodoItem>, input_json: str) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+    let next: Vec<TodoItem> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        if cur.opt_field("todos")? is .Some(arr) {
+            if arr.kind()? == .Array {
+                let c = arr
+                loop {
+                    if c.next_elem()? is .Some(el) {
+                        if el.kind()? == .Object {
+                            let text = el.str_or("text", "")?
+                            let status = el.str_or("status", "pending")?
+                            if !text.is_empty() {
+                                next.push(TodoItem { text, status })
+                            }
+                        }
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for todo_write" },
+    }
+    items = next
+    let lines: Vec<str> = Vec.new()
+    lines.push("Todos (${items.len()}):")
+    for t in items {
+        let mark = match t.status {
+            "completed" | "done" => "[x]",
+            "in_progress" => "[~]",
+            _ => "[ ]",
+        }
+        lines.push("  ${mark} ${t.text}")
+    }
+    agent_harness.contracts.ToolOutcome { content: std.text.join(lines, "\n"), is_error: false }
+}

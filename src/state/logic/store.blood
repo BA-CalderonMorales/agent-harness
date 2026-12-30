@@ -1,0 +1,136 @@
+namespace agent_harness.state
+
+pub fn project_sessions_dir(sessions_dir: str, project_root: str) -> str {
+    std.path.join(sessions_dir, project_slug(project_root))
+}
+
+pub fn session_path(sessions_dir: str, project_root: str, s: Session) -> str {
+    std.path.join(project_sessions_dir(sessions_dir, project_root), session_file_name(s))
+}
+
+pub fn count_message_events(content: str) -> u64 {
+    let count: u64 = 0u64
+    for line in content.lines() {
+        if line.trim().starts_with("{\"type\":\"message\"") {
+            count = count + 1u64
+        }
+    }
+    count
+}
+
+// Writes atomically via temp file + rename when creating or rewriting after compaction,
+// otherwise appends only delta messages plus a rolling meta event.
+pub fn save_session(sessions_dir: str, project_root: str, s: Session, force_rewrite: bool) -> str needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let dir = project_sessions_dir(sessions_dir, project_root)
+    let path = session_path(sessions_dir, project_root, s)
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to create sessions dir ${dir}"),
+    }
+    let exists = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    if !exists || force_rewrite {
+        let encoded = encode_session_jsonl(s)
+        write_atomic(path, encoded)?
+        return path
+    }
+    let existing = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail agent_harness.contracts.harness_err("failed to read session ${path}"),
+    }
+    let on_disk = count_message_events(existing)
+    if s.messages.len() < on_disk {
+        let encoded = encode_session_jsonl(s)
+        write_atomic(path, encoded)?
+        return path
+    }
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(existing)
+    if !existing.is_empty() && !existing.ends_with("\n") {
+        buf.push_byte(10u8)
+    }
+    let i = on_disk
+    loop {
+        if i >= s.messages.len() { break }
+        buf.push_str(encode_message(s.messages[i]))
+        buf.push_byte(10u8)
+        i = i + 1u64
+    }
+    buf.push_str(encode_meta(s))
+    buf.push_byte(10u8)
+    let updated = try { buf.to_str()? } catch { std.Malformed { .. } => fail agent_harness.contracts.harness_err("encoding error") }
+    write_atomic(path, updated)?
+    path
+}
+
+priv fn write_atomic(path: str, content: str) needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let tmp = "${path}.tmp"
+    try {
+        std.sys.write_text(tmp, content)?
+        std.sys.Fs.rename(tmp, path)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to write session file ${path}"),
+    }
+}
+
+pub fn load_session(path: str) -> Session needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let text = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail agent_harness.contracts.harness_err("failed to read session file ${path}"),
+    }
+    decode_session_jsonl(text, path)?
+}
+
+pub fn list_project_sessions(sessions_dir: str, project_root: str) -> Vec<str> needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let dir = project_sessions_dir(sessions_dir, project_root)
+    let exists = try { std.sys.Fs.exists(dir)? } catch { std.sys.IoError { .. } => false }
+    if !exists {
+        return Vec.new()
+    }
+    let entries = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to list sessions dir ${dir}"),
+    }
+    let paths: Vec<str> = Vec.new()
+    for e in entries {
+        if e.kind != .Dir && e.name.ends_with(".jsonl") {
+            paths.push(std.path.join(dir, e.name))
+        }
+    }
+    paths.sort()
+    paths
+}
+
+pub fn find_session_by_prefix(sessions_dir: str, project_root: str, id_prefix: str) -> str needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let paths = list_project_sessions(sessions_dir, project_root)?
+    let matches: Vec<str> = Vec.new()
+    for p in paths {
+        let name = base_name(p)
+        let stem = if name.ends_with(".jsonl") { name[0..(name.len() - 6u64)].clone() } else { name.clone() }
+        let id = extract_id_after_underscore(stem)
+        if id == id_prefix || id.starts_with(id_prefix) {
+            matches.push(p.clone())
+        }
+    }
+    if matches.len() == 0u64 {
+        fail agent_harness.contracts.harness_err("session not found")
+    }
+    if matches.len() > 1u64 {
+        fail agent_harness.contracts.harness_err("ambiguous session id '${id_prefix}' matches ${matches.len()} sessions")
+    }
+    matches[0u64].clone()
+}
+
+priv fn base_name(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { return path.clone() }
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn extract_id_after_underscore(stem: str) -> str {
+    let idx: u64 = try { stem.find("_")? } catch { std.NotFound => return stem.clone() }
+    stem[(idx + 1u64)..stem.len()].clone()
+}

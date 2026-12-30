@@ -1,0 +1,138 @@
+namespace agent_harness.tui
+
+// Parses and renders GFM-style Markdown tables as Unicode box-drawn tables.
+pub fn is_table_pipe_line(line: str) -> bool {
+    let t = line.trim()
+    t.starts_with("|") && t.len() >= 3u64
+}
+
+pub fn is_table_separator_line(line: str) -> bool {
+    let t = line.trim()
+    if !t.starts_with("|") { return false }
+    let saw_dash = false
+    let i: u64 = 0u64
+    let n = t.len()
+    loop {
+        if i >= n { break }
+        let b = t.byte(i)
+        if b == 45u8 { saw_dash = true }
+        else if b != 124u8 && b != 58u8 && b != 32u8 && b != 9u8 { return false }
+        i = i + 1u64
+    }
+    saw_dash
+}
+
+pub fn split_table_cells(line: str) -> Vec<str> {
+    let t = line.trim()
+    if t.starts_with("|") { t = t[1..t.len()].clone() }
+    if t.ends_with("|") && !t.is_empty() { t = t[0..(t.len() - 1u64)].clone() }
+    let out: Vec<str> = Vec.new()
+    for part in t.split("|") {
+        out.push(part.trim())
+    }
+    out
+}
+
+pub fn push_table_block(
+    mut out: Vec<str>,
+    raw_rows: Vec<str>,
+    width: u64,
+    pad: str,
+    bar: str,
+    p: Palette,
+) {
+    if raw_rows.len() < 2u64 {
+        for r in raw_rows {
+            out.push("${pad}${bar}${render_inline_markdown_line(r, p)}")
+        }
+        return
+    }
+    let header_cells = split_table_cells(raw_rows[0u64])
+    let ncols = header_cells.len()
+    if ncols == 0u64 || width < ncols * 4u64 + 1u64 {
+        for r in raw_rows {
+            out.push("${pad}${bar}${render_inline_markdown_line(r, p)}")
+        }
+        return
+    }
+    let data_rows: Vec<Vec<str>> = Vec.new()
+    let ri: u64 = 2u64
+    loop {
+        if ri >= raw_rows.len() { break }
+        data_rows.push(split_table_cells(raw_rows[ri]))
+        ri = ri + 1u64
+    }
+
+    // Measure natural visible width per column after inline markdown styling.
+    let col_w: Vec<u64> = Vec.new()
+    let ci: u64 = 0u64
+    loop {
+        if ci >= ncols { break }
+        let w = visible_width(render_inline_markdown_line(header_cells[ci], p))
+        if w < 3u64 { w = 3u64 }
+        for row in data_rows {
+            if ci < row.len() {
+                let rw = visible_width(render_inline_markdown_line(row[ci], p))
+                if rw > w { w = rw }
+            }
+        }
+        col_w.push(w)
+        ci = ci + 1u64
+    }
+
+    // Shrink widest columns cleanly so the table fits inside the bubble width.
+    let overhead = ncols * 3u64 + 1u64
+    let avail = if width > overhead { width - overhead } else { ncols * 2u64 }
+    loop {
+        let sum: u64 = 0u64
+        let max_i: u64 = 0u64
+        let k: u64 = 0u64
+        loop {
+            if k >= ncols { break }
+            sum = sum + col_w[k]
+            if col_w[k] > col_w[max_i] { max_i = k }
+            k = k + 1u64
+        }
+        if sum <= avail || col_w[max_i] <= 3u64 { break }
+        let next_w = col_w[max_i] - 1u64
+        let _ = try { std.Vec.replace(mut col_w, max_i, next_w)?; () } catch { std.NotFound => () }
+    }
+
+    out.push("${pad}${bar}${paint(p, .Border, build_table_rule(col_w, "┌", "┬", "┐"))}")
+    out.push("${pad}${bar}${build_table_row(header_cells, col_w, p, true)}")
+    if !data_rows.is_empty() {
+        out.push("${pad}${bar}${paint(p, .Border, build_table_rule(col_w, "├", "┼", "┤"))}")
+        for row in data_rows {
+            out.push("${pad}${bar}${build_table_row(row, col_w, p, false)}")
+        }
+    }
+    out.push("${pad}${bar}${paint(p, .Border, build_table_rule(col_w, "└", "┴", "┘"))}")
+}
+
+priv fn build_table_rule(col_w: Vec<u64>, left: str, mid: str, right: str) -> str {
+    let segs: Vec<str> = Vec.new()
+    for w in col_w {
+        segs.push(repeat_char("─", w + 2u64))
+    }
+    "${left}${std.text.join(segs, mid)}${right}"
+}
+
+priv fn build_table_row(cells: Vec<str>, col_w: Vec<u64>, p: Palette, is_header: bool) -> str {
+    let vb = paint(p, .Border, "│")
+    let out = std.bytes.Bytes.new()
+    out.push_str(vb)
+    let i: u64 = 0u64
+    loop {
+        if i >= col_w.len() { break }
+        let raw = if i < cells.len() { cells[i] } else { "" }
+        let styled = if is_header {
+            paint(p, .BoldText, clip_ellipsis(raw, col_w[i]))
+        } else {
+            let rendered = render_inline_markdown_line(raw, p)
+            if visible_width(rendered) > col_w[i] { clip_ellipsis(raw, col_w[i]) } else { rendered }
+        }
+        out.push_str(" ${pad_cells(styled, col_w[i])} ${vb}")
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}

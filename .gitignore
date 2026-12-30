@@ -2,7 +2,14 @@
 /build/
 /bin/
 /agent-harness
+/agent-harness-*
 /models/
+
+# Blood toolchain artifacts
+/.blood-store/
+/target/
+/.blood/
+/*.k2
 
 # Go
 *.exe

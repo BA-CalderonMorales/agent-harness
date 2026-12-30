@@ -1,0 +1,269 @@
+namespace agent_harness.cli
+
+@derive(Eq, Show)
+pub enum CliAction {
+    Version,
+    Help,
+    Diagnose,
+    Setup { models: bool, test_reply: bool, json_out: bool, help: bool, cwd: str, model: str, provider: str },
+    Settings { args: Vec<str>, cwd: str },
+    Ask { prompt: str, json_out: bool, no_stream: bool, cwd: str, model: str, provider: str },
+    Run { prompt: str, yes: bool, plan: bool, max_turns: u64, json_out: bool, cwd: str, model: str, provider: str },
+    Sessions { json_out: bool, cwd: str },
+    Projects { json_out: bool, cwd: str },
+    Tui { cwd: str, model: str, provider: str },
+    Error { message: str },
+}
+
+pub const SETUP_USAGE: str = "usage: agent-harness setup [--models | --test] [--json]"
+pub const ASK_USAGE: str = "usage: agent-harness ask [--json] [--no-stream] [-m model] [-C dir] <prompt... | ->"
+pub const RUN_USAGE: str = "usage: agent-harness run [--yes | --plan] [--max-turns N] [--json] [-m model] [-C dir] <prompt... | ->"
+pub const SESSIONS_USAGE: str = "usage: agent-harness sessions [list] [--json] [-C dir]"
+pub const PROJECTS_USAGE: str = "usage: agent-harness projects [list] [--json]"
+
+priv fn parse_u64_pos(s: str) -> Option<u64> {
+    let v: Option<u64> = try { .Some(std.num.parse_u64(s.trim())?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+    match v { .Some(n) => if n > 0u64 { .Some(n) } else { .None }, .None => .None }
+}
+
+pub fn parse_args(args: Vec<str>) -> CliAction {
+    let cwd = ""
+    let model = ""
+    let provider = ""
+    let i: u64 = 0u64
+    let n = args.len()
+    // Parse leading global flags (-C/--cwd, -m/--model, --provider).
+    loop {
+        if i >= n { break }
+        let a = args[i]
+        if a == "-C" || a == "--cwd" {
+            if i + 1u64 >= n { return .Error { message: "missing directory after ${a}" } }
+            cwd = args[i + 1u64].clone(); i = i + 2u64
+        } else if a == "-m" || a == "--model" {
+            if i + 1u64 >= n { return .Error { message: "missing model name after ${a}" } }
+            model = args[i + 1u64].clone(); i = i + 2u64
+        } else if a == "--provider" {
+            if i + 1u64 >= n { return .Error { message: "missing provider name after ${a}" } }
+            provider = args[i + 1u64].clone(); i = i + 2u64
+        } else {
+            break
+        }
+    }
+    if i >= n { return .Tui { cwd, model, provider } }
+    let first = args[i]
+    let rest: Vec<str> = Vec.new()
+    let ri = i + 1u64
+    loop { if ri >= n { break }; rest.push(args[ri].clone()); ri = ri + 1u64 }
+
+    if first == "-v" || first == "--version" { return .Version }
+    if first == "-h" || first == "--help" { return .Help }
+    if first == "-d" || first == "--diagnose" { return .Diagnose }
+    if first == "settings" { return .Settings { args: rest, cwd } }
+    if first == "setup" {
+        return parse_setup_args(rest, cwd, model, provider)
+    }
+    if first == "ask" {
+        return parse_ask_args(rest, cwd, model, provider)
+    }
+    if first == "run" {
+        return parse_run_args(rest, cwd, model, provider)
+    }
+    if first == "sessions" {
+        return parse_sessions_args(rest, cwd)
+    }
+    if first == "projects" {
+        return parse_projects_args(rest)
+    }
+    .Error { message: "unknown flag or command: ${first}\nRun with --help for usage." }
+}
+
+priv fn parse_setup_args(rest: Vec<str>, init_cwd: str, init_model: str, init_provider: str) -> CliAction {
+    let cwd = init_cwd.clone()
+    let model = init_model.clone()
+    let provider = init_provider.clone()
+    let models = false
+    let test_reply = false
+    let json_out = false
+    let help = false
+    let i: u64 = 0u64
+    loop {
+        if i >= rest.len() { break }
+        let a = rest[i]
+        if a == "--json" { json_out = true }
+        else if a == "--models" { models = true }
+        else if a == "--test" { test_reply = true }
+        else if a == "-h" || a == "--help" { help = true }
+        else if (a == "-C" || a == "--cwd") && i + 1u64 < rest.len() { cwd = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if (a == "-m" || a == "--model") && i + 1u64 < rest.len() { model = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if a == "--provider" && i + 1u64 < rest.len() { provider = rest[i + 1u64].clone(); i = i + 1u64 }
+        else { return .Error { message: SETUP_USAGE } }
+        i = i + 1u64
+    }
+    if models && test_reply { return .Error { message: SETUP_USAGE } }
+    .Setup { models, test_reply, json_out, help, cwd, model, provider }
+}
+
+priv fn parse_ask_args(rest: Vec<str>, init_cwd: str, init_model: str, init_provider: str) -> CliAction {
+    let cwd = init_cwd.clone()
+    let model = init_model.clone()
+    let provider = init_provider.clone()
+    let json_out = false
+    let no_stream = false
+    let words: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= rest.len() { break }
+        let a = rest[i]
+        if a == "--json" { json_out = true }
+        else if a == "--no-stream" { no_stream = true }
+        else if a == "-h" || a == "--help" { return .Help }
+        else if (a == "-C" || a == "--cwd") && i + 1u64 < rest.len() { cwd = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if (a == "-m" || a == "--model") && i + 1u64 < rest.len() { model = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if a == "--provider" && i + 1u64 < rest.len() { provider = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if a == "--" {
+            let k = i + 1u64
+            loop { if k >= rest.len() { break }; words.push(rest[k].clone()); k = k + 1u64 }
+            break
+        } else if a != "-" && a.starts_with("-") {
+            return .Error { message: ASK_USAGE }
+        } else {
+            words.push(a.clone())
+        }
+        i = i + 1u64
+    }
+    if words.is_empty() { return .Error { message: ASK_USAGE } }
+    .Ask { prompt: std.text.join(words, " "), json_out, no_stream, cwd, model, provider }
+}
+
+priv fn parse_run_args(rest: Vec<str>, init_cwd: str, init_model: str, init_provider: str) -> CliAction {
+    let cwd = init_cwd.clone()
+    let model = init_model.clone()
+    let provider = init_provider.clone()
+    let yes = false
+    let plan = false
+    let json_out = false
+    let max_turns: u64 = 12u64
+    let words: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= rest.len() { break }
+        let a = rest[i]
+        if a == "--yes" || a == "-y" { yes = true }
+        else if a == "--plan" { plan = true }
+        else if a == "--json" { json_out = true }
+        else if a == "-h" || a == "--help" { return .Help }
+        else if a == "--max-turns" {
+            if i + 1u64 >= rest.len() { return .Error { message: RUN_USAGE } }
+            max_turns = parse_u64_pos(rest[i + 1u64]) ?? return .Error { message: RUN_USAGE }
+            i = i + 1u64
+        } else if (a == "-C" || a == "--cwd") && i + 1u64 < rest.len() { cwd = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if (a == "-m" || a == "--model") && i + 1u64 < rest.len() { model = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if a == "--provider" && i + 1u64 < rest.len() { provider = rest[i + 1u64].clone(); i = i + 1u64 }
+        else if a == "--" {
+            let k = i + 1u64
+            loop { if k >= rest.len() { break }; words.push(rest[k].clone()); k = k + 1u64 }
+            break
+        } else if a != "-" && a.starts_with("-") {
+            return .Error { message: RUN_USAGE }
+        } else {
+            words.push(a.clone())
+        }
+        i = i + 1u64
+    }
+    if words.is_empty() || (yes && plan) { return .Error { message: RUN_USAGE } }
+    .Run { prompt: std.text.join(words, " "), yes, plan, max_turns, json_out, cwd, model, provider }
+}
+
+priv fn parse_sessions_args(rest: Vec<str>, init_cwd: str) -> CliAction {
+    let cwd = init_cwd.clone()
+    let json_out = false
+    let i: u64 = 0u64
+    loop {
+        if i >= rest.len() { break }
+        let a = rest[i]
+        if a == "list" {}
+        else if a == "--json" { json_out = true }
+        else if (a == "-C" || a == "--cwd") && i + 1u64 < rest.len() { cwd = rest[i + 1u64].clone(); i = i + 1u64 }
+        else { return .Error { message: SESSIONS_USAGE } }
+        i = i + 1u64
+    }
+    .Sessions { json_out, cwd }
+}
+
+priv fn parse_projects_args(rest: Vec<str>) -> CliAction {
+    let json_out = false
+    for a in rest {
+        if a == "list" {}
+        else if a == "--json" { json_out = true }
+        else { return .Error { message: PROJECTS_USAGE } }
+    }
+    .Projects { json_out, cwd: "" }
+}
+
+pub fn help_text() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("Agent Harness - AI-powered coding assistant (std-only Blood)")
+    lines.push("")
+    lines.push("Interactive:")
+    lines.push("  agent-harness [options]                  Launch the 6-tab TUI")
+    lines.push("")
+    lines.push("Headless Automation:")
+    lines.push("  agent-harness ask [flags] <prompt|->     Stream a single-turn answer (combines piped stdin)")
+    lines.push("      --json  --no-stream  -m <model>  --provider <name>  -C <dir>")
+    lines.push("  agent-harness run [flags] <prompt|->     Run the multi-turn agent loop with tools")
+    lines.push("      --plan (default)  --yes/-y (workspace-write)  --max-turns N  --json")
+    lines.push("")
+    lines.push("Inspection & Config:")
+    lines.push("  agent-harness sessions [list] [--json]   List saved sessions for the workspace")
+    lines.push("  agent-harness projects [list] [--json]   List saved projects and chat counts")
+    lines.push("  agent-harness setup [--models|--test] [--json]")
+    lines.push("  agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--json]")
+    lines.push("  -d, --diagnose                           Diagnose configuration issues")
+    lines.push("")
+    lines.push("Global Options:")
+    lines.push("  -C, --cwd <dir>          Target workspace directory")
+    lines.push("  -m, --model <id>         Override configured model for this run")
+    lines.push("  --provider <name>        Override configured provider for this run")
+    lines.push("  -v, --version            Show version")
+    lines.push("  -h, --help               Show help")
+    lines.push("")
+    lines.push("For more: https://github.com/BA-CalderonMorales/agent-harness")
+    std.text.join(lines, "\n")
+}
+
+pub fn version_text() -> str {
+    "agent-harness ${agent_harness.config.VERSION}\n  Runtime: blood std-only\n"
+}
+
+pub fn mask_key(key: str) -> str {
+    if key.len() <= 8u64 { return "***" }
+    let head = key[0..4u64].clone()
+    let tail = key[(key.len() - 4u64)..key.len()].clone()
+    "${head}...${tail}"
+}
+
+pub fn sanitize_terminal_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == 27u8 {
+            i = i + 1u64
+            if i < n && s.byte(i) == 91u8 {
+                i = i + 1u64
+                loop {
+                    if i >= n { break }
+                    let eb = s.byte(i)
+                    i = i + 1u64
+                    if eb >= 64u8 && eb <= 126u8 { break }
+                }
+            }
+            continue
+        }
+        if b >= 32u8 || b == 10u8 || b == 9u8 { out.push_byte(b) }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}

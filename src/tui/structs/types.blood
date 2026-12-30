@@ -1,0 +1,329 @@
+namespace agent_harness.tui
+
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub cols: u64,
+    pub rows: u64,
+}
+
+pub fn Size.inner_width(s: Size) -> u64 {
+    if s.cols > 2u64 { s.cols - 2u64 } else { 1u64 }
+}
+
+pub fn Size.inner_height(s: Size) -> u64 {
+    if s.rows > 2u64 { s.rows - 2u64 } else { 1u64 }
+}
+
+pub fn Size.content_height(s: Size) -> u64 {
+    // FrameRows(2) + ChromeRows(4: tab line + rule + status spacer + status line).
+    if s.rows > 6u64 { s.rows - 6u64 } else { 1u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum View {
+    Home,
+    Chat,
+    Projects,
+    Sessions,
+    Logs,
+    Settings,
+}
+
+pub fn View.index(v: View) -> u64 {
+    match v { .Home => 0u64, .Chat => 1u64, .Projects => 2u64, .Sessions => 3u64, .Logs => 4u64, .Settings => 5u64 }
+}
+
+pub fn View.from_index(i: u64) -> View {
+    match i % 6u64 { 0u64 => .Home, 1u64 => .Chat, 2u64 => .Projects, 3u64 => .Sessions, 4u64 => .Logs, _ => .Settings }
+}
+
+pub fn View.label(v: View) -> str {
+    match v { .Home => "Home", .Chat => "Chat", .Projects => "Projects", .Sessions => "Sessions", .Logs => "Logs", .Settings => "Settings" }
+}
+
+pub fn View.short_label(v: View) -> str {
+    match v { .Home => "Ho", .Chat => "Ch", .Projects => "Pr", .Sessions => "Se", .Logs => "Lo", .Settings => "St" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum AgentMode {
+    Manual,
+    Auto,
+    Plan,
+    Chat,
+}
+
+pub fn AgentMode.as_str(m: AgentMode) -> str {
+    match m { .Manual => "manual", .Auto => "auto", .Plan => "plan", .Chat => "chat" }
+}
+
+pub fn AgentMode.next(m: AgentMode) -> AgentMode {
+    match m { .Manual => .Auto, .Auto => .Plan, .Plan => .Chat, .Chat => .Manual }
+}
+
+pub fn AgentMode.description(m: AgentMode) -> str {
+    match m {
+        .Manual => "manual — workspace-write with interactive command approval",
+        .Auto => "auto — workspace-write with automatic approval",
+        .Plan => "plan — read-only exploration; outline before editing",
+        .Chat => "chat — direct conversation without workspace tools",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum LoopBeat {
+    Idle,
+    Ask,
+    Plan,
+    Review,
+    Try,
+}
+
+pub fn LoopBeat.as_str(b: LoopBeat) -> str {
+    match b { .Idle => "idle", .Ask => "Ask", .Plan => "Plan", .Review => "Review", .Try => "Try" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum InputMode {
+    Insert,
+    Normal,
+}
+
+@derive(Eq, Show)
+pub struct ApprovalDialogState {
+    pub cmd: agent_harness.contracts.CommandInfo,
+    pub selected: u64 = 0u64,
+    pub scroll: u64 = 0u64,
+    pub suggest_mode: bool = false,
+    pub suggest_buf: str = "",
+}
+
+@derive(Eq, Show)
+pub struct PaletteState {
+    pub query: str = "",
+    pub selected: u64 = 0u64,
+}
+
+@derive(Eq, Show)
+pub struct PickerState {
+    pub title: str,
+    pub items: Vec<str>,
+    pub selected: u64 = 0u64,
+    pub filter: str = "",
+}
+
+@derive(Eq, Show)
+pub enum Overlay {
+    None,
+    Help { scroll: u64 },
+    Palette { state: PaletteState },
+    ModelPicker { state: PickerState },
+    ProviderPicker { state: PickerState },
+    ProjectPicker { target_session_id: str, target_label: str, selected: u64 },
+    ProjectInput { mode: str, project_id: str, assign_session_id: str, buf: str },
+    Approval { state: ApprovalDialogState },
+}
+
+@derive(Eq, Show)
+pub struct Editor {
+    pub text: str,
+    pub cursor: u64,
+}
+
+pub fn editor_new() -> Editor {
+    Editor { text: "", cursor: 0u64 }
+}
+
+pub fn Editor.insert_str(mut e: Editor, s: str) {
+    let before = e.text[0..e.cursor].clone()
+    let after = e.text[e.cursor..e.text.len()].clone()
+    e.text = "${before}${s}${after}"
+    e.cursor = before.len() + s.len()
+}
+
+pub fn Editor.backspace(mut e: Editor) {
+    if e.cursor == 0u64 { return }
+    let prev = e.text.floor_char_boundary(e.cursor - 1u64)
+    let before = e.text[0..prev].clone()
+    let after = e.text[e.cursor..e.text.len()].clone()
+    e.text = "${before}${after}"
+    e.cursor = prev
+}
+
+pub fn Editor.delete_fwd(mut e: Editor) {
+    if e.cursor >= e.text.len() { return }
+    let dec = std.text.decode_char(e.text, e.cursor)
+    let next = if e.cursor + dec.len > e.text.len() { e.text.len() } else { e.cursor + dec.len }
+    let before = e.text[0..e.cursor].clone()
+    let after = e.text[next..e.text.len()].clone()
+    e.text = "${before}${after}"
+}
+
+pub fn Editor.move_left(mut e: Editor) {
+    if e.cursor == 0u64 { return }
+    e.cursor = e.text.floor_char_boundary(e.cursor - 1u64)
+}
+
+pub fn Editor.move_right(mut e: Editor) {
+    if e.cursor >= e.text.len() { return }
+    let dec = std.text.decode_char(e.text, e.cursor)
+    let next = e.cursor + dec.len
+    e.cursor = if next > e.text.len() { e.text.len() } else { next }
+}
+
+pub fn Editor.clear(mut e: Editor) {
+    e.text = ""
+    e.cursor = 0u64
+}
+
+@derive(Eq, Show)
+pub struct SessionListItem {
+    pub id: str,
+    pub path: str,
+    pub model: str,
+    pub turns: u64,
+    pub msg_count: u64,
+    pub updated_at: str,
+    pub title: str = "",
+    pub last_preview: str = "",
+}
+
+@derive(Eq, Show)
+pub struct TranscriptItem {
+    pub id: str = "",
+    pub who: str,
+    pub text: str,
+    pub reasoning: str = "",
+    pub is_tool: bool = false,
+    pub tool_name: str = "",
+    pub tool_detail: str = "",
+    pub tool_input_json: str = "",
+    pub tool_status: str = "",
+    pub tool_summary: str = "",
+    pub duration_ms: u64 = 0u64,
+    pub tps_x10: u64 = 0u64,
+    pub is_error: bool = false,
+}
+
+@derive(Eq, Show)
+pub struct TuiState {
+    pub theme_name: str,
+    pub palette: Palette,
+    pub color: bool,
+    pub view: View,
+    pub tab_activity: Vec<bool>,
+    pub mode: InputMode,
+    pub agent_mode: AgentMode,
+    pub beat: LoopBeat,
+    pub overlay: Overlay,
+    pub editor: Editor,
+    pub cfg: agent_harness.config.LayeredConfig,
+    pub cfg_home: str,
+    pub data_home: str = "",
+    pub hardware: agent_harness.hardware.HardwareProfile,
+    pub projects: agent_harness.projects.ProjectStore,
+    pub projects_cursor: u64 = 0u64,
+    pub project_chats_cursor: u64 = 0u64,
+    pub projects_focus_chats: bool = false,
+    pub projects_delete_confirm: Option<u64> = .None,
+    pub cwd: str,
+    pub git_branch: str,
+    pub git_dirty_count: u64 = 0u64,
+    pub provider_health: str,
+    pub session: agent_harness.state.Session,
+    pub saved_sessions: Vec<SessionListItem>,
+    pub transcript: Vec<TranscriptItem>,
+    pub approval_state: agent_harness.permissions.ApprovalState,
+    pub audit_log: Vec<agent_harness.contracts.AuditEntry>,
+    pub cost_input_tokens: u64,
+    pub cost_output_tokens: u64,
+    pub last_tps_x10: u64 = 0u64,
+    pub live_first_delta_ns: u64 = 0u64,
+    pub live_delta_chunks: u64 = 0u64,
+    pub live_tps_x10: u64 = 0u64,
+    pub tools_collapsed: bool,
+    pub reduced_motion: bool,
+    pub scroll: u64,
+    pub expanded_item_idx: Option<u64> = .None,
+    pub turn_active: bool = false,
+    pub turn_started_ns: u64 = 0u64,
+    pub turn_elapsed_ms: u64 = 0u64,
+    pub live_tick: u64 = 0u64,
+    pub live_phase: str = "",
+    pub live_text: str = "",
+    pub live_reasoning: str = "",
+    pub max_tool_calls: u64,
+    pub home_cursor: u64,
+    pub home_delete_confirm: Option<u64>,
+    pub sessions_cursor: u64,
+    pub sessions_delete_confirm: Option<u64>,
+    pub sessions_filter: str = "",
+    pub sessions_filter_active: bool = false,
+    pub sessions_project_filter: str = "",
+    pub logs_cursor: u64,
+    pub logs_filter: u64 = 0u64,
+    pub logs_detail_open: bool,
+    pub settings_cursor: u64,
+    pub input_history: Vec<str>,
+    pub history_idx: Option<u64>,
+    pub draft_backup: str = "",
+    pub steer_queue: Vec<str> = Vec.new(),
+    pub steer_interrupt: bool = false,
+    pub session_auto_approved: bool = false,
+    pub workspace_files: Vec<str> = Vec.new(),
+    pub suggestions_idx: u64,
+    pub status_flash: str,
+    pub status_kind: str,
+    pub last_size: Size,
+    pub last_painted: Option<Size>,
+    pub should_quit: bool,
+}
+
+@derive(Eq, Show)
+pub enum Key {
+    Char { text: str },
+    Paste { text: str },
+    Enter,
+    AltEnter,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    WordLeft,
+    WordRight,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Esc,
+    Tab,
+    ShiftTab,
+    CtrlA,
+    CtrlC,
+    CtrlD,
+    CtrlE,
+    CtrlK,
+    CtrlN,
+    CtrlP,
+    CtrlR,
+    CtrlU,
+    CtrlW,
+    Resized,
+    Noop,
+    Dead,
+}
+
+@derive(Eq, Show)
+pub enum HostAction {
+    SendPrompt { prompt: str },
+    RunSlash { raw: str },
+    LoadSession { path: str },
+    DeleteSession { path: str },
+    ExportSession,
+    SaveProjects,
+    AssignActiveChat { project_id: str },
+    NewChatInProject { project_id: str },
+    OpenModelPicker,
+}

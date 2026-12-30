@@ -1,0 +1,44 @@
+namespace agent_harness.tui
+
+test "renders 5-tab bordered frame at 40x15, 80x24, and 120x30" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "ornith-q4"
+    cfg.endpoint_url = "http://127.0.0.1:8080/v1"
+    let st = new_tui_state(cfg, "/home/dev/agent-harness", false, Size { cols: 80u64, rows: 24u64 })
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+    for sz in sizes {
+        let frame = render_frame(st, sz)
+        let lines = frame.split("\r\n")
+        assert lines.len() == sz.rows
+        for ln in lines {
+            let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+            assert visible_width(clean) <= sz.cols
+        }
+    }
+}
+
+test "all 20 themes resolve and cycle" {
+    let names = theme_names()
+    assert names.len() == 20u64
+    assert names[0u64] == "default"
+    for n in names {
+        assert lookup_theme(n, true).is_some()
+    }
+    assert next_theme_name("default") != "default"
+}
+
+test "demo populates Chat transcript and Logs audit events" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
+    let _ = apply_command(mut st, "/demo")
+    assert st.view == .Chat
+    assert !st.transcript.is_empty()
+    assert st.audit_log.len() == 4u64
+    let _ = apply_command(mut st, "/clear")
+    assert st.transcript.is_empty()
+    let _ = apply_command(mut st, "/quit")
+    assert st.should_quit
+}

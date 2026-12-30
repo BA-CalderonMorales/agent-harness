@@ -1,0 +1,196 @@
+namespace agent_harness.tui
+
+priv fn is_mention_ignored(rel: str) -> bool {
+    let wrapped = "/${rel}/"
+    wrapped.contains("/.git/")
+        || wrapped.contains("/build/")
+        || wrapped.contains("/node_modules/")
+        || wrapped.contains("/.blood-store/")
+        || wrapped.contains("/target/")
+        || wrapped.contains("/vendor/")
+        || rel.starts_with(".git/")
+        || rel.starts_with("build/")
+        || rel.starts_with("node_modules/")
+        || rel.starts_with(".blood-store/")
+}
+
+pub fn collect_workspace_files(cwd: str, cap: u64) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    let entries: Vec<std.fs_ops.WalkEntry> = try {
+        std.fs_ops.walk_dir(cwd)?
+    } catch {
+        std.sys.IoError { .. } => return out,
+    }
+    for e in entries {
+        if e.is_dir { continue }
+        let rel = std.path.relative(cwd, e.path)
+        if rel.is_empty() || is_mention_ignored(rel) { continue }
+        out.push(rel)
+        if out.len() >= cap { break }
+    }
+    out.sort()
+    out
+}
+
+priv fn is_ws_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+// Returns .Some((at_byte_idx, query_after_at)) when cursor is inside a leading @token.
+pub fn active_file_mention(text: str, cursor: u64) -> Option<(u64, str)> {
+    let cur = if cursor > text.len() { text.len() } else { cursor }
+    let start = cur
+    loop {
+        if start == 0u64 { break }
+        if is_ws_byte(text.byte(start - 1u64)) { break }
+        start = start - 1u64
+    }
+    if start >= cur { return .None }
+    if text.byte(start) != 64u8 { return .None }
+    let query = text[(start + 1u64)..cur].clone()
+    .Some((start, query))
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn path_basename(p: str) -> str {
+    let n = p.len()
+    let i = n
+    loop {
+        if i == 0u64 { break }
+        if p.byte(i - 1u64) == 47u8 { return p[i..n].clone() }
+        i = i - 1u64
+    }
+    p.clone()
+}
+
+// Ranks matches: prefix > basename prefix > basename substring > path substring.
+pub fn filter_workspace_files(files: Vec<str>, query: str, limit: u64) -> Vec<str> {
+    let q = lower_ascii(query.trim())
+    let t1: Vec<str> = Vec.new()
+    let t2: Vec<str> = Vec.new()
+    let t3: Vec<str> = Vec.new()
+    let t4: Vec<str> = Vec.new()
+    for f in files {
+        if q.is_empty() {
+            t1.push(f.clone())
+            if t1.len() >= limit { break }
+            continue
+        }
+        let fl = lower_ascii(f)
+        let bl = lower_ascii(path_basename(f))
+        if fl.starts_with(q) { t1.push(f.clone()) }
+        else if bl.starts_with(q) { t2.push(f.clone()) }
+        else if bl.contains(q) { t3.push(f.clone()) }
+        else if fl.contains(q) { t4.push(f.clone()) }
+    }
+    let out: Vec<str> = Vec.new()
+    for f in t1 { if out.len() >= limit { return out }; out.push(f.clone()) }
+    for f in t2 { if out.len() >= limit { return out }; out.push(f.clone()) }
+    for f in t3 { if out.len() >= limit { return out }; out.push(f.clone()) }
+    for f in t4 { if out.len() >= limit { return out }; out.push(f.clone()) }
+    out
+}
+
+pub fn complete_file_mention(mut e: Editor, path: str) {
+    if active_file_mention(e.text, e.cursor) is .Some((at_idx, _)) {
+        let before = e.text[0..at_idx].clone()
+        let after = e.text[e.cursor..e.text.len()].clone()
+        let inserted = "@${path} "
+        e.text = "${before}${inserted}${after}"
+        e.cursor = before.len() + inserted.len()
+    }
+}
+
+pub fn chat_mention_items(state: TuiState, height: u64) -> (Vec<str>, u64) {
+    if state.mode != .Insert || state.workspace_files.is_empty() {
+        return (Vec.new(), 0u64)
+    }
+    if active_file_mention(state.editor.text, state.editor.cursor) is .Some((_, q)) {
+        let all = filter_workspace_files(state.workspace_files, q, 64u64)
+        let cap: u64 = if height >= 16u64 { 5u64 } else if height >= 10u64 { 3u64 } else { 2u64 }
+        let out: Vec<str> = Vec.new()
+        let i: u64 = 0u64
+        loop {
+            if i >= all.len() || i >= cap { break }
+            out.push(all[i].clone())
+            i = i + 1u64
+        }
+        let extra = if all.len() > out.len() { all.len() - out.len() } else { 0u64 }
+        return (out, extra)
+    }
+    (Vec.new(), 0u64)
+}
+
+priv fn trim_mention_punct(raw: str) -> str {
+    let s = raw.clone()
+    loop {
+        if s.is_empty() { break }
+        let lb = s.byte(s.len() - 1u64)
+        if lb == 44u8 || lb == 59u8 || lb == 58u8 || lb == 41u8 || lb == 93u8 || lb == 63u8 || lb == 33u8 {
+            s = s[0..(s.len() - 1u64)].clone()
+        } else {
+            break
+        }
+    }
+    s
+}
+
+priv fn is_safe_rel_path(rel: str) -> bool {
+    if rel.is_empty() || rel.starts_with("/") { return false }
+    let parts = rel.split("/")
+    for seg in parts {
+        if seg == ".." { return false }
+    }
+    true
+}
+
+pub const MAX_ATTACH_FILE_BYTES: u64 = 4096u64
+pub const MAX_ATTACH_TOTAL_BYTES: u64 = 10240u64
+
+pub fn expand_file_mentions_for_prompt(prompt: str, cwd: str) -> str needs { std.sys.Fs } {
+    let blocks: Vec<str> = Vec.new()
+    let seen: Vec<str> = Vec.new()
+    let total_bytes: u64 = 0u64
+    let normalized = prompt.replace("\n", " ").replace("\t", " ")
+    for tok in normalized.split(" ") {
+        if !tok.starts_with("@") || tok.len() <= 1u64 { continue }
+        let rel = trim_mention_punct(tok[1..tok.len()].clone())
+        if !is_safe_rel_path(rel) { continue }
+        let dup = false
+        for s in seen { if s == rel { dup = true; break } }
+        if dup { continue }
+        let full = std.path.join(cwd, rel)
+        let body_opt: Option<str> = try {
+            .Some(std.sys.Fs.read_text(full)?)
+        } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => .None,
+        }
+        if body_opt is .Some(body) {
+            if total_bytes >= MAX_ATTACH_TOTAL_BYTES { break }
+            let budget = MAX_ATTACH_TOTAL_BYTES - total_bytes
+            let cap = if budget < MAX_ATTACH_FILE_BYTES { budget } else { MAX_ATTACH_FILE_BYTES }
+            let snippet = if body.len() > cap {
+                let cut = body.floor_char_boundary(cap)
+                "${body[0..cut]}\n[... truncated at ${cap} bytes ...]"
+            } else {
+                body
+            }
+            blocks.push("<attached_file path=\"${rel}\">\n${snippet}\n</attached_file>")
+            seen.push(rel)
+            total_bytes = total_bytes + snippet.len()
+        }
+    }
+    if blocks.is_empty() { return prompt.clone() }
+    "${prompt}\n\n${std.text.join(blocks, "\n\n")}"
+}

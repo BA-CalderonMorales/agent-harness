@@ -1,0 +1,64 @@
+namespace agent_harness.cli
+
+test "settings list, get, set, reset and provider endpoint sync" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proj")?
+        std.sys.Fs.make_dir_all("/cfg")?
+
+        let l_args: Vec<str> = Vec.new(); l_args.push("list"); l_args.push("--json")
+        let (lc, lout) = run_settings(l_args, "/proj", "/cfg")
+        assert lc == 0u8
+        assert lout.contains("\"key\":\"provider\"")
+        assert lout.contains("\"key\":\"reduced_motion\"")
+
+        let s_args: Vec<str> = Vec.new(); s_args.push("set"); s_args.push("provider"); s_args.push("openrouter")
+        let (sc, sout) = run_settings(s_args, "/proj", "/cfg")
+        assert sc == 0u8
+        assert sout.contains("set provider openrouter")
+
+        let g_args: Vec<str> = Vec.new(); g_args.push("get"); g_args.push("endpoint_url")
+        let (gc, gout) = run_settings(g_args, "/proj", "/cfg")
+        assert gc == 0u8
+        assert gout.trim() == "https://openrouter.ai/api/v1"
+
+        let t_args: Vec<str> = Vec.new(); t_args.push("set"); t_args.push("theme"); t_args.push("TOKYO_NIGHT")
+        let (tc, _) = run_settings(t_args, "/proj", "/cfg")
+        assert tc == 0u8
+        let gt: Vec<str> = Vec.new(); gt.push("get"); gt.push("theme")
+        let (_, gtout) = run_settings(gt, "/proj", "/cfg")
+        assert gtout.trim() == "tokyo-night"
+
+        let r_args: Vec<str> = Vec.new(); r_args.push("reset"); r_args.push("theme")
+        let (rc, rout) = run_settings(r_args, "/proj", "/cfg")
+        assert rc == 0u8
+        assert rout.contains("reset theme to default")
+    }
+}
+
+test "settings permission_mode clears explicit perm toggles" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/proj")?
+        std.sys.Fs.make_dir_all("/cfg")?
+
+        let p1: Vec<str> = Vec.new(); p1.push("set"); p1.push("perm_execute"); p1.push("on")
+        let (c1, _) = run_settings(p1, "/proj", "/cfg")
+        assert c1 == 0u8
+
+        let pm: Vec<str> = Vec.new(); pm.push("set"); pm.push("permission_mode"); pm.push("read-only")
+        let (c2, _) = run_settings(pm, "/proj", "/cfg")
+        assert c2 == 0u8
+
+        let g: Vec<str> = Vec.new(); g.push("get"); g.push("perm_execute")
+        let (_, out) = run_settings(g, "/proj", "/cfg")
+        assert out.trim() == "off"
+    }
+}
+
+test "settings rejects invalid values" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        let bad: Vec<str> = Vec.new(); bad.push("set"); bad.push("temperature"); bad.push("5.0")
+        let (c, out) = run_settings(bad, "/proj", "/cfg")
+        assert c == 1u8
+        assert out.contains("0.0 and 2.0")
+    }
+}

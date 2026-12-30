@@ -1,0 +1,261 @@
+namespace agent_harness.loop
+
+pub fn find_tool_spec(defs: Vec<agent_harness.contracts.ToolSpec>, name: str) -> Option<agent_harness.contracts.ToolSpec> {
+    for d in defs {
+        if d.name == name {
+            return .Some(d.clone())
+        }
+        for alias in d.aliases {
+            if alias == name {
+                return .Some(d.clone())
+            }
+        }
+    }
+    .None
+}
+
+// Fail-closed tool executor powered by Blood algebraic effects:
+// AuditLog failures block execution rather than silently proceeding.
+pub fn run_single_tool(
+    call: agent_harness.contracts.ToolCall,
+    defs: Vec<agent_harness.contracts.ToolSpec>,
+    perm_ctx: agent_harness.permissions.PermissionContext,
+    mut approval_state: agent_harness.permissions.ApprovalState,
+) -> agent_harness.contracts.Message needs {
+    agent_harness.contracts.ToolRuntime,
+    agent_harness.contracts.ApprovalGate,
+    agent_harness.contracts.AuditLog,
+    agent_harness.contracts.CancelToken,
+    agent_harness.contracts.EventSink,
+    std.sys.Clock,
+} {
+    let spec_opt = find_tool_spec(defs, call.name)
+    let fallback_spec = agent_harness.contracts.ToolSpec {
+        name: call.name.clone(),
+        aliases: Vec.new(),
+        description: "",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    }
+    let spec = spec_opt.clone() ?? fallback_spec
+    let tool_check: Option<agent_harness.permissions.PermissionDecision> = if perm_ctx.mode == .Default
+        && (spec.capabilities.is_read_only || spec.capabilities.is_state_only) {
+        .Some(agent_harness.permissions.PermissionDecision {
+            behavior: .Allow,
+            message: "",
+            decision_reason: "read-only-or-state-tool",
+            updated_input_json: .Some(call.input_json.clone()),
+        })
+    } else {
+        .None
+    }
+    let decision = agent_harness.permissions.evaluate(spec, call.input_json, perm_ctx, tool_check)
+
+    // Audit proposal (fail-closed).
+    if try_audit("proposal", call, decision.behavior.as_str(), decision.message, 0u64) is .Some(err_msg) {
+        let msg = "permission denied: durable proposal audit failed: ${err_msg}"
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if spec_opt.is_none() {
+        let msg = "error: No such tool available: ${call.name}"
+        let _ = try_audit("decision", call, "deny", msg, 0u64)
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if decision.behavior == .Deny {
+        let msg = "permission denied: ${decision.message}"
+        let _ = try_audit("decision", call, "deny", decision.message, 0u64)
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if agent_harness.contracts.CancelToken.is_cancelled() {
+        let _ = try_audit("decision", call, "deny", "cancelled", 0u64)
+        let msg = "cancelled before tool execution"
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    if decision.behavior == .Ask {
+        let cmd = agent_harness.contracts.CommandInfo {
+            id: call.id.clone(),
+            tool_name: call.name.clone(),
+            display_name: agent_harness.permissions.format_command_for_display(call.name, call.input_json),
+            command: call.input_json.clone(),
+            description: spec.description.clone(),
+            preview: build_approval_preview(call.name, call.input_json),
+            is_destructive: spec.capabilities.is_destructive,
+        }
+        let outcome = agent_harness.permissions.check_approval(mut approval_state, cmd)
+        if !outcome.decision.is_approved() {
+            let reason = outcome.error ?? "command rejected by user"
+            let _ = try_audit("decision", call, "deny", reason, 0u64)
+            let msg = "permission denied: ${reason}"
+            agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+            return tool_result_msg(call.id, msg, true)
+        }
+    }
+
+    if try_audit("decision", call, "allow", decision.message, 0u64) is .Some(err_msg) {
+        let msg = "permission denied: durable decision audit failed: ${err_msg}"
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+    if try_audit("start", call, "allow", "", 0u64) is .Some(err_msg) {
+        let msg = "tool execution blocked: durable start audit failed: ${err_msg}"
+        agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
+        return tool_result_msg(call.id, msg, true)
+    }
+
+    agent_harness.contracts.EventSink.emit(.ToolStart {
+        id: call.id.clone(),
+        name: call.name.clone(),
+        input_json: call.input_json.clone(),
+    })
+    let start_ns = std.sys.Clock.now()
+
+    let exec_res: Result<agent_harness.contracts.ToolOutcome, str> = try {
+        let out = agent_harness.contracts.ToolRuntime.execute(call)?
+        .Ok(out)
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+    let end_ns = std.sys.Clock.now()
+    let dur_ms = if end_ns > start_ns { (end_ns - start_ns) / 1_000_000u64 } else { 0u64 }
+
+    match exec_res {
+        .Err(err_msg) => {
+            let _ = try_audit("failure", call, "allow", err_msg, dur_ms)
+            agent_harness.contracts.EventSink.emit(.ToolDone {
+                id: call.id.clone(), name: call.name.clone(), content: err_msg.clone(), is_error: true, duration_ms: dur_ms,
+            })
+            tool_result_msg(call.id, err_msg, true)
+        },
+        .Ok(out) => {
+            let content = out.content.clone()
+            let max_chars = if spec.max_result_size_chars > 0u64 { spec.max_result_size_chars } else { 16000u64 }
+            if content.len() > max_chars {
+                let cut = content.floor_char_boundary(max_chars)
+                content = "${content[0..cut]}\n[truncated: ${content.len()} chars total]"
+            }
+            let ev = if out.is_error { "failure" } else { "success" }
+            let msg = if out.is_error { "tool reported failure" } else { "" }
+            if try_audit(ev, call, "allow", msg, dur_ms) is .Some(err_msg) {
+                let full_err = "tool outcome audit failed: ${err_msg}"
+                agent_harness.contracts.EventSink.emit(.ToolDone {
+                    id: call.id.clone(), name: call.name.clone(), content: full_err.clone(), is_error: true, duration_ms: dur_ms,
+                })
+                return tool_result_msg(call.id, full_err, true)
+            }
+            agent_harness.contracts.EventSink.emit(.ToolDone {
+                id: call.id.clone(), name: call.name.clone(), content: content.clone(), is_error: out.is_error, duration_ms: dur_ms,
+            })
+            tool_result_msg(call.id, content, out.is_error)
+        },
+    }
+}
+
+priv fn build_approval_preview(name: str, input_json: str) -> str {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return "" }
+    let parsed: Result<str, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        match name {
+            "bash" | "BashTool" | "shell" => {
+                let c = cur.str_or("command", "")?
+                .Ok(if c.is_empty() { "" } else { "$ ${c}" })
+            },
+            "delete" | "rm" | "delete_file" => {
+                let fp = cur.str_or("file_path", "")?
+                if fp.is_empty() { fp = cur.str_or("path", "")? }
+                .Ok(if fp.is_empty() { "" } else { "Delete file: ${fp}" })
+            },
+            "write" => {
+                let fp = cur.str_or("file_path", "")?
+                if fp.is_empty() { fp = cur.str_or("path", "")? }
+                let body = cur.str_or("content", "")?
+                let lines = body.lines()
+                let preview_lines: Vec<str> = Vec.new()
+                preview_lines.push("Write ${fp} (${body.len()} bytes, ${lines.len()} lines)")
+                let i: u64 = 0u64
+                loop {
+                    if i >= lines.len() || i >= 10u64 { break }
+                    preview_lines.push("+ ${lines[i]}")
+                    i = i + 1u64
+                }
+                if lines.len() > 10u64 { preview_lines.push("... (${lines.len() - 10u64} more lines)") }
+                .Ok(std.text.join(preview_lines, "\n"))
+            },
+            "edit" => {
+                let fp = cur.str_or("file_path", "")?
+                if fp.is_empty() { fp = cur.str_or("path", "")? }
+                let old_s = cur.str_or("old_string", "")?
+                if old_s.is_empty() { old_s = cur.str_or("old_text", "")? }
+                let new_s = cur.str_or("new_string", "")?
+                if new_s.is_empty() { new_s = cur.str_or("new_text", "")? }
+                let out: Vec<str> = Vec.new()
+                out.push("Edit ${fp}")
+                let oi: u64 = 0u64
+                for ln in old_s.lines() {
+                    if oi >= 6u64 { out.push("  ..."); break }
+                    out.push("- ${ln}")
+                    oi = oi + 1u64
+                }
+                let ni: u64 = 0u64
+                for ln in new_s.lines() {
+                    if ni >= 6u64 { out.push("  ..."); break }
+                    out.push("+ ${ln}")
+                    ni = ni + 1u64
+                }
+                .Ok(std.text.join(out, "\n"))
+            },
+            _ => .Ok(""),
+        }
+    } catch {
+        std.json.Bad { .. } => .Err(""),
+    }
+    match parsed { .Ok(s) => s, .Err(_) => "" }
+}
+
+priv fn try_audit(
+    event: str,
+    call: agent_harness.contracts.ToolCall,
+    behavior: str,
+    message: str,
+    duration_ms: u64,
+) -> Option<str> needs { agent_harness.contracts.AuditLog } {
+    try {
+        agent_harness.contracts.AuditLog.record(agent_harness.contracts.AuditEntry {
+            event: event.clone(),
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            input_json: call.input_json.clone(),
+            behavior: behavior.clone(),
+            message: message.clone(),
+            duration_ms,
+        })?
+        .None
+    } catch {
+        agent_harness.contracts.AuditError { message } => .Some(message),
+    }
+}
+
+pub fn tool_result_msg(tool_use_id: str, content: str, is_error: bool) -> agent_harness.contracts.Message {
+    let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    blocks.push(.ToolResult {
+        tool_use_id: tool_use_id.clone(),
+        content: content.clone(),
+        is_error,
+    })
+    agent_harness.contracts.Message {
+        uuid: "",
+        role: .User,
+        content: blocks,
+        timestamp: "",
+        stop_reason: "",
+        model: "",
+    }
+}

@@ -1,0 +1,371 @@
+namespace agent_harness.tools
+
+@derive(Eq, Show)
+pub struct ParsedWebUrl {
+    pub scheme: str,
+    pub host: str,
+    pub port: u16,
+}
+
+priv fn lower_ascii_web(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn allow_private_fetch() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("AGENT_HARNESS_ALLOW_PRIVATE_FETCH") is .Some(v) {
+        let lv = lower_ascii_web(v.trim())
+        return lv == "1" || lv == "true" || lv == "yes" || lv == "on"
+    }
+    false
+}
+
+pub fn validate_fetch_url(raw: str) -> ParsedWebUrl fails { agent_harness.contracts.ToolError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "URL is required" }
+    }
+    let i: u64 = 0u64
+    loop {
+        if i >= trimmed.len() { break }
+        let b = trimmed.byte(i)
+        if b <= 32u8 || b == 127u8 {
+            fail agent_harness.contracts.ToolError { message: "URL contains invalid whitespace or control character" }
+        }
+        i = i + 1u64
+    }
+    let low = lower_ascii_web(trimmed)
+    let (scheme, rest, def_port): (str, str, u16) = if low.starts_with("https://") {
+        ("https", trimmed[8..trimmed.len()].clone(), 443u16)
+    } else if low.starts_with("http://") {
+        ("http", trimmed[7..trimmed.len()].clone(), 80u16)
+    } else {
+        fail agent_harness.contracts.ToolError { message: "unsupported URL scheme (only http and https are allowed)" }
+    }
+    // Extract authority up to '/', '?', or '#'.
+    let auth_end = rest.len()
+    let ai: u64 = 0u64
+    loop {
+        if ai >= rest.len() { break }
+        let b = rest.byte(ai)
+        if b == 47u8 || b == 63u8 || b == 35u8 { auth_end = ai; break }
+        ai = ai + 1u64
+    }
+    let auth = rest[0..auth_end].clone()
+    if auth.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "URL must include a host" }
+    }
+    if auth.contains("@") {
+        fail agent_harness.contracts.ToolError { message: "URLs with embedded credentials are not allowed" }
+    }
+    let host = auth.clone()
+    let port = def_port
+    if auth.starts_with("[") {
+        let close_opt: Option<u64> = try { .Some(auth.find("]")?) } catch { std.NotFound => .None }
+        let close = close_opt ?? fail agent_harness.contracts.ToolError { message: "invalid IPv6 literal in URL" }
+        host = auth[1..close].clone()
+        if close + 1u64 < auth.len() {
+            if auth.byte(close + 1u64) != 58u8 {
+                fail agent_harness.contracts.ToolError { message: "invalid port after IPv6 literal" }
+            }
+            let ps = auth[(close + 2u64)..auth.len()].clone()
+            port = parse_port(ps)?
+        }
+    } else {
+        let colon_opt: Option<u64> = try { .Some(auth.find(":")?) } catch { std.NotFound => .None }
+        if colon_opt is .Some(ci) {
+            host = auth[0..ci].clone()
+            port = parse_port(auth[(ci + 1u64)..auth.len()].clone())?
+        }
+    }
+    if host.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "URL must include a host" }
+    }
+    ParsedWebUrl { scheme, host: lower_ascii_web(host), port }
+}
+
+priv fn parse_port(ps: str) -> u16 fails { agent_harness.contracts.ToolError } {
+    if ps.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "empty port in URL" }
+    }
+    let n: u64 = try {
+        std.num.parse_u64(ps)?
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => fail agent_harness.contracts.ToolError { message: "invalid port: ${ps}" },
+    }
+    if n == 0u64 || n > 65535u64 {
+        fail agent_harness.contracts.ToolError { message: "port out of range: ${ps}" }
+    }
+    n.to_u16()
+}
+
+priv fn parse_ipv4_octets(s: str) -> Option<(u64, u64, u64, u64)> {
+    let parts = s.split(".")
+    if parts.len() != 4u64 { return .None }
+    let a: u64 = try { std.num.parse_u64(parts[0u64])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let b: u64 = try { std.num.parse_u64(parts[1u64])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let c: u64 = try { std.num.parse_u64(parts[2u64])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let d: u64 = try { std.num.parse_u64(parts[3u64])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if a > 255u64 || b > 255u64 || c > 255u64 || d > 255u64 { return .None }
+    .Some((a, b, c, d))
+}
+
+pub fn is_blocked_ip(raw: str) -> bool {
+    let s = lower_ascii_web(raw.trim())
+    if s.is_empty() { return true }
+    if s.starts_with("[") && s.ends_with("]") && s.len() >= 2u64 {
+        s = s[1..(s.len() - 1u64)].clone()
+    }
+    if parse_ipv4_octets(s) is .Some((a, b, _, _)) {
+        if a == 0u64 || a == 10u64 || a == 127u64 || a >= 224u64 { return true }
+        if a == 100u64 && b >= 64u64 && b <= 127u64 { return true }
+        if a == 169u64 && b == 254u64 { return true }
+        if a == 172u64 && b >= 16u64 && b <= 31u64 { return true }
+        if a == 192u64 && b == 168u64 { return true }
+        return false
+    }
+    if s.contains(":") {
+        if s == "::" || s == "::1" { return true }
+        if s.starts_with("::ffff:") {
+            return is_blocked_ip(s[7..s.len()].clone())
+        }
+        if s.starts_with("fc") || s.starts_with("fd") || s.starts_with("ff") { return true }
+        if s.starts_with("fe8") || s.starts_with("fe9") || s.starts_with("fea") || s.starts_with("feb") { return true }
+    }
+    false
+}
+
+pub fn is_blocked_hostname(host: str) -> bool {
+    let h = lower_ascii_web(host.trim())
+    if h.ends_with(".") && h.len() > 1u64 { h = h[0..(h.len() - 1u64)].clone() }
+    h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+}
+
+pub fn refuse_private_host(host: str, allow_private: bool) needs { std.sys.Dns } fails { agent_harness.contracts.ToolError } {
+    if allow_private { return }
+    if is_blocked_hostname(host) || is_blocked_ip(host) {
+        fail agent_harness.contracts.ToolError {
+            message: "refusing to fetch non-public address '${host}' (set AGENT_HARNESS_ALLOW_PRIVATE_FETCH=1 to allow local/private hosts)",
+        }
+    }
+    let resolved: Vec<str> = try {
+        std.sys.Dns.resolve(host)?
+    } catch {
+        std.sys.DnsError.InvalidHost { .. }
+        | std.sys.DnsError.NotFound { .. }
+        | std.sys.DnsError.TemporaryFailure { .. }
+        | std.sys.DnsError.ServerFailure { .. }
+        | std.sys.DnsError.OutOfMemory { .. }
+        | std.sys.DnsError.Platform { .. } => fail agent_harness.contracts.ToolError { message: "could not resolve host: ${host}" },
+    }
+    if resolved.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "could not resolve host: ${host}" }
+    }
+    for addr in resolved {
+        if is_blocked_ip(addr) {
+            fail agent_harness.contracts.ToolError {
+                message: "refusing to fetch non-public address '${host}' (${addr}); set AGENT_HARNESS_ALLOW_PRIVATE_FETCH=1 to allow local/private hosts",
+            }
+        }
+    }
+}
+
+priv fn hex_digit_upper(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 55u8 + v }
+}
+
+priv fn parse_hex_nibble(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 { return .Some(b - 48u8) }
+    if b >= 65u8 && b <= 70u8 { return .Some(b - 55u8) }
+    if b >= 97u8 && b <= 102u8 { return .Some(b - 87u8) }
+    .None
+}
+
+pub fn url_encode(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= raw.len() { break }
+        let b = raw.byte(i)
+        let unreserved = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 || b == 95u8 || b == 46u8 || b == 126u8
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37u8)
+            out.push_byte(hex_digit_upper(b / 16u8))
+            out.push_byte(hex_digit_upper(b % 16u8))
+        }
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn url_decode(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        let b = raw.byte(i)
+        if b == 43u8 {
+            out.push_byte(32u8)
+            i = i + 1u64
+        } else if b == 37u8 && i + 2u64 < n {
+            if parse_hex_nibble(raw.byte(i + 1u64)) is .Some(hi) && parse_hex_nibble(raw.byte(i + 2u64)) is .Some(lo) {
+                out.push_byte(hi * 16u8 + lo)
+                i = i + 3u64
+            } else {
+                out.push_byte(b)
+                i = i + 1u64
+            }
+        } else {
+            out.push_byte(b)
+            i = i + 1u64
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => raw.clone() }
+}
+
+pub fn decode_html_entities(raw: str) -> str {
+    raw.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&deg;", "°")
+        .replace("&mdash;", "—")
+        .replace("&#8212;", "—")
+        .replace("&#x2014;", "—")
+        .replace("&ndash;", "–")
+        .replace("&#8211;", "–")
+        .replace("&#x2013;", "–")
+        .replace("&#8217;", "’")
+        .replace("&#x2019;", "’")
+        .replace("&#8216;", "‘")
+        .replace("&#x2018;", "‘")
+        .replace("&#8220;", "“")
+        .replace("&#x201C;", "“")
+        .replace("&#8221;", "”")
+        .replace("&#x201D;", "”")
+        .replace("&#x2F;", "/")
+        .replace("&#47;", "/")
+}
+
+pub fn strip_cdata(raw: str) -> str {
+    let t = raw.trim()
+    if t.starts_with("<![CDATA[") && t.ends_with("]]>") && t.len() >= 12u64 {
+        return t[9..(t.len() - 3u64)].clone()
+    }
+    raw.replace("<![CDATA[", "").replace("]]>", "")
+}
+
+priv fn tag_is_skip(name: str) -> bool {
+    name == "script" || name == "style" || name == "noscript" || name == "svg" || name == "nav"
+}
+
+priv fn tag_is_block(name: str) -> bool {
+    name == "p" || name == "br" || name == "div" || name == "li" || name == "tr"
+        || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6"
+        || name == "section" || name == "article" || name == "td" || name == "th"
+}
+
+pub fn extract_readable_html(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i: u64 = 0u64
+    let skip_depth: u64 = 0u64
+    loop {
+        if i >= n { break }
+        if raw.byte(i) == 60u8 {
+            if i + 9u64 <= n && raw[i..(i + 9u64)] == "<![CDATA[" {
+                let cend_opt: Option<u64> = try { .Some(raw.find_from("]]>", i + 9u64)?) } catch { std.NotFound => .None }
+                let cend = cend_opt ?? n
+                if skip_depth == 0u64 {
+                    out.push_str(raw[(i + 9u64)..cend].clone())
+                }
+                i = if cend < n { cend + 3u64 } else { n }
+                continue
+            }
+            if i + 4u64 <= n && raw[i..(i + 4u64)] == "<!--" {
+                let end_opt: Option<u64> = try { .Some(raw.find_from("-->", i + 4u64)?) } catch { std.NotFound => .None }
+                i = match end_opt { .Some(ei) => ei + 3u64, .None => n }
+                continue
+            }
+            let end_opt: Option<u64> = try { .Some(raw.find_from(">", i + 1u64)?) } catch { std.NotFound => .None }
+            if end_opt is .Some(ei) {
+                let inside = raw[(i + 1u64)..ei].trim()
+                let closing = inside.starts_with("/")
+                let name_src = if closing { inside[1..inside.len()].trim() } else { inside }
+                let ne: u64 = 0u64
+                loop {
+                    if ne >= name_src.len() { break }
+                    let nb = name_src.byte(ne)
+                    if nb <= 32u8 || nb == 47u8 { break }
+                    ne = ne + 1u64
+                }
+                let tag = lower_ascii_web(name_src[0..ne].clone())
+                if tag_is_skip(tag) {
+                    if closing { if skip_depth > 0u64 { skip_depth = skip_depth - 1u64 } }
+                    else if !inside.ends_with("/") { skip_depth = skip_depth + 1u64 }
+                } else if skip_depth == 0u64 && tag_is_block(tag) {
+                    out.push_byte(10u8)
+                }
+                i = ei + 1u64
+                continue
+            }
+        }
+        if skip_depth == 0u64 {
+            out.push_byte(raw.byte(i))
+        }
+        i = i + 1u64
+    }
+    let text = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    let decoded = decode_html_entities(text)
+    let lines: Vec<str> = Vec.new()
+    for raw_ln in decoded.lines() {
+        let collapsed = collapse_ws(raw_ln)
+        if !collapsed.is_empty() { lines.push(collapsed) }
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn collapse_ws(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let prev_sp = true
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b == 32u8 || b == 9u8 || b == 13u8 {
+            if !prev_sp { out.push_byte(32u8); prev_sp = true }
+        } else {
+            out.push_byte(b)
+            prev_sp = false
+        }
+        i = i + 1u64
+    }
+    let r = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    r.trim()
+}
+
+pub fn bounded_web_text(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let cut = s.floor_char_boundary(max_bytes)
+    "${s[0..cut]}\n... [truncated at ${max_bytes} bytes]"
+}

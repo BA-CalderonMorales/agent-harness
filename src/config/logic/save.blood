@@ -1,0 +1,300 @@
+namespace agent_harness.config
+
+@derive(Copy, Eq, Show)
+pub enum SettingKind {
+    Str,
+    Int,
+    Float,
+    Bool,
+    Clear,
+}
+
+@derive(Eq, Show)
+pub struct SettingPatch {
+    pub key: str,
+    pub value: Option<str>,
+    pub kind: SettingKind,
+}
+
+pub fn SettingPatch.str_val(key: str, val: str) -> SettingPatch {
+    SettingPatch { key: key.clone(), value: .Some(val.clone()), kind: .Str }
+}
+
+pub fn SettingPatch.int_val(key: str, val: str) -> SettingPatch {
+    SettingPatch { key: key.clone(), value: .Some(val.clone()), kind: .Int }
+}
+
+pub fn SettingPatch.float_val(key: str, val: str) -> SettingPatch {
+    SettingPatch { key: key.clone(), value: .Some(val.clone()), kind: .Float }
+}
+
+pub fn SettingPatch.bool_val(key: str, val: bool) -> SettingPatch {
+    SettingPatch { key: key.clone(), value: .Some(if val { "true" } else { "false" }), kind: .Bool }
+}
+
+pub fn SettingPatch.clear(key: str) -> SettingPatch {
+    SettingPatch { key: key.clone(), value: .None, kind: .Clear }
+}
+
+pub fn canonical_setting_key(key: str) -> str {
+    if key == "permissions" { "permission_mode" } else { key.clone() }
+}
+
+pub fn is_core_setting_key(key: str) -> bool {
+    match key {
+        "provider" | "endpoint_url" | "runtime" | "model" | "persona"
+        | "context_length" | "max_tokens" | "temperature" | "reasoning_effort"
+        | "permission_mode" | "execution_mode" | "perm_read" | "perm_write"
+        | "perm_delete" | "perm_execute" | "session_dir" | "tagline" | "theme"
+        | "reduced_motion" => true,
+        _ => false,
+    }
+}
+
+pub fn valid_providers() -> Vec<str> {
+    let v: Vec<str> = Vec.new()
+    v.push("local"); v.push("openai"); v.push("anthropic"); v.push("openrouter")
+    v.push("ollama"); v.push("flm"); v.push("lemonade"); v.push("fireworks")
+    v.push("nvidia"); v.push("omniroute")
+    v
+}
+
+pub fn valid_personas() -> Vec<str> {
+    let v: Vec<str> = Vec.new()
+    v.push("developer"); v.push("designer"); v.push("pm"); v.push("scientist"); v.push("explorer")
+    v
+}
+
+pub fn valid_theme_names() -> Vec<str> {
+    let v: Vec<str> = Vec.new()
+    v.push("default"); v.push("catppuccin"); v.push("cobalt"); v.push("dracula")
+    v.push("ember"); v.push("everforest"); v.push("forest"); v.push("github-dark")
+    v.push("gruvbox"); v.push("ice"); v.push("kanagawa"); v.push("midnight")
+    v.push("monokai"); v.push("moss"); v.push("nord"); v.push("one-dark")
+    v.push("paper"); v.push("rose-pine"); v.push("solarized"); v.push("tokyo-night")
+    v
+}
+
+pub fn parse_switch(raw: str) -> Option<bool> {
+    match raw.trim() {
+        "on" | "ON" | "On" | "1" | "true" | "TRUE" | "True" => .Some(true),
+        "off" | "OFF" | "Off" | "0" | "false" | "FALSE" | "False" => .Some(false),
+        _ => .None,
+    }
+}
+
+pub fn validate_setting(raw_key: str, raw: str) -> SettingPatch fails { agent_harness.contracts.HarnessError } {
+    let key = canonical_setting_key(raw_key)
+    match key {
+        "provider" => {
+            let valid = valid_providers()
+            for p in valid {
+                if p == raw { return SettingPatch.str_val("provider", raw) }
+            }
+            fail agent_harness.contracts.harness_err("unknown provider '${raw}'; valid: ${std.text.join(valid, ", ")}")
+        },
+        "endpoint_url" | "model" | "session_dir" => {
+            if raw.trim().is_empty() {
+                fail agent_harness.contracts.harness_err("${key} cannot be empty; use `agent-harness settings reset ${key}` to clear it")
+            }
+            SettingPatch.str_val(key, raw)
+        },
+        "runtime" | "tagline" => SettingPatch.str_val(key, raw),
+        "persona" => {
+            let valid = valid_personas()
+            for p in valid {
+                if p == raw { return SettingPatch.str_val("persona", raw) }
+            }
+            fail agent_harness.contracts.harness_err("unknown persona '${raw}'; valid: ${std.text.join(valid, ", ")}")
+        },
+        "context_length" | "max_tokens" => {
+            let n = try_parse_u64(raw) ?? 0u64
+            if n == 0u64 {
+                fail agent_harness.contracts.harness_err("${key} must be a positive integer")
+            }
+            SettingPatch.int_val(key, "${n}")
+        },
+        "temperature" => {
+            let f_opt = try_parse_f64(raw)
+            if f_opt is .Some(f) && f >= 0.0 && f <= 2.0 {
+                return SettingPatch.float_val("temperature", raw.trim())
+            }
+            fail agent_harness.contracts.harness_err("temperature must be between 0.0 and 2.0")
+        },
+        "reasoning_effort" => {
+            if raw == "low" || raw == "medium" || raw == "high" {
+                return SettingPatch.str_val("reasoning_effort", raw)
+            }
+            fail agent_harness.contracts.harness_err("reasoning_effort must be one of: low, medium, high")
+        },
+        "permission_mode" => {
+            let m = parse_permission_mode(raw)?
+            SettingPatch.str_val("permission_mode", m.as_str())
+        },
+        "execution_mode" => {
+            match raw {
+                "interactive" | "ask" | "confirm" => SettingPatch.str_val("execution_mode", "interactive"),
+                "yolo" | "auto" | "trust" => SettingPatch.str_val("execution_mode", "yolo"),
+                _ => fail agent_harness.contracts.harness_err("unknown execution mode: ${raw}"),
+            }
+        },
+        "theme" => {
+            let norm = normalize_name(raw)
+            for name in valid_theme_names() {
+                if normalize_name(name) == norm {
+                    return SettingPatch.str_val("theme", name)
+                }
+            }
+            fail agent_harness.contracts.harness_err("unknown theme '${raw}'; valid: ${std.text.join(valid_theme_names(), ", ")}")
+        },
+        "perm_read" | "perm_write" | "perm_delete" | "perm_execute" | "reduced_motion" => {
+            if parse_switch(raw) is .Some(on) {
+                return SettingPatch.bool_val(key, on)
+            }
+            fail agent_harness.contracts.harness_err("expected on or off for ${key}")
+        },
+        _ => fail agent_harness.contracts.harness_err("unknown setting '${raw_key}'; run `agent-harness settings list`"),
+    }
+}
+
+priv fn normalize_name(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= name.len() { break }
+        let b = name.byte(i)
+        if b == 45u8 || b == 95u8 || b == 32u8 {
+            i = i + 1u64
+            continue
+        }
+        let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        out.push_byte(lb)
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => name.clone() }
+}
+
+pub fn effective_execution_mode_str(cfg: LayeredConfig) -> str {
+    if !cfg.execution_mode.is_empty() {
+        return match cfg.execution_mode {
+            "yolo" | "auto" | "trust" => "yolo",
+            _ => "interactive",
+        }
+    }
+    if cfg.permission_mode == .DangerFullAccess { "yolo" } else { "interactive" }
+}
+
+// Atomically merges patches into <config_home>/settings.json via temp file + rename.
+// Existing keys outside patches survive; SettingKind.Clear removes the key.
+pub fn save_user_settings_patch(
+    config_home: str,
+    patches: Vec<SettingPatch>,
+) needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    let path = std.path.join(config_home, "settings.json")
+    let entries: Map<str, str> = Map.new()
+    let exists = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+    if exists {
+        let text = try {
+            std.sys.Fs.read_text(path)?
+        } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => fail agent_harness.contracts.harness_err("failed to read config ${path}"),
+        }
+        load_existing_json_raw_fields(text, mut entries)?
+    }
+    for patch in patches {
+        if patch.kind == .Clear {
+            let _ = entries.remove(patch.key)
+        } else if patch.value is .Some(v) {
+            entries.insert(patch.key.clone(), encode_patch_json_value(patch.kind, v))
+        }
+    }
+    let keys: Vec<str> = Vec.new()
+    for k in entries.keys_view() {
+        keys.push(k.clone())
+    }
+    keys.sort()
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("{\n")
+    let i: u64 = 0u64
+    loop {
+        if i >= keys.len() { break }
+        let k = keys[i]
+        let raw_v = entries.lookup(k) ?? "null"
+        buf.push_str("  ")
+        push_json_str(mut buf, k)
+        buf.push_str(": ")
+        buf.push_str(raw_v)
+        if i + 1u64 < keys.len() {
+            buf.push_str(",")
+        }
+        buf.push_str("\n")
+        i = i + 1u64
+    }
+    buf.push_str("}\n")
+    let json_text = try {
+        buf.to_str()?
+    } catch {
+        std.Malformed { .. } => fail agent_harness.contracts.harness_err("failed to encode settings JSON"),
+    }
+    try {
+        std.sys.Fs.make_dir_all(config_home)?
+        let tmp = "${path}.tmp"
+        std.sys.write_text(tmp, json_text)?
+        std.sys.Fs.rename(tmp, path)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to write config ${path}"),
+    }
+}
+
+priv fn load_existing_json_raw_fields(text: str, mut out: Map<str, str>) fails { agent_harness.contracts.HarnessError } {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return }
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        if cur.kind()? != .Object {
+            fail agent_harness.contracts.harness_err("failed to parse existing settings.json: expected object")
+        }
+        let c = cur
+        loop {
+            if c.next_field()? is .Some(f) {
+                let key = f.key_str()?
+                let raw = std.text.from_utf8_slice(f.value.raw()?)?
+                out.insert(key, raw)
+            } else {
+                break
+            }
+        }
+    } catch {
+        std.json.Bad { .. } | std.Malformed { .. } => fail agent_harness.contracts.harness_err("failed to parse existing settings.json"),
+        agent_harness.contracts.HarnessError { message } => fail agent_harness.contracts.harness_err(message),
+    }
+}
+
+priv fn encode_patch_json_value(kind: SettingKind, val: str) -> str {
+    match kind {
+        .Str => {
+            let b = std.bytes.Bytes.new()
+            push_json_str(mut b, val)
+            try { b.to_str()? } catch { std.Malformed { .. } => "\"\"" }
+        },
+        .Int | .Float | .Bool => val.clone(),
+        .Clear => "null",
+    }
+}
+
+priv fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else { out.push_byte(b) }
+        i = i + 1u64
+    }
+    out.push_byte(34u8)
+}

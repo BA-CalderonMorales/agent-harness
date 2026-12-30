@@ -1,0 +1,163 @@
+namespace agent_harness.tui
+
+// Outer single-cell bordered frame enforcing the strict frame invariant:
+// every single row is clipped to exact inner width so borders never wrap or shift.
+pub fn wrap_frame(body_rows: Vec<str>, size: Size, palette: Palette) -> str {
+    let iw = size.inner_width()
+    let ih = size.inner_height()
+    let top = paint(palette, .Border, "┌${repeat_char("─", iw)}┐")
+    let bot = paint(palette, .Border, "└${repeat_char("─", iw)}┘")
+    let vb = paint(palette, .Border, "│")
+    let lines: Vec<str> = Vec.new()
+    lines.push(top)
+    let i: u64 = 0u64
+    loop {
+        if i >= ih { break }
+        let raw = if i < body_rows.len() { body_rows[i] } else { "" }
+        let fitted = pad_cells(clip_to_width(raw, iw), iw)
+        lines.push("${vb}${fitted}${vb}")
+        i = i + 1u64
+    }
+    lines.push(bot)
+    "\x1b[H${std.text.join(lines, "\r\n")}"
+}
+
+@derive(Copy, Eq, Show)
+struct TabTier {
+    pad: u64,
+    short: bool,
+    active_only: bool,
+}
+
+// 4-tier degrading centered tab bar matching Go app_view.go:tabBarTiers.
+pub fn render_tab_bar(state: TuiState, width: u64) -> str {
+    let tiers: Vec<TabTier> = Vec.new()
+    tiers.push(TabTier { pad: 2u64, short: false, active_only: false })
+    tiers.push(TabTier { pad: 1u64, short: false, active_only: false })
+    tiers.push(TabTier { pad: 1u64, short: true, active_only: false })
+    tiers.push(TabTier { pad: 0u64, short: true, active_only: true })
+
+    let line = ""
+    for tier in tiers {
+        let candidate = build_tab_line(state, tier)
+        line = candidate.clone()
+        if visible_width(candidate) <= width {
+            break
+        }
+    }
+    let lw = visible_width(line)
+    if lw >= width {
+        return clip_to_width(line, width)
+    }
+    let left_pad = (width - lw) / 2u64
+    pad_cells("${spaces(left_pad)}${line}", width)
+}
+
+priv fn build_tab_line(state: TuiState, tier: TabTier) -> str {
+    let p = state.palette
+    let parts: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= 6u64 { break }
+        let v = View.from_index(i)
+        let active = v == state.view
+        if tier.active_only && !active {
+            i = i + 1u64
+            continue
+        }
+        let unread = i < state.tab_activity.len() && state.tab_activity[i]
+        let marker = if active {
+            paint(p, .Primary, "● ")
+        } else if unread {
+            paint(p, .Info, "* ")
+        } else {
+            "  "
+        }
+        let lbl = if tier.short { v.short_label() } else { v.label() }
+        let styled_lbl = if active { paint(p, .BoldPrimary, lbl) } else { paint(p, .Dim, lbl) }
+        let pad_s = spaces(tier.pad)
+        parts.push("${pad_s}${marker}${styled_lbl}${pad_s}")
+        i = i + 1u64
+    }
+    std.text.join(parts, "")
+}
+
+// Adaptive bottom status bar matching Go app_statusbar.go:
+// left: health badge + middle-ellipsized workspace path
+// right: priority-dropped telemetry (ctx pct, ? help)
+pub fn render_status_bar(state: TuiState, width: u64) -> str {
+    let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
+    if !state.status_flash.is_empty() {
+        let role = match state.status_kind {
+            "success" => Role.Success,
+            "error" => Role.Error,
+            "warning" => Role.Warning,
+            _ => Role.Info,
+        }
+        return clip_to_width("${pad}${clip_ellipsis(paint(p, role, state.status_flash), iw)}", width)
+    }
+    let badge = match state.provider_health {
+        "ready" => paint(p, .Success, "[ready]"),
+        "listed" => paint(p, .Warning, "[listed]"),
+        "checking" => paint(p, .Info, "[checking…]"),
+        "unavailable" | "unreachable" => paint(p, .Warning, "[check server] (p: setup)"),
+        _ => paint(p, .Dim, "[local]"),
+    }
+    let segs: Vec<str> = Vec.new()
+    if state.cfg.context_length > 0u64 {
+        let used = state.session.estimate_tokens()
+        let clamped = if used > state.cfg.context_length { state.cfg.context_length } else { used }
+        let pct_left = 100u64 - (clamped * 100u64) / state.cfg.context_length
+        if used > 0u64 && pct_left == 100u64 { pct_left = 99u64 }
+        segs.push("ctx ${fmt_tokens(clamped)}/${fmt_tokens(state.cfg.context_length)} (${pct_left}% left)")
+    }
+    segs.push("\"?\" help")
+
+    let bw = visible_width(badge)
+    let right = ""
+    let rw: u64 = 0u64
+    let path_max: u64 = 8u64
+    loop {
+        if segs.is_empty() { break }
+        let cand = paint(p, .Dim, std.text.join(segs, " · "))
+        let cw = visible_width(cand)
+        if bw + 3u64 + cw + 8u64 <= iw {
+            right = cand
+            rw = cw
+            let avail = iw - bw - 3u64 - cw
+            path_max = if avail > 48u64 { 48u64 } else { avail }
+            break
+        }
+        let _ = try { segs.pop()? } catch { std.NotFound => "" }
+    }
+    let path = fit_path(state.cwd, path_max)
+    let left = "${badge} ${paint(p, .Dim, path)}"
+    let lw = visible_width(left)
+    let gap = if iw > lw + rw { iw - lw - rw } else { 1u64 }
+    clip_to_width("${pad}${left}${spaces(gap)}${right}", width)
+}
+
+pub fn fit_path(path: str, max_cols: u64) -> str {
+    if max_cols == 0u64 { return "" }
+    if path.len() <= max_cols { return path.clone() }
+    let parts = path.split("/")
+    if parts.len() <= 2u64 { return clip_ellipsis(path, max_cols) }
+    let last = parts[parts.len() - 1u64]
+    let short = "…/${last}"
+    if short.len() <= max_cols { return short }
+    clip_ellipsis(last, max_cols)
+}
+
+pub fn fmt_tokens(n: u64) -> str {
+    if n >= 1_000_000u64 {
+        let m = n / 100_000u64
+        return "${m / 10u64}.${m % 10u64}m"
+    }
+    if n >= 1000u64 {
+        return "${n / 1000u64}k"
+    }
+    "${n}"
+}

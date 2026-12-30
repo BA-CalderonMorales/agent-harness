@@ -1,0 +1,382 @@
+namespace agent_harness.tui
+
+@derive(Copy, Eq, Show)
+struct DemoCounter { n: u64 = 0u64 }
+
+service DemoStep { fn next() -> u64 }
+
+layer DemoStepMem(counter: std.sync.Shared<std.sync.Mutex<DemoCounter>>): DemoStep {
+    fn next() -> u64 {
+        counter.with_mutex { mut c => let cur = c.n; c.n = c.n + 1u64; cur }
+    }
+}
+
+layer DemoCancel: agent_harness.contracts.CancelToken { fn is_cancelled() -> bool { false } }
+layer DemoAutoApprove: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
+}
+layer NoopEvents: agent_harness.contracts.EventSink { fn emit(_ev: agent_harness.contracts.StreamEvent) {} }
+layer DemoAudit(log: std.sync.Shared<std.sync.Mutex<Vec<agent_harness.contracts.AuditEntry>>>): agent_harness.contracts.AuditLog {
+    fn record(entry: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {
+        log.with_mutex { mut v => v.push(entry.clone()) }
+    }
+}
+layer DemoTools: agent_harness.contracts.ToolRuntime {
+    fn execute(call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+        agent_harness.contracts.ToolOutcome { content: "1| Package { name: \"agent_harness\" }", is_error: false }
+    }
+}
+layer DemoLlm: agent_harness.contracts.LlmProvider needs { DemoStep } {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        if DemoStep.next() == 0u64 {
+            let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+            calls.push(agent_harness.contracts.ToolCall { id: "demo-1", name: "read", input_json: "{\"file_path\":\"package.blood\"}" })
+            let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+            blocks.push(.ToolUse { id: "demo-1", name: "read", input_json: "{\"file_path\":\"package.blood\"}" })
+            return agent_harness.contracts.LlmTurnResponse {
+                message: agent_harness.contracts.Message { uuid: "d1", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "demo" },
+                tool_uses: calls,
+                usage: agent_harness.contracts.TokenUsage { input_tokens: 18u64, output_tokens: 12u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+                stop_reason: "tool_use",
+            }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "d2", "Blood loop complete: permission check, audit log, and tool dispatch all succeeded."),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage { input_tokens: 28u64, output_tokens: 16u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: bool, sz: Size) -> TuiState {
+    let (tname, pal) = active_palette(cfg.theme, color)
+    let exec_mode = if agent_harness.config.effective_execution_mode_str(cfg) == "yolo" {
+        agent_harness.permissions.ExecutionMode.Yolo
+    } else {
+        agent_harness.permissions.ExecutionMode.Interactive
+    }
+    let am = if cfg.permission_mode == .ReadOnly { AgentMode.Plan } else if exec_mode == .Yolo { AgentMode.Auto } else { AgentMode.Manual }
+    let sess = agent_harness.state.new_session("tui-session", "2026-12-30T00:00:00Z", cfg.model)
+    if !cfg.persona.is_empty() { sess.persona = cfg.persona.clone() }
+    let tabs: Vec<bool> = Vec.new()
+    tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false)
+    TuiState {
+        theme_name: tname, palette: pal, color, view: .Home, tab_activity: tabs,
+        mode: .Normal, agent_mode: am, beat: .Idle, overlay: .None, editor: editor_new(),
+        cfg: cfg.clone(), cfg_home: "", data_home: "", hardware: agent_harness.hardware.unknown_profile(), projects: agent_harness.projects.empty_store(),
+        cwd: cwd.clone(), git_branch: "",
+        provider_health: if agent_harness.config.is_local_provider(cfg.provider) { "local" } else { "ready" },
+        session: sess, saved_sessions: Vec.new(), transcript: Vec.new(),
+        approval_state: agent_harness.permissions.new_approval_state(exec_mode),
+        audit_log: Vec.new(), cost_input_tokens: 0u64, cost_output_tokens: 0u64,
+        tools_collapsed: true, reduced_motion: cfg.reduced_motion, scroll: 0u64,
+        expanded_item_idx: .None, turn_active: false, turn_started_ns: 0u64, turn_elapsed_ms: 0u64,
+        live_tick: 0u64, live_phase: "", live_text: "", live_reasoning: "",
+        max_tool_calls: 100u64, home_cursor: 0u64, home_delete_confirm: .None,
+        sessions_cursor: 0u64, sessions_delete_confirm: .None, logs_cursor: 0u64, logs_detail_open: false,
+        settings_cursor: 0u64, input_history: Vec.new(), history_idx: .None, suggestions_idx: 0u64,
+        status_flash: "", status_kind: "info", last_size: sz, last_painted: .None, should_quit: false,
+    }
+}
+
+pub fn flash(mut state: TuiState, text: str, kind: str) {
+    state.status_flash = text.clone()
+    state.status_kind = kind.clone()
+}
+
+pub fn clear_flash(mut state: TuiState) {
+    state.status_flash = ""
+    state.status_kind = "info"
+}
+
+pub fn switch_view(mut state: TuiState, v: View) {
+    state.view = v
+    state.scroll = 0u64
+    let idx = v.index()
+    if idx < state.tab_activity.len() {
+        let _ = try { std.Vec.replace(mut state.tab_activity, idx, false)?; () } catch { std.NotFound => () }
+    }
+    if v == .Chat { state.mode = .Insert } else { state.mode = .Normal }
+}
+
+pub fn apply_theme(mut state: TuiState, name: str) -> bool {
+    if lookup_theme(name, state.color) is .Some((canon, pal)) {
+        state.theme_name = canon.clone()
+        state.palette = pal
+        state.cfg.theme = canon
+        return true
+    }
+    false
+}
+
+pub fn apply_agent_mode(mut state: TuiState, mode: AgentMode) {
+    state.session_auto_approved = false
+    state.agent_mode = mode
+    match mode {
+        .Manual => {
+            state.cfg.permission_mode = .WorkspaceWrite
+            state.approval_state.mode = .Interactive
+            state.session.plan_mode = false
+        },
+        .Auto => {
+            state.cfg.permission_mode = .WorkspaceWrite
+            state.approval_state.mode = .Yolo
+            state.session.plan_mode = false
+        },
+        .Plan => {
+            state.cfg.permission_mode = .ReadOnly
+            state.approval_state.mode = .Interactive
+            state.session.plan_mode = true
+        },
+        .Chat => {
+            state.session.plan_mode = false
+        },
+    }
+}
+
+pub fn apply_command(mut state: TuiState, raw: str) -> bool {
+    let input = raw.trim()
+    if input.is_empty() { return false }
+    clear_flash(mut state)
+    if input == "/quit" || input == "/exit" { state.should_quit = true; return false }
+    if input == "/home" { switch_view(mut state, .Home); return false }
+    if input == "/chat" { switch_view(mut state, .Chat); return false }
+    if input == "/audit" || input == "/logs" { switch_view(mut state, .Logs); return false }
+    if input == "/help" || input == "/keys" || input == "?" { state.overlay = .Help { scroll: 0u64 }; return false }
+    if input == "/version" { flash(mut state, "agent-harness ${agent_harness.config.VERSION} (blood std-only)", "info"); return false }
+    if input == "/clear" {
+        state.transcript = Vec.new()
+        state.session = state.session.clear("")
+        state.session_auto_approved = false
+        let def_exec: agent_harness.permissions.ExecutionMode = try {
+            agent_harness.permissions.parse_execution_mode(state.cfg.execution_mode)?
+        } catch {
+            agent_harness.contracts.HarnessError { .. } => .Interactive,
+        }
+        state.approval_state = agent_harness.permissions.new_approval_state(def_exec)
+        state.agent_mode = if state.cfg.permission_mode == .ReadOnly { .Plan } else if def_exec == .Yolo { .Auto } else { .Manual }
+        flash(mut state, "session cleared", "success")
+        return false
+    }
+    if input == "/cost" {
+        let total = state.cost_input_tokens + state.cost_output_tokens
+        let tps_s = if state.last_tps_x10 > 0u64 { " · last ${fmt_tps_x10(state.last_tps_x10)}" } else { "" }
+        flash(mut state, "tokens: ${state.cost_input_tokens} in + ${state.cost_output_tokens} out = ${total}${tps_s}", "info")
+        return false
+    }
+    if input == "/status" {
+        let tps_s = if state.last_tps_x10 > 0u64 { " · ${fmt_tps_x10(state.last_tps_x10)}" } else { "" }
+        flash(mut state, "${state.session.messages.len()} msgs · ${state.session.turns} turns · mode=${state.agent_mode.as_str()} · ${state.cfg.model}${tps_s}", "info")
+        return false
+    }
+    if input == "/current-model" { flash(mut state, "model: ${state.cfg.model}", "info"); return false }
+    if input == "/model" {
+        return true
+    }
+    if input.starts_with("/model ") {
+        let m = input[7..input.len()].trim()
+        if !m.is_empty() { state.cfg.model = m.clone(); state.session.model = m.clone(); flash(mut state, "model set to ${m}", "success") }
+        return false
+    }
+    if input == "/provider" {
+        state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+        return false
+    }
+    if input.starts_with("/provider ") {
+        let prov = input[10..input.len()].trim()
+        state.cfg.provider = prov.clone()
+        state.cfg.endpoint_url = agent_harness.config.default_endpoint_for_provider(prov)
+        state.cfg.model = agent_harness.config.default_model_for_provider(prov)
+        flash(mut state, "provider set to ${prov}", "success")
+        return false
+    }
+    if input == "/theme" {
+        let next = next_theme_name(state.theme_name)
+        let _ = apply_theme(mut state, next)
+        flash(mut state, "theme set to ${next}", "success")
+        return false
+    }
+    if input.starts_with("/theme ") {
+        let t = input[7..input.len()].trim()
+        if apply_theme(mut state, t) { flash(mut state, "theme set to ${state.theme_name}", "success") }
+        else { flash(mut state, "unknown theme '${t}'", "error") }
+        return false
+    }
+    if input == "/approve-all" || input == "/trust" {
+        activate_session_approval(mut state)
+        return false
+    }
+    if input == "/mode" { apply_agent_mode(mut state, state.agent_mode.next()); flash(mut state, state.agent_mode.description(), "info"); return false }
+    if input == "/modes" { flash(mut state, "modes: manual · auto · plan · chat (Shift+Tab cycles)", "info"); return false }
+    if input.starts_with("/mode ") {
+        match input[6..input.len()].trim() {
+            "manual" => apply_agent_mode(mut state, .Manual),
+            "auto" => apply_agent_mode(mut state, .Auto),
+            "plan" => apply_agent_mode(mut state, .Plan),
+            "chat" => apply_agent_mode(mut state, .Chat),
+            other => { flash(mut state, "unknown mode '${other}'", "error"); return false },
+        }
+        flash(mut state, state.agent_mode.description(), "success")
+        return false
+    }
+    if input == "/effort" {
+        let cur = if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }
+        let next = match cur { "low" => "medium", "medium" => "high", _ => "low" }
+        state.cfg.effort = next.clone()
+        flash(mut state, "effort set to ${next}", "success")
+        return false
+    }
+    if input.starts_with("/effort ") {
+        let e = input[8..input.len()].trim()
+        if e == "low" || e == "medium" || e == "high" { state.cfg.effort = e.clone(); flash(mut state, "effort set to ${e}", "success") }
+        else { flash(mut state, "invalid effort '${e}' (low|medium|high)", "error") }
+        return false
+    }
+    if input.starts_with("/persona ") {
+        let p = input[9..input.len()].trim()
+        if !p.is_empty() { state.session.persona = p.clone(); flash(mut state, "persona set to ${p}", "success") }
+        return false
+    }
+    if input == "/plan" {
+        let next: AgentMode = if state.agent_mode == .Plan { .Manual } else { .Plan }
+        apply_agent_mode(mut state, next)
+        flash(mut state, if next == .Plan { "plan mode enabled" } else { "plan mode disabled" }, "info")
+        return false
+    }
+    if input.starts_with("/permissions ") {
+        let pm = input[13..input.len()].trim()
+        let parsed: Option<agent_harness.config.PermissionMode> = try { .Some(agent_harness.config.parse_permission_mode(pm)?) } catch { agent_harness.contracts.HarnessError { .. } => .None }
+        if parsed is .Some(m) { state.cfg.permission_mode = m; flash(mut state, "permission_mode = ${m.as_str()}", "success") }
+        else { flash(mut state, "unknown permission mode '${pm}'", "error") }
+        return false
+    }
+    if input.starts_with("/exec ") {
+        let em = input[6..input.len()].trim()
+        let parsed: Option<agent_harness.permissions.ExecutionMode> = try { .Some(agent_harness.permissions.parse_execution_mode(em)?) } catch { agent_harness.contracts.HarnessError { .. } => .None }
+        if parsed is .Some(m) { state.approval_state.mode = m; flash(mut state, "execution_mode = ${m.as_str()}", "success") }
+        else { flash(mut state, "unknown execution mode '${em}'", "error") }
+        return false
+    }
+    if input.starts_with("/limit ") {
+        if agent_harness.config.try_parse_u64(input[7..input.len()].trim()) is .Some(n) && n > 0u64 {
+            let clamped = if n > agent_harness.loop.MAX_TOOL_LIMIT { agent_harness.loop.MAX_TOOL_LIMIT } else { n }
+            state.max_tool_calls = clamped
+            state.session.tool_limit = clamped
+            flash(mut state, "tool limit set to ${clamped}", "success")
+        } else { flash(mut state, "invalid limit", "error") }
+        return false
+    }
+    if input == "/session" { switch_view(mut state, .Sessions); return false }
+    if input == "/projects" { switch_view(mut state, .Projects); return false }
+    if input == "/demo" { run_demo_turn(mut state); return false }
+    true
+}
+
+pub fn run_demo_turn(mut state: TuiState) {
+    switch_view(mut state, .Chat)
+    state.beat = .Try
+    state.transcript.push(TranscriptItem { who: "you", text: "/demo (offline effect-loop walkthrough)" })
+    let specs = agent_harness.tools.builtin_tool_specs()
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "inspect package.blood"))
+    let params = agent_harness.loop.QueryParams {
+        messages: msgs, system_prompt: "demo", system_context: Map.new(), tools: specs,
+        model: "demo", max_output_tokens: 1024u64, temperature: 0.0, temperature_set: true,
+        reasoning_effort: "low", max_turns: 5u64, max_tool_calls: state.max_tool_calls, prompt_tokens: 10u64,
+    }
+    let perm = agent_harness.permissions.empty_context()
+    perm.mode = .DontAsk
+    let counter = std.sync.Shared.new_mutex(DemoCounter {})
+    let audit_buf = std.sync.Shared.new_mutex(Vec.new())
+    let res = provide { std.sys.Clock.Test, DemoStepMem(counter), DemoLlm, DemoTools, DemoAutoApprove, DemoCancel, NoopEvents, DemoAudit(audit_buf) } {
+        agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
+    }
+    let entries = audit_buf.with_mutex { mut v => v.clone() }
+    std.sync.Shared.release_mutex(move audit_buf)
+    std.sync.Shared.release_mutex(move counter)
+    for e in entries { state.audit_log.push(e.clone()) }
+    append_paired_messages_to_transcript(mut state.transcript, res.messages, 1u64)
+    state.cost_input_tokens = state.cost_input_tokens + res.usage.input_tokens
+    state.cost_output_tokens = state.cost_output_tokens + res.usage.output_tokens
+    state.beat = .Idle
+    flash(mut state, "demo · ${res.turns} turns · ${res.tool_calls} tool · ${res.usage.input_tokens + res.usage.output_tokens} tok", "success")
+}
+
+pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { std.sys.Host } {
+    if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
+        let sz = term_size()
+        let st = new_tui_state(cfg, cwd, false, sz)
+        st.hardware = agent_harness.hardware.detect_hardware()
+        st.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
+        write_out("${render_frame(st, sz)}\n")
+        return 0u8
+    }
+    let sz = term_size()
+    let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
+    state.cfg_home = agent_harness.config.config_home()
+    state.data_home = agent_harness.config.data_home()
+    state.hardware = agent_harness.hardware.detect_hardware()
+    state.session.id = generate_session_id()
+    state.projects = agent_harness.projects.load_projects(state.data_home)
+    state.workspace_files = collect_workspace_files(cwd, 400u64)
+    state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
+    state.git_dirty_count = agent_harness.commands.git_dirty_count(cwd)
+    if agent_harness.config.is_local_provider(cfg.provider) {
+        state.provider_health = agent_harness.http.probe_local(cfg.endpoint_url, cfg.model).state.as_str()
+    }
+    refresh_saved_sessions(mut state)
+    let raw_mode = raw_enter()
+    alt_enter()
+    defer alt_leave()
+    loop {
+        let cur_sz = term_size()
+        state.last_size = cur_sz
+        let frame = render_frame(state, cur_sz)
+        let (settled, lp) = render_parked(frame, cur_sz, state, state.last_painted)
+        state.last_painted = lp
+        write_out(settled)
+        if state.should_quit { break }
+        let key = read_key_polled(cur_sz)
+        if key == .Dead { break }
+        if key == .Noop { continue }
+        if key == .Resized { state.last_painted = .None; continue }
+        let prev_view = state.view
+        let prev_theme = state.theme_name.clone()
+        let prev_model = state.cfg.model.clone()
+        let prev_prov = state.cfg.provider.clone()
+        let prev_perm = state.cfg.permission_mode
+        let prev_exec = state.approval_state.mode
+        let prev_eff = state.cfg.effort.clone()
+        let prev_rm = state.reduced_motion
+        let prev_persona = state.session.persona.clone()
+        let prev_msgs = state.session.messages.len()
+        if step_key(mut state, key) is .Some(action) {
+            run_host_action(mut state, action)
+        }
+        if prev_msgs > 0u64 && state.session.messages.is_empty() {
+            state.session.id = generate_session_id()
+        }
+        if state.view != prev_view && (state.view == .Sessions || state.view == .Home || state.view == .Projects) {
+            refresh_saved_sessions(mut state)
+        }
+        if state.theme_name != prev_theme { persist_setting(state, "theme", state.theme_name) }
+        if state.cfg.model != prev_model && !state.cfg.model.is_empty() { persist_setting(state, "model", state.cfg.model) }
+        if state.cfg.provider != prev_prov && !state.cfg.provider.is_empty() {
+            persist_setting(state, "provider", state.cfg.provider)
+            persist_setting(state, "endpoint_url", state.cfg.endpoint_url)
+        }
+        if state.cfg.permission_mode != prev_perm { persist_setting(state, "permission_mode", state.cfg.permission_mode.as_str()) }
+        if !state.session_auto_approved && state.approval_state.mode != prev_exec { persist_setting(state, "execution_mode", state.approval_state.mode.as_str()) }
+        if state.cfg.effort != prev_eff && !state.cfg.effort.is_empty() { persist_setting(state, "reasoning_effort", state.cfg.effort) }
+        if state.reduced_motion != prev_rm { persist_setting(state, "reduced_motion", if state.reduced_motion { "on" } else { "off" }) }
+        if state.session.persona != prev_persona && !state.session.persona.is_empty() { persist_setting(state, "persona", state.session.persona) }
+    }
+    save_active_session(mut state, false)
+    write_out("\x1b[?25h")
+    if raw_mode is .Some(m) { raw_leave(m) }
+    0u8
+}

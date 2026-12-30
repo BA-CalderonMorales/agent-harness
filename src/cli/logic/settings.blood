@@ -1,0 +1,252 @@
+namespace agent_harness.cli
+
+pub const SETTINGS_USAGE: str = "Usage: agent-harness settings [command] [flags]\n\nCommands:\n  list                  Show all settings (default)\n  get <key>             Print one setting's resolved value\n  set <key> <value>     Update a setting in user settings.json\n  reset <key>           Clear a user override and fall back to project/default\n\nFlags:\n  --json                Emit machine-readable JSON\n  -h, --help            Show this help"
+
+@derive(Eq, Show)
+pub struct SettingRow {
+    pub key: str,
+    pub category: str,
+    pub value: str,
+    pub source: str,
+    pub description: str,
+}
+
+pub fn collect_settings(cfg: agent_harness.config.LayeredConfig) -> Vec<SettingRow> {
+    let rows: Vec<SettingRow> = Vec.new()
+    let theme = if cfg.theme.is_empty() { "default" } else { cfg.theme.clone() }
+    let effort = if cfg.effort.is_empty() { agent_harness.config.DEFAULT_EFFORT } else { cfg.effort.clone() }
+    let exec_mode = agent_harness.config.effective_execution_mode_str(cfg)
+    let gp = agent_harness.config.effective_granular_permissions(cfg)
+
+    push_row(mut rows, cfg, "provider", "Provider & Connection", cfg.provider, "Hosted provider or local runtime.")
+    push_row(mut rows, cfg, "endpoint_url", "Provider & Connection", cfg.endpoint_url, "OpenAI-compatible API base URL.")
+    push_row(mut rows, cfg, "runtime", "Provider & Connection", cfg.runtime, "Local runtime (llama.cpp, ollama, lemonade).")
+    push_row(mut rows, cfg, "model", "Model & Agent Behavior", cfg.model, "Default model identifier.")
+    push_row(mut rows, cfg, "persona", "Model & Agent Behavior", cfg.persona, "Agent behavior mode (developer, designer, pm, scientist, explorer).")
+    push_row(mut rows, cfg, "context_length", "Model & Agent Behavior", "${cfg.context_length}", "Model context window in tokens.")
+    push_row(mut rows, cfg, "max_tokens", "Model & Agent Behavior", "${cfg.max_tokens}", "Maximum output tokens per turn.")
+    push_row(mut rows, cfg, "temperature", "Model & Agent Behavior", "${cfg.temperature}", "Sampling temperature (0.0-2.0).")
+    push_row(mut rows, cfg, "reasoning_effort", "Model & Agent Behavior", effort, "Reasoning effort (low, medium, high).")
+    push_row(mut rows, cfg, "permission_mode", "Workspace & Permissions", cfg.permission_mode.as_str(), "Permission preset (read-only, workspace-write, danger-full-access).")
+    push_row(mut rows, cfg, "execution_mode", "Workspace & Permissions", exec_mode, "Approval mode (interactive or yolo).")
+    push_row(mut rows, cfg, "perm_read", "Workspace & Permissions", bool_word(gp.read), "Allow read/search tools.")
+    push_row(mut rows, cfg, "perm_write", "Workspace & Permissions", bool_word(gp.write), "Allow write/edit tools.")
+    push_row(mut rows, cfg, "perm_delete", "Workspace & Permissions", bool_word(gp.delete), "Allow delete tools.")
+    push_row(mut rows, cfg, "perm_execute", "Workspace & Permissions", bool_word(gp.execute), "Enable shell commands.")
+    push_row(mut rows, cfg, "session_dir", "System & Storage", cfg.session_dir, "Directory for saved sessions.")
+    push_row(mut rows, cfg, "tagline", "Appearance", cfg.tagline, "Home dashboard tagline.")
+    push_row(mut rows, cfg, "theme", "Appearance", theme, "TUI color palette.")
+    push_row(mut rows, cfg, "reduced_motion", "Appearance", bool_word(cfg.reduced_motion), "Disable TUI animation shimmer.")
+    rows
+}
+
+priv fn push_row(mut rows: Vec<SettingRow>, cfg: agent_harness.config.LayeredConfig, key: str, category: str, value: str, desc: str) {
+    let env_ov = cfg.env_override(key)
+    let src = if !env_ov.is_empty() {
+        "env:${env_ov}"
+    } else if cfg.layer_set(key) {
+        "config"
+    } else {
+        "default"
+    }
+    rows.push(SettingRow {
+        key: key.clone(),
+        category: category.clone(),
+        value: value.clone(),
+        source: src,
+        description: desc.clone(),
+    })
+}
+
+pub fn bool_word(v: bool) -> str {
+    if v { "on" } else { "off" }
+}
+
+pub fn encode_setting_row_json(r: SettingRow) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"key\":")
+    agent_harness.state.push_json_escaped(mut b, r.key)
+    b.push_str(",\"category\":")
+    agent_harness.state.push_json_escaped(mut b, r.category)
+    b.push_str(",\"value\":")
+    agent_harness.state.push_json_escaped(mut b, r.value)
+    b.push_str(",\"source\":")
+    agent_harness.state.push_json_escaped(mut b, r.source)
+    b.push_str(",\"description\":")
+    agent_harness.state.push_json_escaped(mut b, r.description)
+    b.push_str("}")
+    try { b.to_str()? } catch { std.Malformed { .. } => "{}" }
+}
+
+pub fn encode_settings_json(rows: Vec<SettingRow>) -> str {
+    let lines: Vec<str> = Vec.new()
+    for r in rows {
+        lines.push("  ${encode_setting_row_json(r)}")
+    }
+    "[\n${std.text.join(lines, ",\n")}\n]\n"
+}
+
+pub fn format_settings_list(rows: Vec<SettingRow>) -> str {
+    let lines: Vec<str> = Vec.new()
+    let cat = ""
+    for r in rows {
+        if r.category != cat {
+            if !cat.is_empty() { lines.push("") }
+            cat = r.category.clone()
+            lines.push(cat.clone())
+        }
+        let val = if r.value.is_empty() { "(unset)" } else { r.value.clone() }
+        lines.push("  ${pad_right(r.key, 18u64)}  ${pad_right(val, 28u64)}  (${r.source})")
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+priv fn pad_right(s: str, width: u64) -> str {
+    if s.len() >= width { return s.clone() }
+    let b = std.bytes.Bytes.new()
+    b.push_str(s)
+    let i = s.len()
+    loop {
+        if i >= width { break }
+        b.push_byte(32u8)
+        i = i + 1u64
+    }
+    try { b.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn run_settings(
+    args: Vec<str>,
+    cwd: str,
+    cfg_home: str,
+) -> (u8, str) needs { std.sys.Fs, std.sys.Env } {
+    let as_json = false
+    let end_flags = false
+    let pos: Vec<str> = Vec.new()
+    for a in args {
+        let in_set_val = pos.len() == 2u64 && pos[0u64] == "set"
+        if end_flags || in_set_val {
+            pos.push(a.clone())
+            continue
+        }
+        if a == "--" { end_flags = true; continue }
+        if a == "-h" || a == "--help" || (pos.is_empty() && a == "help") {
+            return (0u8, "${SETTINGS_USAGE}\n")
+        }
+        if a == "--json" { as_json = true; continue }
+        if a == "--labs" { continue }
+        if a.starts_with("-") {
+            return (1u8, "unknown flag '${a}'\n${SETTINGS_USAGE}\n")
+        }
+        pos.push(a.clone())
+    }
+    let cfg_res: Result<agent_harness.config.LayeredConfig, str> = try {
+        .Ok(agent_harness.config.load(cwd, cfg_home)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let cfg = match cfg_res {
+        .Err(m) => return (1u8, "load settings: ${m}\n"),
+        .Ok(c) => c,
+    }
+    if pos.is_empty() || (pos.len() == 1u64 && pos[0u64] == "list") {
+        let rows = collect_settings(cfg)
+        let out = if as_json { encode_settings_json(rows) } else { format_settings_list(rows) }
+        return (0u8, out)
+    }
+    let sub = pos[0u64]
+    if sub == "get" {
+        if pos.len() != 2u64 {
+            return (1u8, "usage: agent-harness settings get <key> [--json]\n")
+        }
+        let key = agent_harness.config.canonical_setting_key(pos[1u64])
+        for r in collect_settings(cfg) {
+            if r.key == key {
+                return (0u8, if as_json { "${encode_setting_row_json(r)}\n" } else { "${r.value}\n" })
+            }
+        }
+        return (1u8, "unknown setting '${pos[1u64]}'; run `agent-harness settings list`\n")
+    }
+    if sub == "set" {
+        if pos.len() != 3u64 {
+            return (1u8, "usage: agent-harness settings set <key> <value>\n")
+        }
+        return settings_set(cfg, cfg_home, pos[1u64], pos[2u64])
+    }
+    if sub == "reset" {
+        if pos.len() != 2u64 {
+            return (1u8, "usage: agent-harness settings reset <key>\n")
+        }
+        let key = agent_harness.config.canonical_setting_key(pos[1u64])
+        if !agent_harness.config.is_core_setting_key(key) {
+            return (1u8, "unknown setting '${pos[1u64]}'; run `agent-harness settings list`\n")
+        }
+        let patches: Vec<agent_harness.config.SettingPatch> = Vec.new()
+        patches.push(agent_harness.config.SettingPatch.clear(key))
+        let save_res: Result<(), str> = try {
+            agent_harness.config.save_user_settings_patch(cfg_home, patches)?
+            .Ok(())
+        } catch {
+            agent_harness.contracts.HarnessError { message } => .Err(message),
+        }
+        return match save_res {
+            .Err(m) => (1u8, "save settings: ${m}\n"),
+            .Ok(()) => (0u8, "reset ${key} to default\n"),
+        }
+    }
+    (1u8, "${SETTINGS_USAGE}\n")
+}
+
+priv fn settings_set(
+    cfg: agent_harness.config.LayeredConfig,
+    cfg_home: str,
+    raw_key: str,
+    raw_val: str,
+) -> (u8, str) needs { std.sys.Fs } {
+    let val_res: Result<agent_harness.config.SettingPatch, str> = try {
+        .Ok(agent_harness.config.validate_setting(raw_key, raw_val)?)
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    let patch = match val_res {
+        .Err(m) => return (1u8, "${m}\n"),
+        .Ok(p) => p,
+    }
+    let patches: Vec<agent_harness.config.SettingPatch> = Vec.new()
+    if patch.key == "provider" {
+        if patch.value is .Some(prov) {
+            patches.push(agent_harness.config.SettingPatch.str_val(
+                "endpoint_url",
+                agent_harness.config.default_endpoint_for_provider(prov),
+            ))
+        }
+    } else if patch.key == "permission_mode" {
+        patches.push(agent_harness.config.SettingPatch.clear("perm_read"))
+        patches.push(agent_harness.config.SettingPatch.clear("perm_write"))
+        patches.push(agent_harness.config.SettingPatch.clear("perm_delete"))
+        patches.push(agent_harness.config.SettingPatch.clear("perm_execute"))
+    } else if (patch.key == "perm_read" || patch.key == "perm_write"
+        || patch.key == "perm_delete" || patch.key == "perm_execute") && !cfg.perm_explicit {
+        let gp = agent_harness.config.effective_granular_permissions(cfg)
+        patches.push(agent_harness.config.SettingPatch.bool_val("perm_read", gp.read))
+        patches.push(agent_harness.config.SettingPatch.bool_val("perm_write", gp.write))
+        patches.push(agent_harness.config.SettingPatch.bool_val("perm_delete", gp.delete))
+        patches.push(agent_harness.config.SettingPatch.bool_val("perm_execute", gp.execute))
+    }
+    let key = patch.key.clone()
+    patches.push(patch)
+    let save_res: Result<(), str> = try {
+        agent_harness.config.save_user_settings_patch(cfg_home, patches)?
+        .Ok(())
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if save_res is .Err(m) {
+        return (1u8, "save settings: ${m}\n")
+    }
+    let msg = "set ${key} ${raw_val}\n"
+    let env_ov = cfg.env_override(key)
+    if !env_ov.is_empty() {
+        return (0u8, "${msg}note: ${env_ov} overrides ${key} in this session\n")
+    }
+    (0u8, msg)
+}

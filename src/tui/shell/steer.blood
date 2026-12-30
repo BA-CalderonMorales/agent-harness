@@ -1,0 +1,146 @@
+namespace agent_harness.tui
+
+// Pure key reducer for live mid-turn steering across all 4 agent modes
+// (manual: ask, auto, plan, chat). Returns true iff the active LLM stream
+// or tool step should interrupt immediately (either cancel or steer).
+pub fn step_live_turn_key(mut state: TuiState, key: Key) -> bool {
+    match key {
+        .Dead | .Noop | .Resized => false,
+        .Esc => {
+            state.steer_interrupt = false
+            true
+        },
+        .CtrlC => {
+            if !state.editor.text.is_empty() {
+                state.editor.clear()
+                state.draft_backup = ""
+                false
+            } else {
+                state.steer_interrupt = false
+                true
+            }
+        },
+        .Enter => {
+            let submitted = state.editor.text.trim()
+            if submitted.is_empty() { return false }
+            state.editor.clear()
+            state.draft_backup = ""
+            state.history_idx = .None
+            state.scroll = 0u64
+            state.input_history.push(submitted.clone())
+            state.steer_queue.push(submitted)
+            state.steer_interrupt = true
+            true
+        },
+        .Char { text } => { state.editor.insert_str(text); false },
+        .Paste { text } => { editor_insert_paste(mut state.editor, text); false },
+        .AltEnter => { state.editor.insert_str("\n"); false },
+        .Backspace => { state.editor.backspace(); false },
+        .Delete => { state.editor.delete_fwd(); false },
+        .Left => { state.editor.move_left(); false },
+        .Right => { state.editor.move_right(); false },
+        .WordLeft => { editor_move_word_left(mut state.editor); false },
+        .WordRight => { editor_move_word_right(mut state.editor); false },
+        .Home | .CtrlA => { editor_line_home(mut state.editor); false },
+        .End | .CtrlE => { editor_line_end(mut state.editor); false },
+        .CtrlW => { editor_delete_word_back(mut state.editor); false },
+        .CtrlK => { editor_kill_to_end(mut state.editor); false },
+        .CtrlU => { editor_kill_to_start(mut state.editor); false },
+        .PageUp => { state.scroll = state.scroll + 8u64; false },
+        .PageDown => { state.scroll = if state.scroll > 8u64 { state.scroll - 8u64 } else { 0u64 }; false },
+        _ => false,
+    }
+}
+
+// Drains up to 16 queued keys non-blockingly during a live turn.
+// Returns (ui_changed, should_stop).
+pub fn drain_live_turn_keys(mut state: TuiState) -> (bool, bool) needs { std.sys.Stdio, std.sys.Poll } {
+    let changed = false
+    let stop = false
+    let i: u64 = 0u64
+    loop {
+        if i >= 16u64 { break }
+        let ko = poll_key_nonblocking()
+        let key = match ko { .Some(k) => k, .None => break }
+        if key != .Noop && key != .Dead {
+            changed = true
+            if step_live_turn_key(mut state, key) {
+                stop = true
+                break
+            }
+        }
+        i = i + 1u64
+    }
+    (changed, stop)
+}
+
+pub fn take_queued_steer(mut state: TuiState) -> Option<str> {
+    if state.steer_queue.is_empty() { return .None }
+    let joined = std.text.join(state.steer_queue, "\n")
+    state.steer_queue = Vec.new()
+    state.steer_interrupt = false
+    .Some(joined)
+}
+
+pub fn has_trailing_assistant_text(msgs: Vec<agent_harness.contracts.Message>, text: str) -> bool {
+    if msgs.is_empty() { return false }
+    let last = msgs[msgs.len() - 1u64]
+    last.role == .Assistant && last.first_text().trim() == text.trim()
+}
+
+// Pure key reducer for the Approval Dialog (Review beat).
+// Returns .Some((decision, suggest_note)) when the user finishes choosing.
+pub fn step_approval_key(
+    mut st: ApprovalDialogState,
+    key: Key,
+) -> Option<(agent_harness.contracts.ApprovalDecision, str)> {
+    if st.suggest_mode {
+        match key {
+            .Enter => return .Some((.Reject, st.suggest_buf.trim())),
+            .Esc => { st.suggest_mode = false; st.suggest_buf = ""; return .None },
+            .Backspace => {
+                if !st.suggest_buf.is_empty() {
+                    let cut = st.suggest_buf.floor_char_boundary(st.suggest_buf.len() - 1u64)
+                    st.suggest_buf = st.suggest_buf[0..cut].clone()
+                }
+                return .None
+            },
+            .Char { text } => { st.suggest_buf = "${st.suggest_buf}${text}"; return .None },
+            _ => return .None,
+        }
+    }
+    match key {
+        .Esc => .Some((.Reject, "")),
+        .Up | .Left => { st.selected = if st.selected == 0u64 { 4u64 } else { st.selected - 1u64 }; .None },
+        .Down | .Right => { st.selected = (st.selected + 1u64) % 5u64; .None },
+        .Enter => match st.selected {
+            0u64 => .Some((.Approve, "")),
+            1u64 => .Some((.ApproveAll, "")),
+            2u64 => .Some((.Reject, "")),
+            3u64 => { st.suggest_mode = true; .None },
+            _ => .Some((.ApproveSession, "")),
+        },
+        .Char { text } => match text {
+            "j" => { st.scroll = st.scroll + 1u64; .None },
+            "k" => { if st.scroll > 0u64 { st.scroll = st.scroll - 1u64 }; .None },
+            "a" | "1" => .Some((.Approve, "")),
+            "A" | "2" => .Some((.ApproveAll, "")),
+            "r" | "3" => .Some((.Reject, "")),
+            "R" | "4" => { st.suggest_mode = true; .None },
+            "s" | "5" => .Some((.ApproveSession, "")),
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+pub fn activate_session_approval(mut state: TuiState) {
+    state.session_auto_approved = true
+    state.agent_mode = .Auto
+    state.approval_state.mode = .Yolo
+    state.transcript.push(TranscriptItem {
+        who: "system",
+        text: "Session approval enabled — auto-approving all commands for this session (Shift+Tab to return to manual: ask).",
+    })
+    flash(mut state, "auto-approving all commands for this session", "success")
+}

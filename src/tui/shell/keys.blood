@@ -1,0 +1,389 @@
+namespace agent_harness.tui
+
+// Pure key dispatcher powering both the real TTY loop and deterministic journey tests.
+// Returns .Some(action) when a key triggers a host effect (LLM call, fs, git, probe).
+pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
+    if key == .Noop { return .None }
+    if key != .Resized && key != .Dead { clear_flash(mut state) }
+    // Active overlay owns all keys.
+    match state.overlay {
+        .Help { scroll } => {
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down => { state.overlay = .Help { scroll: scroll + 1u64 } },
+                .Up => { state.overlay = .Help { scroll: if scroll > 0u64 { scroll - 1u64 } else { 0u64 } } },
+                .Char { text } => {
+                    if text == "?" || text == "q" { state.overlay = .None }
+                    else if text == "j" { state.overlay = .Help { scroll: scroll + 1u64 } }
+                    else if text == "k" && scroll > 0u64 { state.overlay = .Help { scroll: scroll - 1u64 } }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .Palette { state: pst_ro } => {
+            let pst = pst_ro.clone()
+            let matches = agent_harness.commands.filter_commands(pst.query)
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down | .CtrlN => {
+                    pst.selected = if matches.is_empty() { 0u64 } else { (pst.selected + 1u64) % matches.len() }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Up | .CtrlP => {
+                    pst.selected = if matches.is_empty() { 0u64 } else if pst.selected == 0u64 { matches.len() - 1u64 } else { pst.selected - 1u64 }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Backspace => {
+                    if !pst.query.is_empty() {
+                        let cut = pst.query.floor_char_boundary(pst.query.len() - 1u64)
+                        pst.query = pst.query[0..cut].clone()
+                        pst.selected = 0u64
+                    }
+                    state.overlay = .Palette { state: pst }
+                },
+                .Enter => {
+                    state.overlay = .None
+                    if !matches.is_empty() {
+                        let chosen = matches[pst.selected % matches.len()].name.clone()
+                        if apply_command(mut state, chosen) {
+                            return .Some(.RunSlash { raw: chosen })
+                        }
+                    }
+                },
+                .Char { text } => {
+                    pst.query = "${pst.query}${text}"
+                    pst.selected = 0u64
+                    state.overlay = .Palette { state: pst }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .ModelPicker { state: mst_ro } => return step_model_picker_key(mut state, mst_ro.clone(), key),
+        .ProviderPicker { state: prst_ro } => {
+            let prst = prst_ro.clone()
+            match key {
+                .Esc | .CtrlC => { state.overlay = .None },
+                .Down | .Char { text: "j" } => { prst.selected = if prst.items.is_empty() { 0u64 } else { (prst.selected + 1u64) % prst.items.len() }; state.overlay = .ProviderPicker { state: prst } },
+                .Up | .Char { text: "k" } => { prst.selected = if prst.items.is_empty() { 0u64 } else if prst.selected == 0u64 { prst.items.len() - 1u64 } else { prst.selected - 1u64 }; state.overlay = .ProviderPicker { state: prst } },
+                .Enter => {
+                    state.overlay = .None
+                    if !prst.items.is_empty() { let _ = apply_command(mut state, "/provider ${prst.items[prst.selected % prst.items.len()]}") }
+                },
+                _ => {},
+            }
+            return .None
+        },
+        .ProjectPicker { target_session_id, target_label, selected } => {
+            return step_project_picker_key(mut state, target_session_id.clone(), target_label.clone(), selected, key)
+        },
+        .ProjectInput { mode, project_id, assign_session_id, buf } => {
+            return step_project_input_key(mut state, mode.clone(), project_id.clone(), assign_session_id.clone(), buf.clone(), key)
+        },
+        .Approval { state: ast_ro } => {
+            let ast = ast_ro.clone()
+            if step_approval_key(mut ast, key) is .Some((dec, note)) {
+                state.overlay = .None
+                state.beat = .Idle
+                if dec == .ApproveSession {
+                    activate_session_approval(mut state)
+                } else {
+                    let msg = if note.is_empty() { "approval: ${dec.as_str()}" } else { "approval: ${dec.as_str()} (${note})" }
+                    flash(mut state, msg, "info")
+                }
+            } else {
+                state.overlay = .Approval { state: ast }
+            }
+            return .None
+        },
+        .None => {},
+    }
+
+    // Global chords.
+    match key {
+        .CtrlP => { state.overlay = .Palette { state: PaletteState {} }; return .None },
+        .CtrlR => { let _ = apply_command(mut state, "/effort"); return .None },
+        .CtrlC => {
+            if state.view == .Chat && !state.editor.text.is_empty() {
+                state.editor.clear()
+                flash(mut state, "Input cleared. Press Ctrl+C again to quit.", "info")
+            } else {
+                state.should_quit = true
+            }
+            return .None
+        },
+        _ => {},
+    }
+
+    // Insert mode in Chat.
+    if state.view == .Chat && state.mode == .Insert {
+        return step_chat_insert_key(mut state, key)
+    }
+    if state.view == .Sessions && state.sessions_filter_active {
+        step_sessions_filter_key(mut state, key)
+        return .None
+    }
+
+    // Normal mode across all 6 tabs.
+    match key {
+        .Tab => { switch_view(mut state, View.from_index(state.view.index() + 1u64)); return .None },
+        .ShiftTab => { switch_view(mut state, View.from_index(state.view.index() + 5u64)); return .None },
+        .CtrlU => { state.scroll = state.scroll + 5u64; return .None },
+        .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 }; return .None },
+        .PageUp => { state.scroll = state.scroll + 8u64; return .None },
+        .PageDown => { state.scroll = if state.scroll > 8u64 { state.scroll - 8u64 } else { 0u64 }; return .None },
+        _ => {},
+    }
+    if state.view == .Projects {
+        if key is .Char { text } {
+            match text {
+                "1" => { switch_view(mut state, .Home); return .None }, "2" => { switch_view(mut state, .Chat); return .None },
+                "3" => return .None, "4" => { switch_view(mut state, .Sessions); return .None },
+                "5" => { switch_view(mut state, .Logs); return .None }, "6" => { switch_view(mut state, .Settings); return .None },
+                "?" => { state.overlay = .Help { scroll: 0u64 }; return .None }, ":" => { state.overlay = .Palette { state: PaletteState {} }; return .None },
+                "q" => { state.should_quit = true; return .None }, _ => {},
+            }
+        }
+        return step_projects_view_key(mut state, key)
+    }
+    match key {
+        .Esc => {
+            if state.view == .Chat && state.expanded_item_idx.is_some() { state.expanded_item_idx = .None }
+            else if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
+            else if state.home_delete_confirm.is_some() { state.home_delete_confirm = .None }
+            else if state.sessions_delete_confirm.is_some() { state.sessions_delete_confirm = .None }
+        },
+        .Enter => return handle_normal_enter(mut state),
+        .Up | .Char { text: "k" } => handle_normal_move(mut state, false),
+        .Down | .Char { text: "j" } => handle_normal_move(mut state, true),
+        .Char { text } => match text {
+            "1" => switch_view(mut state, .Home),
+            "2" => switch_view(mut state, .Chat),
+            "3" => switch_view(mut state, .Projects),
+            "4" => switch_view(mut state, .Sessions),
+            "5" => switch_view(mut state, .Logs),
+            "6" => switch_view(mut state, .Settings),
+            "?" => { state.overlay = .Help { scroll: 0u64 } },
+            ":" => { state.overlay = .Palette { state: PaletteState {} } },
+            "i" => { switch_view(mut state, .Chat) },
+            "/" => {
+                if state.view == .Sessions {
+                    state.sessions_filter_active = true
+                } else {
+                    switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64
+                }
+            },
+            "f" => {
+                if state.view == .Logs {
+                    state.logs_filter = (state.logs_filter + 1u64) % 3u64
+                    state.logs_cursor = 0u64
+                    state.logs_detail_open = false
+                    flash(mut state, "logs filter: ${logs_filter_label(state.logs_filter)}", "info")
+                }
+            },
+            "t" => { state.tools_collapsed = !state.tools_collapsed; flash(mut state, if state.tools_collapsed { "tools collapsed" } else { "tools expanded" }, "info") },
+            "e" => {
+                if state.view == .Home || state.view == .Sessions {
+                    return .Some(.ExportSession)
+                } else if state.view == .Chat {
+                    toggle_latest_expandable(mut state)
+                }
+            },
+            "d" => {
+                if state.view == .Home && state.home_cursor >= 4u64 {
+                    let idx = state.home_cursor - 4u64
+                    if idx < state.saved_sessions.len() {
+                        if state.saved_sessions[idx].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
+                        else { state.home_delete_confirm = .Some(idx) }
+                    }
+                } else if state.view == .Sessions {
+                    let vis = filtered_sessions(state)
+                    if state.sessions_cursor < vis.len() {
+                        if vis[state.sessions_cursor].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
+                        else { state.sessions_delete_confirm = .Some(state.sessions_cursor) }
+                    }
+                }
+            },
+            "y" => {
+                if state.view == .Home && state.home_delete_confirm is .Some(idx) {
+                    state.home_delete_confirm = .None
+                    if idx < state.saved_sessions.len() { return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() }) }
+                } else if state.view == .Sessions && state.sessions_delete_confirm is .Some(idx) {
+                    state.sessions_delete_confirm = .None
+                    let vis = filtered_sessions(state)
+                    if idx < vis.len() { return .Some(.DeleteSession { path: vis[idx].path.clone() }) }
+                }
+            },
+            "m" => {
+                if state.view == .Home || state.view == .Sessions || state.view == .Chat {
+                    open_project_picker_for_current(mut state)
+                }
+            },
+            "[" => { if state.view == .Chat { cycle_expandable_item(mut state, false) } },
+            "]" => { if state.view == .Chat { cycle_expandable_item(mut state, true) } },
+            "M" => { if state.view == .Home { return .Some(.OpenModelPicker) } },
+            "p" => {
+                if state.view == .Home {
+                    state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                } else if state.view == .Sessions {
+                    cycle_sessions_project_filter(mut state)
+                }
+            },
+            "n" => {
+                if state.home_delete_confirm.is_some() || state.sessions_delete_confirm.is_some() {
+                    state.home_delete_confirm = .None; state.sessions_delete_confirm = .None
+                } else { let _ = apply_command(mut state, "/clear"); switch_view(mut state, .Chat) }
+            },
+            "g" => { state.scroll = 9999u64 },
+            "G" => { state.scroll = 0u64 },
+            "q" => { if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false } else { state.should_quit = true } },
+            "r" => { if state.view == .Settings { reset_selected_setting(mut state) } },
+            " " => {
+                if state.view == .Settings {
+                    let entries = settings_entries(state)
+                    if state.settings_cursor < entries.len() {
+                        if entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
+                        if entries[state.settings_cursor].key == "provider" {
+                            state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                            return .None
+                        }
+                    }
+                    cycle_selected_setting(mut state)
+                }
+            },
+            _ => {
+                if state.view == .Chat { flash(mut state, "Navigate mode — press i to type", "info") }
+            },
+        },
+        _ => {},
+    }
+    .None
+}
+
+priv fn toggle_latest_expandable(mut state: TuiState) {
+    if state.expanded_item_idx.is_some() {
+        state.expanded_item_idx = .None
+        return
+    }
+    let idxs = expandable_item_indices(state.transcript)
+    if idxs.is_empty() {
+        flash(mut state, "nothing expandable in transcript", "info")
+        return
+    }
+    let last = idxs[idxs.len() - 1u64]
+    state.expanded_item_idx = .Some(last)
+    flash(mut state, "inspecting ${idxs.len()}/${idxs.len()} · [ / ] prev/next · esc close", "info")
+}
+
+priv fn expandable_item_indices(transcript: Vec<TranscriptItem>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= transcript.len() { break }
+        let it = transcript[i]
+        if it.is_tool || !it.reasoning.is_empty() { out.push(i) }
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn cycle_expandable_item(mut state: TuiState, forward: bool) {
+    let idxs = expandable_item_indices(state.transcript)
+    if idxs.is_empty() {
+        flash(mut state, "nothing expandable in transcript", "info")
+        return
+    }
+    let pos: u64 = idxs.len() - 1u64
+    if state.expanded_item_idx is .Some(cur) {
+        let k: u64 = 0u64
+        loop {
+            if k >= idxs.len() { break }
+            if idxs[k] == cur {
+                pos = if forward { (k + 1u64) % idxs.len() }
+                    else if k == 0u64 { idxs.len() - 1u64 }
+                    else { k - 1u64 }
+                break
+            }
+            k = k + 1u64
+        }
+    }
+    state.expanded_item_idx = .Some(idxs[pos])
+    flash(mut state, "inspecting ${pos + 1u64}/${idxs.len()} · [ / ] prev/next · esc close", "info")
+}
+
+priv fn handle_normal_move(mut state: TuiState, down: bool) {
+    match state.view {
+        .Home => {
+            let max_i = 3u64 + state.saved_sessions.len()
+            if down { if state.home_cursor < max_i { state.home_cursor = state.home_cursor + 1u64 } }
+            else { if state.home_cursor > 0u64 { state.home_cursor = state.home_cursor - 1u64 } }
+        },
+        .Sessions => {
+            let n = filtered_sessions(state).len()
+            if n == 0u64 { return }
+            if down { if state.sessions_cursor + 1u64 < n { state.sessions_cursor = state.sessions_cursor + 1u64 } }
+            else { if state.sessions_cursor > 0u64 { state.sessions_cursor = state.sessions_cursor - 1u64 } }
+        },
+        .Logs => {
+            let n = filtered_audit_entries(state).len()
+            if n == 0u64 { return }
+            if down { if state.logs_cursor + 1u64 < n { state.logs_cursor = state.logs_cursor + 1u64 } }
+            else { if state.logs_cursor > 0u64 { state.logs_cursor = state.logs_cursor - 1u64 } }
+        },
+        .Settings => {
+            let n = settings_entries(state).len()
+            if down { if state.settings_cursor + 1u64 < n { state.settings_cursor = state.settings_cursor + 1u64 } }
+            else { if state.settings_cursor > 0u64 { state.settings_cursor = state.settings_cursor - 1u64 } }
+        },
+        .Chat => {
+            if down { if state.scroll > 0u64 { state.scroll = state.scroll - 1u64 } }
+            else { state.scroll = state.scroll + 1u64 }
+        },
+        .Projects => {},
+    }
+}
+
+priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
+    match state.view {
+        .Home => {
+            if state.home_cursor == 0u64 {
+                let _ = apply_command(mut state, "/clear")
+                switch_view(mut state, .Chat)
+            } else if state.home_cursor == 1u64 {
+                return .Some(.OpenModelPicker)
+            } else if state.home_cursor == 2u64 {
+                return .Some(.ExportSession)
+            } else if state.home_cursor == 3u64 {
+                state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+            } else {
+                let idx = state.home_cursor - 4u64
+                if idx < state.saved_sessions.len() {
+                    return .Some(.LoadSession { path: state.saved_sessions[idx].path.clone() })
+                }
+            }
+        },
+        .Sessions => {
+            let vis = filtered_sessions(state)
+            if state.sessions_cursor < vis.len() {
+                return .Some(.LoadSession { path: vis[state.sessions_cursor].path.clone() })
+            }
+        },
+        .Logs => {
+            if !filtered_audit_entries(state).is_empty() { state.logs_detail_open = !state.logs_detail_open }
+        },
+        .Settings => {
+            let entries = settings_entries(state)
+            if state.settings_cursor < entries.len() {
+                if entries[state.settings_cursor].key == "model" { return .Some(.OpenModelPicker) }
+                if entries[state.settings_cursor].key == "provider" {
+                    state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                    return .None
+                }
+            }
+            cycle_selected_setting(mut state)
+        },
+        _ => {},
+    }
+    .None
+}

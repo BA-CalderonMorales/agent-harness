@@ -1,0 +1,42 @@
+namespace agent_harness.projects
+
+test "project CRUD, duplicate rejection, chat reassignment, and MemFs persistence" {
+    let store = empty_store()
+    let p1 = match create_project(mut store, "Auth Refactor", "OAuth work", "2026-12-30") {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert p1.id == "auth-refactor"
+    assert create_project(mut store, "auth refactor", "", "2026-12-30").is_err()
+
+    let p2 = match create_project(mut store, "TUI Polish", "", "2026-12-30") {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert assign_session(mut store, p1.id, "sess-1", "2026-12-30")
+    assert assign_session(mut store, p1.id, "sess-1", "2026-12-30") // deduplicated
+    assert store.projects[0u64].session_ids.len() == 1u64
+    assert project_for_session(store, "sess-1").is_some()
+
+    // Reassigning moves sess-1 from p1 to p2.
+    assert assign_session(mut store, p2.id, "sess-1", "2026-12-30")
+    assert store.projects[0u64].session_ids.is_empty()
+    assert store.projects[1u64].session_ids.len() == 1u64
+    assert total_organized_chats(store) == 1u64
+
+    assert rename_project(mut store, p1.id, "Identity", "2026-12-30").is_ok()
+    assert find_project_by_name_ci(store, "identity").is_some()
+
+    provide { std.sys.MemFs } {
+        save_projects("/data", store)?
+        let loaded = load_projects("/data")
+        assert loaded.projects.len() == 2u64
+        assert loaded.projects[0u64].name == "Identity"
+        assert loaded.projects[1u64].session_ids[0u64] == "sess-1"
+    }
+
+    assert unassign_session(mut store, "sess-1")
+    assert project_for_session(store, "sess-1").is_none()
+    assert delete_project(mut store, p1.id)
+    assert store.projects.len() == 1u64
+}

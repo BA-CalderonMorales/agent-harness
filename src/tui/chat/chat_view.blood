@@ -1,0 +1,396 @@
+namespace agent_harness.tui
+
+// Quiet 4-beat loop track matching docs/guides/journey.md: Ask -> Plan -> Review -> Try.
+pub fn render_loop_track(beat: LoopBeat, palette: Palette) -> str {
+    let beats: Vec<LoopBeat> = Vec.new()
+    beats.push(.Ask)
+    beats.push(.Plan)
+    beats.push(.Review)
+    beats.push(.Try)
+    let parts: Vec<str> = Vec.new()
+    for b in beats {
+        let lbl = b.as_str()
+        if b == beat {
+            parts.push(paint(palette, .BoldAccent, "● ${lbl}"))
+        } else {
+            parts.push(paint(palette, .Dim, "· ${lbl}"))
+        }
+    }
+    std.text.join(parts, paint(palette, .Border, " → "))
+}
+
+pub fn render_chat_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
+    let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let inner_w = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
+    let out: Vec<str> = Vec.new()
+
+    // Composer geometry shared with render_parked().
+    let max_input_rows: u64 = if height >= 18u64 { 5u64 } else if height >= 12u64 { 3u64 } else { 1u64 }
+    let (input_lines, _, _) = composer_wrap_and_cursor(state.editor.text, state.editor.cursor, inner_w, max_input_rows)
+    let (dropdown, drop_extra) = chat_dropdown_items(state, height)
+    let mentions: Vec<str> = Vec.new()
+    let men_extra: u64 = 0u64
+    if dropdown.is_empty() {
+        let (ms, me) = chat_mention_items(state, height)
+        mentions = ms
+        men_extra = me
+    }
+    let drop_rows = if !dropdown.is_empty() {
+        dropdown.len() + if drop_extra > 0u64 { 1u64 } else { 0u64 }
+    } else {
+        mentions.len() + if men_extra > 0u64 { 1u64 } else { 0u64 }
+    }
+    let show_header = height >= 12u64
+    let header_rows: u64 = if show_header { 2u64 } else { 0u64 }
+    let beat_rows: u64 = if state.turn_active { 1u64 } else { 0u64 }
+    let vpad = composer_vpad(height)
+    // Reserved below transcript: beat_rows + top rule + vpad + input_lines + vpad + drop_rows + mode line.
+    let reserved = header_rows + beat_rows + 1u64 + (vpad * 2u64) + input_lines.len() + drop_rows + 1u64
+    let body_h = if height > reserved { height - reserved } else { 1u64 }
+
+    if show_header {
+        let proj_badge = match agent_harness.projects.project_for_session(state.projects, state.session.id) { .Some(pr) => "  ${paint(p, .Info, "[${pr.name}]")}", .None => "" }
+        out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Chat")}  ${paint(p, .Muted, short_model_name(state.cfg.model))}${proj_badge}", width))
+        out.push("")
+    }
+
+    let tlines = build_transcript_lines(state, inner_w, pad)
+    let start = if tlines.len() > body_h {
+        let max_off = tlines.len() - body_h
+        let off = if state.scroll > max_off { max_off } else { state.scroll }
+        max_off - off
+    } else {
+        0u64
+    }
+    let drawn: u64 = 0u64
+    let ti = start
+    loop {
+        if ti >= tlines.len() || drawn >= body_h { break }
+        out.push(clip_to_width(tlines[ti], width))
+        ti = ti + 1u64
+        drawn = drawn + 1u64
+    }
+    loop {
+        if drawn >= body_h { break }
+        out.push("")
+        drawn = drawn + 1u64
+    }
+
+    // Active-only beat track (hidden when idle so composer geometry stays calm).
+    if state.turn_active {
+        let track = render_loop_track(state.beat, p)
+        let wait_note = if state.beat == .Review {
+            paint(p, .Warning, "  waits here until you approve")
+        } else {
+            ""
+        }
+        out.push(clip_to_width("${pad}${track}${wait_note}", width))
+    }
+
+    // Full-width top rule closing the transcript (with scroll/steer badge when active).
+    out.push(clip_to_width(render_chat_top_rule(state, width), width))
+
+    // Inset typing surface with 1 blank line above and 1 below for breathing room.
+    if vpad > 0u64 { out.push("") }
+    if state.editor.text.is_empty() {
+        let ph = chat_composer_placeholder(state)
+        out.push(clip_to_width("${pad}${paint(p, .Muted, clip_ellipsis(ph, inner_w))}", width))
+    } else {
+        for ln in input_lines {
+            out.push(clip_to_width("${pad}${ln}", width))
+        }
+    }
+    if vpad > 0u64 { out.push("") }
+
+    // Inline slash command or @file mention suggestions tucked directly under the input.
+    if !dropdown.is_empty() {
+        let di: u64 = 0u64
+        loop {
+            if di >= dropdown.len() { break }
+            let d = dropdown[di]
+            let sel = di == (state.suggestions_idx % dropdown.len())
+            let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+            let nm = if sel { paint(p, .BoldAccent, d.name) } else { paint(p, .Info, d.name) }
+            out.push(clip_to_width("${pad}${lead}${nm}  ${paint(p, .Muted, d.description)}", width))
+            di = di + 1u64
+        }
+        if drop_extra > 0u64 {
+            out.push(clip_to_width("${pad}  ${paint(p, .Muted, "… +${drop_extra} more (keep typing to narrow)")}", width))
+        }
+    } else if !mentions.is_empty() {
+        push_chat_mention_rows(mut out, mentions, men_extra, state.suggestions_idx, pad, width, p)
+    }
+
+    // Mode line below composer on the terminal background.
+    out.push(clip_to_width("${pad}${render_chat_mode_line(state, inner_w)}", width))
+    out
+}
+
+priv fn build_transcript_lines(state: TuiState, inner_w: u64, pad: str) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    if state.transcript.is_empty() && !state.turn_active {
+        let fit_hint = render_empty_chat_fit_hint(state)
+        let fit_tail = if fit_hint.is_empty() { "" } else { "  ·  ${fit_hint}" }
+        out.push("")
+        out.push("${pad}${paint(p, .BoldPrimary, "Ready to help")}")
+        out.push("${pad}${paint(p, .Muted, "${short_model_name(state.cfg.model)} · ${state.agent_mode.as_str()} mode")}${fit_tail}")
+        out.push("")
+        out.push("${pad}${paint(p, .Dim, "Type a message below to start, or try:")}")
+        out.push("${pad}  ${paint(p, .Info, "@file")}       ${paint(p, .Dim, "Attach a workspace file to your prompt")}")
+        out.push("${pad}  ${paint(p, .Info, "/model")}      ${paint(p, .Dim, "Switch models with hardware-fit hints")}")
+        out.push("${pad}  ${paint(p, .Info, "Shift+Tab")}   ${paint(p, .Dim, "Cycle manual · auto · plan · chat")}")
+        out.push("${pad}  ${paint(p, .Info, "/demo")}       ${paint(p, .Dim, "Run an offline tool-loop walkthrough")}")
+        return out
+    }
+    let bubble_w = if inner_w > 4u64 { inner_w - 4u64 } else { 8u64 }
+    let u_bar = "${paint(p, .Secondary, "│")} "
+    let a_bar = "${paint(p, .Primary, "│")} "
+
+    // Find the start of the active trailing turn so its live Agent header sits above its tools.
+    let live_turn_start: Option<u64> = if state.turn_active {
+        let scan = state.transcript.len()
+        loop {
+            if scan == 0u64 { break }
+            let prev = state.transcript[scan - 1u64]
+            if prev.who == "you" || prev.who == "system" { break }
+            scan = scan - 1u64
+        }
+        if scan < state.transcript.len() { .Some(scan) } else { .None }
+    } else {
+        .None
+    }
+
+    let i: u64 = 0u64
+    let n = state.transcript.len()
+    let in_agent_turn = false
+    let live_header_emitted = false
+    loop {
+        if i >= n { break }
+        let item = state.transcript[i]
+        if item.is_tool {
+            if !in_agent_turn {
+                if live_turn_start is .Some(ls) && i >= ls {
+                    out.push("${pad}${render_live_agent_header(state, p)}")
+                    live_header_emitted = true
+                } else {
+                    let (turn_ms, turn_tps) = find_turn_metrics(state.transcript, i)
+                    out.push("${pad}${render_settled_agent_header(turn_ms, turn_tps, p)}")
+                }
+                in_agent_turn = true
+            }
+            let expanded = state.expanded_item_idx == .Some(i)
+            // Group consecutive settled tools with the same display name when collapsed.
+            if state.tools_collapsed && !expanded && item.tool_status != "running" && !item.is_error && item.tool_name != "todo_write" {
+                let dname = tool_display_name(item.tool_name)
+                let j = i + 1u64
+                loop {
+                    if j >= n { break }
+                    let nx = state.transcript[j]
+                    if !nx.is_tool || nx.is_error || nx.tool_status == "running" || tool_display_name(nx.tool_name) != dname || state.expanded_item_idx == .Some(j) {
+                        break
+                    }
+                    j = j + 1u64
+                }
+                if j - i > 1u64 {
+                    let total_ms: u64 = 0u64
+                    let k = i
+                    loop {
+                        if k >= j { break }
+                        total_ms = total_ms + state.transcript[k].duration_ms
+                        k = k + 1u64
+                    }
+                    let dur_s = if total_ms > 0u64 { "  ${paint(p, .Muted, fmt_elapsed_ms(total_ms))}" } else { "" }
+                    out.push("${pad}${a_bar}${paint(p, .Muted, "▸")} ${paint(p, .Success, "✓")} ${dname} ${paint(p, .Dim, "(${j - i})")}${dur_s}")
+                    let k2 = i
+                    loop {
+                        if k2 >= j { break }
+                        let sub = state.transcript[k2]
+                        let det = if !sub.tool_detail.is_empty() { sub.tool_detail } else { sub.tool_summary }
+                        out.push("${pad}${a_bar}  ${paint(p, .Success, "✓")} ${paint(p, .Dim, clip_ellipsis(det, if bubble_w > 6u64 { bubble_w - 6u64 } else { 8u64 }))}")
+                        k2 = k2 + 1u64
+                    }
+                    i = j
+                    continue
+                }
+            }
+            push_tool_item_lines(mut out, item, p, pad, a_bar, bubble_w, expanded || !state.tools_collapsed)
+            i = i + 1u64
+            continue
+        }
+        if item.who == "you" {
+            if in_agent_turn { out.push(""); in_agent_turn = false }
+            out.push("${pad}${paint(p, .BoldSecondary, "You")}")
+            for ln in wrap_plain_lines(item.text, bubble_w) {
+                out.push("${pad}${u_bar}${ln}")
+            }
+            out.push("")
+        } else if item.who == "assistant" {
+            if !in_agent_turn {
+                out.push("${pad}${render_settled_agent_header(item.duration_ms, item.tps_x10, p)}")
+                in_agent_turn = true
+            }
+            let expanded = state.expanded_item_idx == .Some(i)
+            if !item.reasoning.is_empty() {
+                if expanded {
+                    out.push("${pad}${a_bar}${paint(p, .Muted, "┌─ reasoning · esc to close")}")
+                    for rl in wrap_plain_lines(item.reasoning, if bubble_w > 6u64 { bubble_w - 6u64 } else { 8u64 }) {
+                        out.push("${pad}${a_bar}${paint(p, .Muted, "│  ${rl}")}")
+                    }
+                    out.push("${pad}${a_bar}${paint(p, .Muted, "└─ esc to close")}")
+                } else {
+                    out.push("${pad}${a_bar}${paint(p, .Muted, "▸ ${reasoning_tail(item.reasoning, if bubble_w > 3u64 { bubble_w - 3u64 } else { 10u64 })}")}")
+                }
+            }
+            push_markdown_lines(mut out, item.text, bubble_w, pad, a_bar, p)
+            let next_continues = i + 1u64 < n && (state.transcript[i + 1u64].is_tool || state.transcript[i + 1u64].who == "assistant")
+            if !next_continues && !state.turn_active {
+                out.push("")
+                in_agent_turn = false
+            }
+        } else if item.who == "diff" {
+            if in_agent_turn { out.push(""); in_agent_turn = false }
+            out.push("${pad}${paint(p, .BoldText, "git diff")}")
+            push_markdown_lines(mut out, item.text, inner_w, pad, "", p)
+            out.push("")
+        } else {
+            if in_agent_turn { out.push(""); in_agent_turn = false }
+            for ln in wrap_plain_lines(item.text, inner_w) {
+                out.push("${pad}${paint(p, .Muted, ln)}")
+            }
+            out.push("")
+        }
+        i = i + 1u64
+    }
+
+    // Live in-flight Agent block with spinner, elapsed clock, reasoning tail, and writing caret.
+    if state.turn_active {
+        if !live_header_emitted {
+            out.push("${pad}${render_live_agent_header(state, p)}")
+        }
+        if state.live_text.is_empty() {
+            if !state.live_reasoning.is_empty() {
+                out.push("${pad}${a_bar}${paint(p, .Muted, "▸ ${reasoning_tail(state.live_reasoning, if bubble_w > 3u64 { bubble_w - 3u64 } else { 10u64 })}")}")
+            }
+        } else {
+            let live_body = "${state.live_text}▍"
+            push_markdown_lines(mut out, live_body, bubble_w, pad, a_bar, p)
+        }
+    }
+    out
+}
+
+priv fn render_settled_agent_header(dur_ms: u64, tps_x10: u64, p: Palette) -> str {
+    let tps_s = fmt_tps_x10(tps_x10)
+    if dur_ms > 0u64 && !tps_s.is_empty() {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Success, "(${fmt_elapsed_ms(dur_ms)}")}${paint(p, .Muted, " · ${tps_s}")}${paint(p, .Success, ")")}"
+    }
+    if dur_ms > 0u64 {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Success, "(${fmt_elapsed_ms(dur_ms)})")}"
+    }
+    if !tps_s.is_empty() {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Muted, "(${tps_s})")}"
+    }
+    paint(p, .BoldPrimary, "Agent")
+}
+
+priv fn render_live_agent_header(state: TuiState, p: Palette) -> str {
+    let phase = if state.live_phase.is_empty() { "Thinking" } else { state.live_phase }
+    let live_hdr = if state.beat == .Review {
+        paint(p, .Warning, "Waiting for approval")
+    } else {
+        let spin = paint(p, .Info, working_spinner_glyph(state.live_tick, state.reduced_motion))
+        let tps_s = if state.live_tps_x10 > 0u64 && (phase == "Writing" || phase == "Thinking") {
+            paint(p, .Muted, " · ${fmt_tps_x10(state.live_tps_x10)}")
+        } else {
+            ""
+        }
+        "${spin} ${paint(p, .Dim, phase)} ${paint(p, .Muted, "· ${fmt_elapsed_ms(state.turn_elapsed_ms)}")}${tps_s}"
+    }
+    "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Muted, "·")} ${live_hdr}"
+}
+
+priv fn find_turn_metrics(transcript: Vec<TranscriptItem>, start: u64) -> (u64, u64) {
+    let ms: u64 = 0u64
+    let tps: u64 = 0u64
+    let i = start
+    loop {
+        if i >= transcript.len() { break }
+        let it = transcript[i]
+        if it.who == "you" || it.who == "system" { break }
+        if it.who == "assistant" {
+            if it.duration_ms > ms { ms = it.duration_ms }
+            if it.tps_x10 > 0u64 { tps = it.tps_x10 }
+        }
+        i = i + 1u64
+    }
+    (ms, tps)
+}
+
+priv fn push_tool_item_lines(
+    mut out: Vec<str>,
+    item: TranscriptItem,
+    p: Palette,
+    pad: str,
+    bar: str,
+    width: u64,
+    expanded: bool,
+) {
+    let caret = paint(p, .Muted, if expanded { "▾" } else { "▸" })
+    let glyph = if item.tool_status == "running" {
+        paint(p, .Info, "→")
+    } else if item.is_error || item.tool_status == "error" {
+        paint(p, .Error, "✗")
+    } else {
+        paint(p, .Success, "✓")
+    }
+    let name_s = tool_display_name(item.tool_name)
+    let det = if !item.tool_detail.is_empty() { item.tool_detail } else { item.tool_summary }
+    let dur_s = if item.tool_status == "running" {
+        paint(p, .Muted, "…")
+    } else if item.duration_ms > 0u64 {
+        paint(p, .Muted, fmt_elapsed_ms(item.duration_ms))
+    } else {
+        ""
+    }
+    let det_budget = if width > visible_width(name_s) + visible_width(dur_s) + 10u64 {
+        width - visible_width(name_s) - visible_width(dur_s) - 10u64
+    } else {
+        12u64
+    }
+    let det_s = if det.is_empty() { "" } else { "  ${paint(p, .Dim, clip_ellipsis(det, det_budget))}" }
+    let left = "${caret} ${glyph} ${name_s}${det_s}"
+    let gap = if !dur_s.is_empty() && width > visible_width(left) + visible_width(dur_s) + 2u64 {
+        spaces(width - visible_width(left) - visible_width(dur_s) - 2u64)
+    } else if !dur_s.is_empty() {
+        "  "
+    } else {
+        ""
+    }
+    out.push("${pad}${bar}${left}${gap}${dur_s}")
+
+    if item.tool_name == "todo_write" {
+        for r in render_todo_checklist_rows(item.tool_input_json, p, width) {
+            out.push("${pad}${bar}  ${r}")
+        }
+    }
+    if expanded {
+        let st_lbl = if item.tool_status.is_empty() { "done" } else { item.tool_status }
+        out.push("${pad}${bar}${paint(p, .Muted, "  ┌─ ${name_s} · ${st_lbl}")}")
+        let body_w = if width > 8u64 { width - 8u64 } else { 8u64 }
+        if !item.text.is_empty() {
+            let line_n: u64 = 0u64
+            for ln in wrap_plain_lines(item.text, body_w) {
+                if line_n >= 12u64 {
+                    out.push("${pad}${bar}${paint(p, .Muted, "  │  … (output truncated)")}")
+                    break
+                }
+                out.push("${pad}${bar}${paint(p, .Muted, "  │  ")}${ln}")
+                line_n = line_n + 1u64
+            }
+        }
+        out.push("${pad}${bar}${paint(p, .Muted, "  └─ esc to close")}")
+    }
+}

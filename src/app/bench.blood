@@ -1,0 +1,192 @@
+namespace agent_harness.bench
+
+struct BenchCounter { step: u64 = 0u64 }
+
+service BStep {
+    fn next() -> u64
+}
+
+layer BStepMem(c: std.sync.Shared<std.sync.Mutex<BenchCounter>>): BStep {
+    fn next() -> u64 {
+        c.with_mutex { mut s =>
+            let v = s.step
+            s.step = s.step + 1u64
+            v
+        }
+    }
+}
+
+layer BLlm: agent_harness.contracts.LlmProvider needs { BStep } {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        let step = BStep.next()
+        if step % 2u64 == 0u64 {
+            let calls: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+            calls.push(agent_harness.contracts.ToolCall { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+            let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+            blocks.push(.ToolUse { id: "c1", name: "read", input_json: "{\"file_path\":\"main.go\"}" })
+            return agent_harness.contracts.LlmTurnResponse {
+                message: agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: blocks, timestamp: "", stop_reason: "tool_use", model: "bench" },
+                tool_uses: calls,
+                usage: agent_harness.contracts.TokenUsage { input_tokens: 10u64, output_tokens: 5u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+                stop_reason: "tool_use",
+            }
+        }
+        agent_harness.contracts.LlmTurnResponse {
+            message: agent_harness.contracts.Message.with_id(.Assistant, "a2", "done"),
+            tool_uses: Vec.new(),
+            usage: agent_harness.contracts.TokenUsage { input_tokens: 10u64, output_tokens: 4u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 },
+            stop_reason: "stop",
+        }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+layer BTools: agent_harness.contracts.ToolRuntime {
+    fn execute(_call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+        agent_harness.contracts.ToolOutcome { content: "ok", is_error: false }
+    }
+}
+
+layer BApprove: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
+}
+
+layer BCancel: agent_harness.contracts.CancelToken { fn is_cancelled() -> bool { false } }
+layer BEvents: agent_harness.contracts.EventSink { fn emit(_e: agent_harness.contracts.StreamEvent) {} }
+layer BAudit: agent_harness.contracts.AuditLog { fn record(_e: agent_harness.contracts.AuditEntry) fails { agent_harness.contracts.AuditError } {} }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        // 1. Permission engine 5-layer evaluation
+        let spec = agent_harness.contracts.ToolSpec {
+            name: "bash",
+            aliases: Vec.new(),
+            description: "bash",
+            capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+            max_result_size_chars: 16000u64,
+        }
+        let pctx = agent_harness.permissions.empty_context()
+        pctx.always_deny_rules.push(agent_harness.permissions.PermissionRule { tool_name: "bash", rule_content: "rm -rf *", behavior: .Deny, source: .PolicySettings })
+        pctx.always_allow_rules.push(agent_harness.permissions.PermissionRule { tool_name: "bash", rule_content: "git *", behavior: .Allow, source: .UserSettings })
+        let b1 = std.perf.Bencher.new("permissions.evaluate")
+        loop {
+            if !b1.step() { break }
+            let d = agent_harness.permissions.evaluate(spec, "{\"command\":\"git status\"}", pctx, .None)
+            let _ = d
+        }
+        let r1 = b1.finish()
+        print_bench(r1)
+
+        // 2. Agent loop multi-turn query (tool + audit + approval)
+        let read_specs: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+        read_specs.push(agent_harness.contracts.ToolSpec {
+            name: "read",
+            aliases: Vec.new(),
+            description: "read",
+            capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: true, is_destructive: false, is_state_only: false },
+            max_result_size_chars: 16000u64,
+        })
+        let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+        msgs.push(agent_harness.contracts.Message.text_msg(.User, "check"))
+        let params = agent_harness.loop.QueryParams {
+            messages: msgs,
+            system_prompt: "bench",
+            system_context: Map.new(),
+            tools: read_specs,
+            model: "bench",
+            max_output_tokens: 1024u64,
+            temperature: 0.0,
+            temperature_set: true,
+            reasoning_effort: "low",
+            max_turns: 5u64,
+            max_tool_calls: 10u64,
+            prompt_tokens: 10u64,
+        }
+        let loop_cfg = agent_harness.loop.default_loop_config()
+        let b2 = std.perf.Bencher.new("loop.run_query_2turn")
+        loop {
+            if !b2.step() { break }
+            let c = std.sync.Shared.new_mutex(BenchCounter {})
+            let appr = agent_harness.permissions.new_approval_state(.Yolo)
+            let res = provide { std.sys.Clock.Test, BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
+                agent_harness.loop.run_query(params, loop_cfg, pctx, mut appr)
+            }
+            std.sync.Shared.release_mutex(move c)
+            let _ = res
+        }
+        let r2 = b2.finish()
+        print_bench(r2)
+
+        // 3. Config YAML + JSON parse & merge
+        let yaml = "provider: local\nmodel: bench\ncontext_length: 8192\npermission_mode: workspace-write\nalways_allow:\n  - read\n  - grep\n"
+        let json_s = "{\"model\":\"override\",\"temperature\":0,\"max_tokens\":2048}"
+        let b3 = std.perf.Bencher.new("config.parse_merge")
+        loop {
+            if !b3.step() { break }
+            let c = agent_harness.config.default_config()
+            let ly = agent_harness.config.parse_yaml_layer(yaml)
+            agent_harness.config.apply_raw_layer(mut c, ly)
+            let lj = try {
+                agent_harness.config.parse_json_layer(json_s)?
+            } catch {
+                agent_harness.contracts.HarnessError { .. } => agent_harness.config.empty_raw_layer(),
+            }
+            agent_harness.config.apply_raw_layer(mut c, lj)
+        }
+        let r3 = b3.finish()
+        print_bench(r3)
+
+        // 4. Session JSONL encode + decode round-trip
+        let sess = agent_harness.state.new_session("bench-1", "2026-12-30T01:00:00Z", "bench")
+        sess.add_message(move agent_harness.contracts.Message.with_id(.User, "m1", "hello world"), "")
+        sess.add_message(move agent_harness.contracts.Message.with_id(.Assistant, "m2", "hi there"), "")
+        let b4 = std.perf.Bencher.new("state.jsonl_roundtrip")
+        loop {
+            if !b4.step() { break }
+            let enc = agent_harness.state.encode_session_jsonl(sess)
+            let _ = try { agent_harness.state.decode_session_jsonl(enc, "b.jsonl")? } catch { agent_harness.contracts.HarnessError { .. } => agent_harness.state.new_session("", "", "") }
+        }
+        let r4 = b4.finish()
+        print_bench(r4)
+
+        // 5. Determinism verification (100x identical multi-turn loop trace)
+        let ref_turns: u64 = 0u64
+        let ref_toks: u64 = 0u64
+        let ok_count: u64 = 0u64
+        let i: u64 = 0u64
+        loop {
+            if i >= 100u64 { break }
+            let c = std.sync.Shared.new_mutex(BenchCounter {})
+            let appr = agent_harness.permissions.new_approval_state(.Yolo)
+            let res = provide { std.sys.Clock.Test, BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
+                agent_harness.loop.run_query(params, loop_cfg, pctx, mut appr)
+            }
+            std.sync.Shared.release_mutex(move c)
+            let toks = res.usage.input_tokens + res.usage.output_tokens
+            if i == 0u64 {
+                ref_turns = res.turns
+                ref_toks = toks
+                ok_count = 1u64
+            } else if res.turns == ref_turns && toks == ref_toks && res.terminal.reason == .Complete {
+                ok_count = ok_count + 1u64
+            }
+            i = i + 1u64
+        }
+        try {
+            std.sys.Stdio.write_out("determinism: ${ok_count}/100 identical runs (turns=${ref_turns}, tokens=${ref_toks})\n")?
+        } catch {
+            std.sys.IoError { .. } => (),
+        }
+        0u8
+    }
+}
+
+priv fn print_bench(r: std.perf.BenchReport) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out("${r.to_json()}\n")?
+    } catch {
+        std.sys.IoError { .. } => (),
+    }
+}

@@ -1,0 +1,207 @@
+namespace agent_harness.loop
+
+// Builds an LLM request with sorted system_context keys so prompt caches stay deterministic.
+pub fn build_llm_request(params: QueryParams, state: LoopState) -> agent_harness.contracts.LlmRequest {
+    let sys = params.system_prompt.clone()
+    if params.system_context.len() > 0u64 {
+        let keys: Vec<str> = Vec.new()
+        for k in params.system_context.keys_view() {
+            keys.push(k.clone())
+        }
+        keys.sort()
+        let parts: Vec<str> = Vec.new()
+        parts.push(sys)
+        for k in keys {
+            if params.system_context.lookup(k) is .Some(v) {
+                parts.push("<${k}>\n${v}\n</${k}>")
+            }
+        }
+        sys = std.text.join(parts, "\n\n")
+    }
+    let model = if params.model.is_empty() {
+        agent_harness.config.DEFAULT_MODEL
+    } else {
+        params.model.clone()
+    }
+    let max_tokens = if state.max_output_tokens_override > 0u64 {
+        state.max_output_tokens_override
+    } else {
+        DEFAULT_MAX_OUTPUT_TOKENS
+    }
+    agent_harness.contracts.LlmRequest {
+        messages: state.messages.clone(),
+        system_prompt: sys,
+        tools: params.tools.clone(),
+        model,
+        max_tokens,
+        temperature: params.temperature,
+        temperature_set: params.temperature_set,
+        reasoning_effort: params.reasoning_effort.clone(),
+    }
+}
+
+pub fn run_query(
+    params: QueryParams,
+    cfg: LoopConfig,
+    perm_ctx: agent_harness.permissions.PermissionContext,
+    mut approval_state: agent_harness.permissions.ApprovalState,
+) -> QueryResult needs {
+    agent_harness.contracts.LlmProvider,
+    agent_harness.contracts.ToolRuntime,
+    agent_harness.contracts.ApprovalGate,
+    agent_harness.contracts.CancelToken,
+    agent_harness.contracts.EventSink,
+    agent_harness.contracts.AuditLog,
+    std.sys.Clock,
+} {
+    let state = new_loop_state(params)
+    let max_turns = if params.max_turns > 0u64 { params.max_turns } else { cfg.default_max_turns }
+    let max_tools = if params.max_tool_calls > 0u64 { params.max_tool_calls } else { cfg.max_tool_calls }
+    if max_tools == 0u64 { max_tools = 100u64 }
+
+    loop {
+        if state.turn_count >= max_turns {
+            let term = agent_harness.contracts.Terminal { reason: .MaxTurns, message: .None, error: .None }
+            emit_terminal(term)
+            return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+        }
+        state.turn_count = state.turn_count + 1u64
+
+        if agent_harness.contracts.CancelToken.is_cancelled() {
+            agent_harness.contracts.EventSink.emit(.Error { message: "cancelled" })
+            let term = agent_harness.contracts.Terminal { reason: .UserInterrupt, message: .None, error: .Some("cancelled") }
+            emit_terminal(term)
+            return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+        }
+
+        agent_harness.contracts.EventSink.emit(.RequestStart)
+
+        if cfg.auto_compact_enabled && is_at_blocking_limit(state, cfg) {
+            let compact_res: Result<CompactionOutcome, str> = try {
+                .Ok(compact_messages(mut state, cfg, params.model, false)?)
+            } catch {
+                agent_harness.contracts.HarnessError { message } => .Err(message),
+            }
+            match compact_res {
+                .Err(msg) => {
+                    let full = "automatic context compaction failed: ${msg}"
+                    agent_harness.contracts.EventSink.emit(.Error { message: full.clone() })
+                    let term = agent_harness.contracts.Terminal { reason: .Error, message: .None, error: .Some(full) }
+                    emit_terminal(term)
+                    return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+                },
+                .Ok(outcome) => {
+                    if outcome.changed() {
+                        agent_harness.contracts.EventSink.emit(.ContextCompacted {
+                            messages: outcome.messages.clone(),
+                            removed_count: outcome.removed_count,
+                            notice: outcome.notice.clone(),
+                        })
+                        if !outcome.cleared_sigs.is_empty() {
+                            state.executed_tools = drop_cleared_tool_signatures(state.executed_tools, outcome.cleared_sigs)
+                        }
+                    }
+                },
+            }
+        }
+
+        let req = build_llm_request(params, state)
+        let llm_res: Result<agent_harness.contracts.LlmTurnResponse, str> = try {
+            .Ok(agent_harness.contracts.LlmProvider.stream(req)?)
+        } catch {
+            agent_harness.contracts.LlmError.PromptTooLong { detail } => {
+                try {
+                    .Ok(attempt_recovery(params, mut state, cfg, .PromptTooLong { detail })?)
+                } catch {
+                    e => .Err(e.detail()),
+                }
+            },
+            agent_harness.contracts.LlmError.MaxOutputTokens { detail } => {
+                try {
+                    .Ok(attempt_recovery(params, mut state, cfg, .MaxOutputTokens { detail })?)
+                } catch {
+                    e => .Err(e.detail()),
+                }
+            },
+            agent_harness.contracts.LlmError.Transport { detail } => .Err(detail),
+            agent_harness.contracts.LlmError.Provider { detail } => .Err(detail),
+        }
+
+        let resp = match llm_res {
+            .Ok(r) => r,
+            .Err(err_msg) => {
+                if err_msg == "cancelled" || agent_harness.contracts.CancelToken.is_cancelled() {
+                    let term = agent_harness.contracts.Terminal { reason: .UserInterrupt, message: .None, error: .Some("cancelled") }
+                    emit_terminal(term)
+                    return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+                }
+                agent_harness.contracts.EventSink.emit(.Error { message: err_msg.clone() })
+                let term = agent_harness.contracts.Terminal { reason: .Error, message: .None, error: .Some(err_msg) }
+                emit_terminal(term)
+                return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+            },
+        }
+
+        state.usage = agent_harness.contracts.TokenUsage.add(state.usage, resp.usage)
+        state.messages.push(resp.message.clone())
+        agent_harness.contracts.EventSink.emit(.Message { message: resp.message.clone() })
+
+        if resp.tool_uses.is_empty() {
+            let term = agent_harness.contracts.Terminal { reason: .Complete, message: .Some(resp.message), error: .None }
+            emit_terminal(term)
+            return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+        }
+
+        // Enforce runaway-loop tool call ceiling.
+        if state.tool_call_count + resp.tool_uses.len() > max_tools {
+            let suggested = max_tools * 5u64
+            if suggested > MAX_TOOL_LIMIT { suggested = MAX_TOOL_LIMIT }
+            let notice = "Tool call limit reached (${max_tools} tools). Runaway-loop protection stopped this turn. Type /limit ${suggested} to continue with a higher limit for this session."
+            agent_harness.contracts.EventSink.emit(.Message {
+                message: agent_harness.contracts.Message.text_msg(.System, notice),
+            })
+            let term = agent_harness.contracts.Terminal { reason: .BlockingLimit, message: .Some(resp.message), error: .None }
+            emit_terminal(term)
+            return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+        }
+        state.tool_call_count = state.tool_call_count + resp.tool_uses.len()
+
+        let rep = prepare_repeated_tools(mut state, cfg, resp.tool_uses, params.tools)
+        let pending_tools = match rep {
+            .Cancelled => {
+                let term = agent_harness.contracts.Terminal { reason: .UserInterrupt, message: .None, error: .Some("cancelled") }
+                emit_terminal(term)
+                return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+            },
+            .Stopped { reason } => {
+                let term = agent_harness.contracts.Terminal { reason: .BlockingLimit, message: .Some(resp.message), error: .Some(reason) }
+                emit_terminal(term)
+                return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+            },
+            .Proceed { uses } => uses,
+        }
+        if pending_tools.is_empty() {
+            continue
+        }
+
+        for call in pending_tools {
+            if agent_harness.contracts.CancelToken.is_cancelled() {
+                agent_harness.contracts.EventSink.emit(.Error { message: "cancelled" })
+                let term = agent_harness.contracts.Terminal { reason: .UserInterrupt, message: .None, error: .Some("cancelled") }
+                emit_terminal(term)
+                return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+            }
+            let result_msg = run_single_tool(call, params.tools, perm_ctx, mut approval_state)
+            state.messages.push(result_msg.clone())
+            agent_harness.contracts.EventSink.emit(.Message { message: result_msg })
+        }
+    }
+}
+
+priv fn emit_terminal(term: agent_harness.contracts.Terminal) needs { agent_harness.contracts.EventSink } {
+    agent_harness.contracts.EventSink.emit(.Terminal {
+        reason: term.reason,
+        message: term.message.clone(),
+        error: term.error.clone(),
+    })
+}

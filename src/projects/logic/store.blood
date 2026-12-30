@@ -1,0 +1,116 @@
+namespace agent_harness.projects
+
+pub fn projects_file_path(data_home: str) -> str {
+    std.path.join(data_home, "projects.json")
+}
+
+pub fn encode_store_json(store: ProjectStore) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"projects\":[")
+    let first = true
+    for p in store.projects {
+        if !first { out.push_byte(44u8) }
+        first = false
+        out.push_str("{\"id\":")
+        agent_harness.state.push_json_escaped(mut out, p.id)
+        out.push_str(",\"name\":")
+        agent_harness.state.push_json_escaped(mut out, p.name)
+        out.push_str(",\"description\":")
+        agent_harness.state.push_json_escaped(mut out, p.description)
+        out.push_str(",\"created_at\":")
+        agent_harness.state.push_json_escaped(mut out, p.created_at)
+        out.push_str(",\"updated_at\":")
+        agent_harness.state.push_json_escaped(mut out, p.updated_at)
+        out.push_str(",\"session_ids\":[")
+        let sfirst = true
+        for sid in p.session_ids {
+            if !sfirst { out.push_byte(44u8) }
+            sfirst = false
+            agent_harness.state.push_json_escaped(mut out, sid)
+        }
+        out.push_str("]}")
+    }
+    out.push_str("]}\n")
+    try { out.to_str()? } catch { std.Malformed { .. } => "{\"projects\":[]}\n" }
+}
+
+pub fn decode_store_json(raw: str) -> ProjectStore {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return empty_store() }
+    let parsed: Result<ProjectStore, str> = try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        let projects: Vec<Project> = Vec.new()
+        if cur.opt_field("projects")? is .Some(arr) && arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if c.next_elem()? is .Some(item) {
+                    if item.kind()? != .Object { continue }
+                    let id = item.str_or("id", "")?
+                    let name = item.str_or("name", "")?
+                    if name.is_empty() { continue }
+                    let desc = item.str_or("description", "")?
+                    let created_at = item.str_or("created_at", "")?
+                    let updated_at = item.str_or("updated_at", "")?
+                    let sids: Vec<str> = Vec.new()
+                    if item.opt_field("session_ids")? is .Some(sarr) && sarr.kind()? == .Array {
+                        let sc = sarr
+                        loop {
+                            if sc.next_elem()? is .Some(se) {
+                                if se.kind()? == .Str {
+                                    let sv = se.as_str()?
+                                    if !sv.is_empty() { sids.push(sv) }
+                                }
+                            } else { break }
+                        }
+                    }
+                    projects.push(Project {
+                        id: if id.is_empty() { slugify_project_id(name) } else { id },
+                        name,
+                        description: desc,
+                        session_ids: sids,
+                        created_at,
+                        updated_at,
+                    })
+                } else { break }
+            }
+        }
+        .Ok(ProjectStore { projects })
+    } catch {
+        std.json.Bad { .. } => .Err("invalid projects.json"),
+    }
+    match parsed { .Ok(s) => s, .Err(_) => empty_store() }
+}
+
+pub fn load_projects(data_home: str) -> ProjectStore needs { std.sys.Fs } {
+    if data_home.is_empty() { return empty_store() }
+    let path = projects_file_path(data_home)
+    let raw_opt: Option<str> = try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => .None,
+    }
+    match raw_opt {
+        .Some(raw) => decode_store_json(raw),
+        .None => empty_store(),
+    }
+}
+
+pub fn save_projects(data_home: str, store: ProjectStore) needs { std.sys.Fs } fails { agent_harness.contracts.HarnessError } {
+    if data_home.is_empty() {
+        fail agent_harness.contracts.harness_err("missing data_home for projects.json")
+    }
+    try {
+        std.sys.Fs.make_dir_all(data_home)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("cannot create ${data_home}"),
+    }
+    let path = projects_file_path(data_home)
+    let tmp = "${path}.tmp"
+    let payload = encode_store_json(store)
+    try {
+        std.sys.write_text(tmp, payload)?
+        std.sys.Fs.rename(tmp, path)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.harness_err("failed to save ${path}"),
+    }
+}

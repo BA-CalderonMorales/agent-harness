@@ -1,0 +1,53 @@
+namespace agent_harness.hardware
+
+test "parse_meminfo_gb and parse_cpuinfo extract clean laptop specs" {
+    let mem = "MemTotal:       32102036 kB\nMemFree:         1463764 kB\nMemAvailable:   19518328 kB\n"
+    let (total, avail) = parse_meminfo_gb(mem)
+    assert total == 31u64
+    assert avail == 19u64
+
+    let cpu = "processor\t: 0\nmodel name\t: AMD Ryzen AI 7 PRO 350 w/ Radeon 860M\nprocessor\t: 1\n"
+    let (name, cores) = parse_cpuinfo(cpu)
+    assert name == "AMD Ryzen AI 7 PRO 350"
+    assert cores == 2u64
+}
+
+test "extract_param_tenths parses integers and decimals" {
+    assert extract_param_tenths("qwen3.5-dflash2-4b-FLM") == 40u64
+    assert extract_param_tenths("lfm3-1.7b-FLM") == 17u64
+    assert extract_param_tenths("K2-Horizon-3.7B-GGUF") == 37u64
+    assert extract_param_tenths("gemma4-it-12b-FLM") == 120u64
+    assert extract_param_tenths("nemotron-3-super-120b:free") == 1200u64
+    assert extract_param_tenths("custom-model") == 0u64
+}
+
+test "evaluate_model_fit and ranking adapt to NPU, GPU, CPU, and compact laptops" {
+    let npu_hw = HardwareProfile {
+        cpu_name: "AMD Ryzen AI 7 PRO 350", cpu_cores: 16u64, ram_gb: 31u64, avail_ram_gb: 19u64,
+        has_npu: true, has_nvidia_gpu: false, has_amd_gpu: true,
+    }
+    let ids: Vec<str> = Vec.new()
+    ids.push("Qwen3.5-9B-GGUF")
+    ids.push("huge-30b-GGUF")
+    ids.push("ornith1.5-9b-FLM")
+    ids.push("qwen3.5-dflash2-4b-FLM")
+    let ranked = rank_models_for_hardware(npu_hw, "lemonade", ids)
+    assert ranked[0u64] == "qwen3.5-dflash2-4b-FLM"
+    assert ranked[1u64] == "ornith1.5-9b-FLM"
+    assert ranked[3u64] == "huge-30b-GGUF"
+
+    let f_best = evaluate_model_fit(npu_hw, "lemonade", "qwen3.5-dflash2-4b-FLM")
+    assert f_best.tier == "best"
+    assert f_best.badge.contains("NPU fast")
+
+    let f_tight = evaluate_model_fit(npu_hw, "lemonade", "huge-30b-GGUF")
+    assert f_tight.tier == "tight"
+
+    let small_hw = HardwareProfile { ram_gb: 8u64, cpu_cores: 4u64 }
+    assert evaluate_model_fit(small_hw, "ollama", "llama3.2:3b").tier == "best"
+    assert evaluate_model_fit(small_hw, "ollama", "gemma4:12b").tier == "tight"
+
+    let gpu_hw = HardwareProfile { ram_gb: 16u64, cpu_cores: 8u64, has_nvidia_gpu: true }
+    assert evaluate_model_fit(gpu_hw, "ollama", "qwen-coder-7b").tier == "best"
+    assert evaluate_model_fit(gpu_hw, "openrouter", "openai/gpt-4o").tier == "hosted"
+}

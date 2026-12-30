@@ -1,0 +1,319 @@
+namespace agent_harness.tools
+
+pub fn tool_read(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let (file_path, offset, limit) = parse_read_args(input_json)?
+    let full = resolve_workspace_path(cwd, file_path)?
+    let text = try {
+        std.sys.Fs.read_text(full)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}" },
+        std.Malformed { .. } => fail agent_harness.contracts.ToolError { message: "${file_path} is not valid UTF-8" },
+    }
+    let lines = text.lines()
+    let start = if offset > 0u64 { offset - 1u64 } else { 0u64 }
+    let max_lines = if limit > 0u64 { limit } else { 200u64 }
+    let out: Vec<str> = Vec.new()
+    let i = start
+    loop {
+        if i >= lines.len() || out.len() >= max_lines { break }
+        out.push("${i + 1u64}| ${lines[i]}")
+        i = i + 1u64
+    }
+    let content = std.text.join(out, "\n")
+    let suffix = if start + out.len() < lines.len() {
+        "\n... (${lines.len() - start - out.len()} more lines; total ${lines.len()})"
+    } else {
+        ""
+    }
+    agent_harness.contracts.ToolOutcome { content: "${content}${suffix}", is_error: false }
+}
+
+pub fn tool_write(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let (file_path, content) = parse_write_args(input_json)?
+    let full = resolve_workspace_path(cwd, file_path)?
+    let parent_opt: Option<str> = try { .Some(std.path.parent(full)?) } catch { std.NotFound => .None }
+    if parent_opt is .Some(dir) && !dir.is_empty() {
+        try {
+            std.sys.Fs.make_dir_all(dir)?
+        } catch {
+            std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot create directory ${dir}" },
+        }
+    }
+    try {
+        std.sys.write_text(full, content)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot write ${file_path}" },
+    }
+    let line_count = content.lines().len()
+    agent_harness.contracts.ToolOutcome {
+        content: "wrote ${file_path} (${content.len()} bytes, ${line_count} lines)",
+        is_error: false,
+    }
+}
+
+pub fn tool_edit(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let (file_path, old_s, new_s, replace_all) = parse_edit_args(input_json)?
+    if old_s.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "old_string must not be empty" }
+    }
+    let full = resolve_workspace_path(cwd, file_path)?
+    let text = try {
+        std.sys.Fs.read_text(full)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot read ${file_path}" },
+        std.Malformed { .. } => fail agent_harness.contracts.ToolError { message: "${file_path} is not valid UTF-8" },
+    }
+    let count = count_occurrences(text, old_s)
+    if count == 0u64 {
+        fail agent_harness.contracts.ToolError { message: "old_string not found in ${file_path}" }
+    }
+    if count > 1u64 && !replace_all {
+        fail agent_harness.contracts.ToolError { message: "old_string matches ${count} times in ${file_path}; provide more context or set replace_all=true" }
+    }
+    let updated = if replace_all {
+        text.replace(old_s, new_s)
+    } else {
+        replace_first(text, old_s, new_s)
+    }
+    try {
+        std.sys.write_text(full, updated)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot write ${file_path}" },
+    }
+    let replaced = if replace_all { count } else { 1u64 }
+    agent_harness.contracts.ToolOutcome {
+        content: "edited ${file_path} (${replaced} replacement(s))\n- ${old_s}\n+ ${new_s}",
+        is_error: false,
+    }
+}
+
+pub fn tool_delete(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let fp = parse_delete_args(input_json)?
+    let full = resolve_workspace_path(cwd, fp)?
+    let root = std.path.normalize(cwd)
+    if full == root {
+        fail agent_harness.contracts.ToolError { message: "refusing to delete workspace root" }
+    }
+    let exists = try { std.sys.Fs.exists(full)? } catch { std.sys.IoError { .. } => false }
+    if !exists {
+        fail agent_harness.contracts.ToolError { message: "cannot delete ${fp}: file does not exist" }
+    }
+    try {
+        std.sys.Fs.remove(full)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot delete ${fp}" },
+    }
+    agent_harness.contracts.ToolOutcome {
+        content: "deleted ${fp}",
+        is_error: false,
+    }
+}
+
+pub fn tool_ls(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
+    let full = resolve_workspace_path(cwd, raw_path)?
+    let entries = try {
+        std.sys.Fs.list(full)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot list ${raw_path}" },
+    }
+    let names: Vec<str> = Vec.new()
+    for e in entries {
+        if e.kind == .Dir {
+            names.push("${e.name}/")
+        } else {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    agent_harness.contracts.ToolOutcome { content: std.text.join(names, "\n"), is_error: false }
+}
+
+pub fn tool_glob(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let pattern = sanitize_llm_tool_arg(parse_req_str(input_json, "pattern")?)
+    if pattern.is_empty() { fail agent_harness.contracts.ToolError { message: "missing pattern" } }
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
+    let base = resolve_workspace_path(cwd, raw_path)?
+    let entries = try {
+        std.fs_ops.walk_dir(base)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot walk ${raw_path}" },
+    }
+    let matches: Vec<str> = Vec.new()
+    for e in entries {
+        if e.is_dir || is_ignored_path(e.path) { continue }
+        let rel = std.path.relative(base, e.path)
+        let name = base_name(e.path)
+        if agent_harness.permissions.match_wildcard(pattern, rel)
+            || agent_harness.permissions.match_wildcard(pattern, name) {
+            matches.push(rel)
+            if matches.len() >= 200u64 { break }
+        }
+    }
+    matches.sort()
+    agent_harness.contracts.ToolOutcome { content: std.text.join(matches, "\n"), is_error: false }
+}
+
+pub fn tool_grep(cwd: str, input_json: str) -> agent_harness.contracts.ToolOutcome needs { std.sys.Fs } fails { agent_harness.contracts.ToolError } {
+    let pattern = sanitize_llm_tool_arg(parse_pattern_or_query(input_json)?)
+    if pattern.is_empty() { fail agent_harness.contracts.ToolError { message: "missing pattern" } }
+    let raw_path = sanitize_llm_tool_arg(parse_opt_str(input_json, "path", ".")?)
+    let base = resolve_workspace_path(cwd, raw_path)?
+    let entries = try {
+        std.fs_ops.walk_dir(base)?
+    } catch {
+        std.sys.IoError { .. } => fail agent_harness.contracts.ToolError { message: "cannot search ${raw_path}" },
+    }
+    let hits: Vec<str> = Vec.new()
+    for e in entries {
+        if e.is_dir || is_ignored_path(e.path) { continue }
+        let text_opt: Option<str> = try {
+            .Some(std.sys.Fs.read_text(e.path)?)
+        } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => .None,
+        }
+        if text_opt is .Some(text) {
+            let rel = std.path.relative(base, e.path)
+            let line_no: u64 = 0u64
+            for ln in text.lines() {
+                line_no = line_no + 1u64
+                if ln.contains(pattern) {
+                    hits.push("${rel}:${line_no}: ${ln}")
+                    if hits.len() >= 100u64 {
+                        return agent_harness.contracts.ToolOutcome {
+                            content: "${std.text.join(hits, "\n")}\n... (capped at 100 matches)",
+                            is_error: false,
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if hits.is_empty() {
+        return agent_harness.contracts.ToolOutcome { content: "no matches found", is_error: false }
+    }
+    agent_harness.contracts.ToolOutcome { content: std.text.join(hits, "\n"), is_error: false }
+}
+
+priv fn is_ignored_path(path: str) -> bool {
+    path.contains("/.git/") || path.ends_with("/.git")
+        || path.contains("/node_modules/") || path.contains("/build/")
+        || path.contains("/.blood-store/")
+}
+
+priv fn base_name(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { return path.clone() }
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn count_occurrences(haystack: str, needle: str) -> u64 {
+    let count: u64 = 0u64
+    let pos: u64 = 0u64
+    loop {
+        if pos >= haystack.len() { break }
+        let idx_opt: Option<u64> = try { .Some(haystack.find_from(needle, pos)?) } catch { std.NotFound => .None }
+        if idx_opt is .Some(idx) {
+            count = count + 1u64
+            pos = idx + needle.len()
+        } else {
+            break
+        }
+    }
+    count
+}
+
+priv fn replace_first(haystack: str, needle: str, repl: str) -> str {
+    let idx_opt: Option<u64> = try { .Some(haystack.find(needle)?) } catch { std.NotFound => .None }
+    if idx_opt is .Some(idx) {
+        let before = haystack[0..idx].clone()
+        let after = haystack[(idx + needle.len())..haystack.len()].clone()
+        return "${before}${repl}${after}"
+    }
+    haystack.clone()
+}
+
+priv fn parse_read_args(input_json: str) -> (str, u64, u64) fails { agent_harness.contracts.ToolError } {
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() {
+            fp = sanitize_llm_tool_arg(cur.str_or("path", "")?)
+        }
+        if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
+        (fp, cur.u64_or("offset", 0u64)?, cur.u64_or("limit", 200u64)?)
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for read" },
+        agent_harness.contracts.ToolError { message } => fail agent_harness.contracts.ToolError { message },
+    }
+}
+
+priv fn parse_write_args(input_json: str) -> (str, str) fails { agent_harness.contracts.ToolError } {
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
+        if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
+        (fp, cur.str_or("content", "")?)
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for write" },
+        agent_harness.contracts.ToolError { message } => fail agent_harness.contracts.ToolError { message },
+    }
+}
+
+priv fn parse_edit_args(input_json: str) -> (str, str, str, bool) fails { agent_harness.contracts.ToolError } {
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
+        if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
+        let old_s = cur.str_or("old_string", "")?
+        if old_s.is_empty() { old_s = cur.str_or("old_text", "")? }
+        let new_s = cur.str_or("new_string", "")?
+        if new_s.is_empty() { new_s = cur.str_or("new_text", "")? }
+        (fp, old_s, new_s, cur.bool_or("replace_all", false)?)
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for edit" },
+        agent_harness.contracts.ToolError { message } => fail agent_harness.contracts.ToolError { message },
+    }
+}
+
+priv fn parse_delete_args(input_json: str) -> str fails { agent_harness.contracts.ToolError } {
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(input_json.trim()).view_of())
+        let fp = sanitize_llm_tool_arg(cur.str_or("file_path", "")?)
+        if fp.is_empty() { fp = sanitize_llm_tool_arg(cur.str_or("path", "")?) }
+        if fp.is_empty() { fail agent_harness.contracts.ToolError { message: "missing file_path" } }
+        fp
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments for delete" },
+        agent_harness.contracts.ToolError { message } => fail agent_harness.contracts.ToolError { message },
+    }
+}
+
+priv fn parse_pattern_or_query(input_json: str) -> str fails { agent_harness.contracts.ToolError } {
+    let p = parse_opt_str(input_json, "pattern", "")?
+    if !p.is_empty() { return p }
+    let q = parse_opt_str(input_json, "query", "")?
+    if !q.is_empty() { return q }
+    fail agent_harness.contracts.ToolError { message: "missing pattern" }
+}
+
+priv fn parse_req_str(input_json: str, key: str) -> str fails { agent_harness.contracts.ToolError } {
+    let v = parse_opt_str(input_json, key, "")?
+    if v.is_empty() {
+        fail agent_harness.contracts.ToolError { message: "missing ${key}" }
+    }
+    v
+}
+
+priv fn parse_opt_str(input_json: str, key: str, fallback: str) -> str fails { agent_harness.contracts.ToolError } {
+    let trimmed = input_json.trim()
+    if trimmed.is_empty() { return fallback.clone() }
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(trimmed).view_of())
+        cur.str_or(key, fallback)?
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid JSON arguments" },
+    }
+}

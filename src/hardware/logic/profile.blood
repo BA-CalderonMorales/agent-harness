@@ -1,0 +1,131 @@
+namespace agent_harness.hardware
+
+@derive(Eq, Show)
+pub struct HardwareProfile {
+    pub cpu_name: str = "",
+    pub cpu_cores: u64 = 0u64,
+    pub ram_gb: u64 = 0u64,
+    pub avail_ram_gb: u64 = 0u64,
+    pub has_npu: bool = false,
+    pub has_nvidia_gpu: bool = false,
+    pub has_amd_gpu: bool = false,
+}
+
+pub fn unknown_profile() -> HardwareProfile {
+    HardwareProfile {}
+}
+
+pub fn parse_meminfo_gb(raw: str) -> (u64, u64) {
+    let total_kb: u64 = 0u64
+    let avail_kb: u64 = 0u64
+    for line in raw.lines() {
+        let t = line.trim()
+        if t.starts_with("MemTotal:") {
+            total_kb = extract_first_u64(t[9..t.len()].trim())
+        } else if t.starts_with("MemAvailable:") {
+            avail_kb = extract_first_u64(t[13..t.len()].trim())
+        }
+    }
+    let total_gb = if total_kb > 0u64 { (total_kb + 524_288u64) / 1_048_576u64 } else { 0u64 }
+    let avail_gb = if avail_kb > 0u64 { (avail_kb + 524_288u64) / 1_048_576u64 } else { 0u64 }
+    (total_gb, avail_gb)
+}
+
+pub fn parse_cpuinfo(raw: str) -> (str, u64) {
+    let cpu_name = ""
+    let cores: u64 = 0u64
+    for line in raw.lines() {
+        let t = line.trim()
+        if t.starts_with("processor") {
+            let colon: Option<u64> = try { .Some(t.find(":")?) } catch { std.NotFound => .None }
+            if colon.is_some() { cores = cores + 1u64 }
+        } else if cpu_name.is_empty() && t.starts_with("model name") {
+            let colon: Option<u64> = try { .Some(t.find(":")?) } catch { std.NotFound => .None }
+            if colon is .Some(ci) {
+                let raw_name = t[(ci + 1u64)..t.len()].trim()
+                let w_opt: Option<u64> = try { .Some(raw_name.find(" w/ ")?) } catch { std.NotFound => .None }
+                cpu_name = match w_opt {
+                    .Some(wi) => raw_name[0..wi].trim(),
+                    .None => raw_name,
+                }
+            }
+        }
+    }
+    (cpu_name, cores)
+}
+
+priv fn extract_first_u64(s: str) -> u64 {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            out.push_byte(b)
+        } else if out.len() > 0u64 {
+            break
+        }
+        i = i + 1u64
+    }
+    let num_s = try { out.to_str()? } catch { std.Malformed { .. } => "" }
+    if num_s.is_empty() { return 0u64 }
+    try { std.num.parse_u64(num_s)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }
+}
+
+pub fn detect_hardware() -> HardwareProfile needs { std.sys.Fs } {
+    let mem_opt: Option<str> = try { .Some(std.sys.Fs.read_text("/proc/meminfo")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+    let cpu_opt: Option<str> = try { .Some(std.sys.Fs.read_text("/proc/cpuinfo")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+    let (ram_gb, avail_ram_gb) = match mem_opt { .Some(m) => parse_meminfo_gb(m), .None => (0u64, 0u64) }
+    let (cpu_name, cpu_cores) = match cpu_opt { .Some(c) => parse_cpuinfo(c), .None => ("", 0u64) }
+    let has_npu = try { std.sys.Fs.exists("/dev/accel/accel0")? } catch { std.sys.IoError { .. } => false }
+    let has_nvidia_gpu = try { std.sys.Fs.exists("/dev/nvidia0")? } catch { std.sys.IoError { .. } => false }
+    let has_amd_gpu = try { std.sys.Fs.exists("/dev/kfd")? } catch { std.sys.IoError { .. } => false }
+    HardwareProfile { cpu_name, cpu_cores, ram_gb, avail_ram_gb, has_npu, has_nvidia_gpu, has_amd_gpu }
+}
+
+pub fn detect_hardware_ro() -> HardwareProfile needs { agent_harness.contracts.ReadOnlyHost } {
+    let (ram_gb, avail_ram_gb) = match agent_harness.contracts.ReadOnlyHost.read_text("/proc/meminfo") {
+        .Some(m) => parse_meminfo_gb(m),
+        .None => (0u64, 0u64),
+    }
+    let (cpu_name, cpu_cores) = match agent_harness.contracts.ReadOnlyHost.read_text("/proc/cpuinfo") {
+        .Some(c) => parse_cpuinfo(c),
+        .None => ("", 0u64),
+    }
+    let has_npu = agent_harness.contracts.ReadOnlyHost.exists("/dev/accel/accel0")
+    let has_nvidia_gpu = agent_harness.contracts.ReadOnlyHost.exists("/dev/nvidia0")
+    let has_amd_gpu = agent_harness.contracts.ReadOnlyHost.exists("/dev/kfd")
+    HardwareProfile { cpu_name, cpu_cores, ram_gb, avail_ram_gb, has_npu, has_nvidia_gpu, has_amd_gpu }
+}
+
+pub fn HardwareProfile.accelerator_label(h: HardwareProfile) -> str {
+    if h.has_npu && h.has_amd_gpu { "AMD NPU (FLM) + Radeon" }
+    else if h.has_npu { "NPU (FLM)" }
+    else if h.has_nvidia_gpu { "NVIDIA GPU" }
+    else if h.has_amd_gpu { "AMD GPU" }
+    else { "CPU" }
+}
+
+pub fn HardwareProfile.short_summary(h: HardwareProfile) -> str {
+    let accel = if h.has_npu { "AMD NPU" } else { h.accelerator_label() }
+    if h.ram_gb == 0u64 { return accel }
+    "${h.ram_gb} GB · ${accel}"
+}
+
+pub fn HardwareProfile.full_summary(h: HardwareProfile) -> str {
+    let parts: Vec<str> = Vec.new()
+    if !h.cpu_name.is_empty() { parts.push(h.cpu_name.clone()) }
+    if h.cpu_cores > 0u64 { parts.push("${h.cpu_cores} cores") }
+    if h.ram_gb > 0u64 { parts.push("${h.ram_gb} GB RAM") }
+    parts.push(h.accelerator_label())
+    std.text.join(parts, " · ")
+}
+
+pub fn HardwareProfile.recommended_max_params_b(h: HardwareProfile) -> u64 {
+    if h.ram_gb == 0u64 { return 8u64 }
+    if h.ram_gb <= 10u64 { 3u64 }
+    else if h.ram_gb <= 20u64 { 8u64 }
+    else if h.ram_gb <= 40u64 { 14u64 }
+    else if h.ram_gb <= 72u64 { 32u64 }
+    else { 72u64 }
+}

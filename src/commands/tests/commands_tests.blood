@@ -1,0 +1,41 @@
+namespace agent_harness.commands
+
+test "filter_commands prioritizes prefix matches" {
+    let all = all_commands()
+    assert all.len() >= 25u64
+    let m = filter_commands("/mod")
+    assert m.len() >= 2u64
+    assert m[0u64].name == "/mode" || m[0u64].name == "/model"
+    let t = filter_commands("theme")
+    assert !t.is_empty()
+    assert t[0u64].name == "/theme"
+}
+
+test "redact_text scrubs api key, sk tokens, bearer headers, and home path" {
+    let raw = "key=mysecretkey123 tok=sk-abcdefghijklmnop auth=Bearer eyJhbGciOiJIUzI1NiJ9 path=/home/alice/repo/main.go"
+    let clean = redact_text(raw, "mysecretkey123", "/home/alice")
+    assert !clean.contains("mysecretkey123")
+    assert !clean.contains("sk-abcdefghijklmnop")
+    assert !clean.contains("eyJhbGciOiJIUzI1NiJ9")
+    assert !clean.contains("/home/alice")
+    assert clean.contains("~/repo/main.go")
+    assert clean.contains("<redacted>")
+}
+
+test "export_session_text supports text, markdown, and json" {
+    let s = agent_harness.state.new_session("s1", "2026-12-30T01:00:00Z", "m1")
+    s.add_message(move agent_harness.contracts.Message.with_id(.User, "u1", "hi from /home/bob/p with sk-1234567890"), "")
+    s.add_message(move agent_harness.contracts.Message.with_id(.Assistant, "a1", "hello"), "")
+
+    let txt = export_session_text(s, "text", "", "/home/bob")
+    assert txt.contains("Session: s1")
+    assert txt.contains("~/p")
+    assert !txt.contains("sk-1234567890")
+
+    let md = export_session_text(s, "markdown", "", "/home/bob")
+    assert md.contains("# Agent Harness Session s1")
+    assert md.contains("## assistant")
+
+    let js = export_session_text(s, "json", "", "/home/bob")
+    assert js.contains("\"type\":\"header\"")
+}

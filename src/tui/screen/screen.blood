@@ -1,0 +1,72 @@
+namespace agent_harness.tui
+
+pub fn render_frame(state: TuiState, size: Size) -> str {
+    let p = state.palette
+    match state.overlay {
+        .Help { scroll } => return render_help_overlay(scroll, size, p),
+        .Palette { state: pst } => return render_palette_overlay(pst, size, p),
+        .ModelPicker { state: mst } => return render_picker_overlay(mst, state.hardware, state.cfg.provider, size, p),
+        .ProviderPicker { state: prst } => return render_picker_overlay(prst, state.hardware, state.cfg.provider, size, p),
+        .ProjectPicker { target_label, selected, .. } => return render_project_picker_overlay(state.projects, target_label, selected, size, p),
+        .ProjectInput { mode, buf, .. } => return render_project_input_overlay(mode, buf, size, p),
+        .Approval { state: ast } => return render_approval_overlay(ast, size, p),
+        .None => {},
+    }
+    let iw = size.inner_width()
+    let ch = size.content_height()
+    let rows: Vec<str> = Vec.new()
+    rows.push(render_tab_bar(state, iw))
+    rows.push(paint(p, .Border, repeat_char("─", iw)))
+    let content = match state.view {
+        .Home => render_home_view(state, iw, ch),
+        .Chat => render_chat_view(state, iw, ch),
+        .Projects => render_projects_view(state, iw, ch),
+        .Sessions => render_sessions_view(state, iw, ch),
+        .Logs => render_logs_view(state, iw, ch),
+        .Settings => render_settings_view(state, iw, ch),
+    }
+    let ci: u64 = 0u64
+    loop {
+        if ci >= ch { break }
+        rows.push(if ci < content.len() { content[ci].clone() } else { "" })
+        ci = ci + 1u64
+    }
+    rows.push("")
+    rows.push(render_status_bar(state, iw))
+    wrap_frame(rows, size, p)
+}
+
+pub fn render_parked(frame: str, size: Size, state: TuiState, last_painted: Option<Size>) -> (str, Option<Size>) {
+    let show_cursor = state.overlay is .None && state.view == .Chat && state.mode == .Insert
+    let settled = if last_painted == .Some(size) { frame.clone() } else { "\x1b[2J${frame}" }
+    if !show_cursor {
+        return ("${settled}\x1b[?25l", .Some(size))
+    }
+    // Mirror render_chat_view geometry so the terminal cursor tracks wrapped multi-line input.
+    let iw = size.inner_width()
+    let ch = size.content_height()
+    let inset = chrome_inset(iw)
+    let inner_w = if iw > inset * 2u64 { iw - inset * 2u64 } else { 1u64 }
+    let max_input_rows: u64 = if ch >= 18u64 { 5u64 } else if ch >= 12u64 { 3u64 } else { 1u64 }
+    let (input_lines, cur_row, cur_col) = composer_wrap_and_cursor(state.editor.text, state.editor.cursor, inner_w, max_input_rows)
+    let (dropdown, drop_extra) = chat_dropdown_items(state, ch)
+    let drop_rows = if !dropdown.is_empty() {
+        dropdown.len() + if drop_extra > 0u64 { 1u64 } else { 0u64 }
+    } else {
+        let (mentions, men_extra) = chat_mention_items(state, ch)
+        mentions.len() + if men_extra > 0u64 { 1u64 } else { 0u64 }
+    }
+    let vpad = composer_vpad(ch)
+    // Content ends at row (size.rows - 3): above blank + status + bottom frame border.
+    let bottom_content_row = if size.rows > 3u64 { size.rows - 3u64 } else { 1u64 }
+    // Below input block: bottom vpad + drop_rows + 1 mode line row.
+    let below_input = vpad + drop_rows + 1u64
+    let input_bottom_row = if bottom_content_row > below_input { bottom_content_row - below_input } else { 1u64 }
+    let input_top_row = if input_bottom_row + 1u64 > input_lines.len() { input_bottom_row + 1u64 - input_lines.len() } else { 1u64 }
+    let row = input_top_row + cur_row
+    // Outer border (1) + 1-based ANSI column (1) + inset + cursor col.
+    let col = 2u64 + inset + cur_col
+    let max_col = if size.cols > 1u64 { size.cols - 1u64 } else { 1u64 }
+    let clamped = if col > max_col { max_col } else { col }
+    ("${settled}\x1b[${row};${clamped}H\x1b[?25h", .Some(size))
+}

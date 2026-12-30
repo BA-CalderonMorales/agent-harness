@@ -1,0 +1,65 @@
+namespace agent_harness.tools
+
+test "read, write, edit, ls, glob, grep on MemFs" {
+    provide { std.sys.MemFs } {
+        let w = tool_write("/ws", "{\"file_path\":\"sub/hello.txt\",\"content\":\"alpha\\nbeta\\ngamma\\n\"}")?
+        assert w.content.contains("wrote sub/hello.txt")
+
+        let r = tool_read("/ws", "{\"file_path\":\"sub/hello.txt\",\"offset\":2,\"limit\":2}")?
+        assert r.content.contains("2| beta")
+        assert r.content.contains("3| gamma")
+        assert !r.content.contains("1| alpha")
+
+        let e = tool_edit("/ws", "{\"file_path\":\"sub/hello.txt\",\"old_string\":\"beta\",\"new_string\":\"BETA\"}")?
+        assert e.content.contains("1 replacement")
+        let r2 = tool_read("/ws", "{\"file_path\":\"sub/hello.txt\"}")?
+        assert r2.content.contains("BETA")
+
+        let miss = try tool_edit("/ws", "{\"file_path\":\"sub/hello.txt\",\"old_string\":\"nope\",\"new_string\":\"x\"}")
+        assert miss.is_err()
+
+        let ls_out = tool_ls("/ws", "{\"path\":\".\"}")?
+        assert ls_out.content.contains("sub/")
+
+        let g = tool_glob("/ws", "{\"pattern\":\"*.txt\"}")?
+        assert g.content.contains("hello.txt")
+
+        let gr = tool_grep("/ws", "{\"pattern\":\"BETA\"}")?
+        assert gr.content.contains("sub/hello.txt:2:")
+
+        let esc = try tool_read("/ws", "{\"file_path\":\"../../etc/passwd\"}")
+        assert esc.is_err()
+
+        let w2 = tool_write("/ws", "{\"path\":\"tmp_del.txt\",\"content\":\"bye\"}")?
+        assert w2.content.contains("tmp_del.txt")
+        let e2 = tool_edit("/ws", "{\"path\":\"tmp_del.txt\",\"old_text\":\"bye\",\"new_text\":\"gone\"}")?
+        assert e2.content.contains("1 replacement")
+        let d_ok = tool_delete("/ws", "{\"file_path\":\"tmp_del.txt\"}")?
+        assert d_ok.content.contains("deleted tmp_del.txt")
+        let d_miss = try tool_delete("/ws", "{\"file_path\":\"tmp_del.txt\"}")
+        assert d_miss.is_err()
+        let d_root = try tool_delete("/ws", "{\"file_path\":\".\"}")
+        assert d_root.is_err()
+        let d_esc = try tool_delete("/ws", "{\"file_path\":\"../../etc/passwd\"}")
+        assert d_esc.is_err()
+    }
+}
+
+test "todo_write updates checklist" {
+    let list: Vec<TodoItem> = Vec.new()
+    let out = tool_todo_write(mut list, "{\"todos\":[{\"text\":\"step 1\",\"status\":\"completed\"},{\"text\":\"step 2\",\"status\":\"in_progress\"}]}")?
+    assert list.len() == 2u64
+    assert out.content.contains("[x] step 1")
+    assert out.content.contains("[~] step 2")
+}
+
+test "bash runs command in workspace and reports exit status" {
+    provide { std.sys.Host } {
+        let ok = tool_bash(".", "{\"command\":\"echo hello_blood\"}")?
+        assert !ok.is_error
+        assert ok.content.contains("hello_blood")
+
+        let fail_r = tool_bash(".", "{\"command\":\"exit 3\"}")?
+        assert fail_r.is_error
+    }
+}

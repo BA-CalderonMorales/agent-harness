@@ -1,0 +1,160 @@
+namespace agent_harness.http
+
+test "parse_url extracts scheme host port and base path" {
+    let u1 = parse_url("http://127.0.0.1:8080/v1/")?
+    assert !u1.is_https
+    assert u1.host == "127.0.0.1"
+    assert u1.port == 8080u16
+    assert u1.base_path == "/v1"
+    assert join_endpoint_path(u1.base_path, "/models") == "/v1/models"
+
+    let u2 = parse_url("https://api.openai.com/v1")?
+    assert u2.is_https
+    assert u2.host == "api.openai.com"
+    assert u2.port == 443u16
+    assert u2.host_header == "api.openai.com"
+}
+
+test "parse_http_response decodes plain and chunked bodies" {
+    let plain = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello world"
+    let r1 = parse_http_response(plain)?
+    assert r1.status == 200u64
+    assert r1.body == "hello world"
+
+    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
+    let r2 = parse_http_response(chunked)?
+    assert r2.status == 200u64
+    assert r2.body == "hello world"
+}
+
+test "decode_models_json and decode_chat_response" {
+    let m_json = "{\"object\":\"list\",\"data\":[{\"id\":\"model-a\"},{\"id\":\"model-b\"}]}"
+    let ids = decode_models_json(m_json)?
+    assert ids.len() == 2u64
+    assert ids[0u64] == "model-a"
+    assert ids[1u64] == "model-b"
+
+    let c_json = "{\"id\":\"resp-1\",\"model\":\"model-a\",\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3},\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"OK\"}}]}"
+    let resp = decode_chat_response(c_json)?
+    assert resp.message.first_text() == "OK"
+    assert resp.usage.input_tokens == 7u64
+    assert resp.usage.output_tokens == 3u64
+}
+
+test "classify_http_error detects prompt_too_long" {
+    let e = classify_http_error(400u64, "{\"error\":\"maximum context length exceeded\"}")
+    assert e is .PromptTooLong { .. }
+    let e2 = classify_http_error(500u64, "server boom")
+    assert e2 is .Provider { .. }
+}
+
+test "encode_chat_request emits tool schemas and role tool messages" {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "read a.go"))
+    let use_blks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    use_blks.push(.ToolUse { id: "call_1", name: "read", input_json: "{\"file_path\":\"a.go\"}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: use_blks, timestamp: "", stop_reason: "tool_use", model: "" })
+    let res_blks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    res_blks.push(.ToolResult { tool_use_id: "call_1", content: "package main", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "u2", role: .User, content: res_blks, timestamp: "", stop_reason: "", model: "" })
+
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs,
+        system_prompt: "sys",
+        tools: agent_harness.tools.builtin_tool_specs(),
+        model: "m",
+        max_tokens: 256u64,
+        temperature: 0.0,
+        temperature_set: true,
+        reasoning_effort: "low",
+    }
+    let body = encode_chat_request_with_stream(req, true)
+    assert body.contains("\"stream\":true")
+    assert body.contains("\"tools\":[")
+    assert body.contains("\"tool_calls\":[")
+    assert body.contains("\"role\":\"tool\"")
+    assert body.contains("\"tool_call_id\":\"call_1\"")
+}
+
+test "decode_sse_body accumulates reasoning, content, and indexed tool calls" {
+    let lines: Vec<str> = Vec.new()
+    lines.push("data: {\"id\":\"c1\",\"model\":\"m1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"plan \"}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"file_path\\\":\"}}]}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"x.go\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":4}}")
+    lines.push("data: [DONE]")
+    let raw = "${std.text.join(lines, "\n")}\n"
+    let (resp, tds, rds) = decode_sse_body(raw)?
+    assert rds.len() == 1u64
+    assert tds.len() == 1u64
+    assert resp.message.first_text() == "hi "
+    assert resp.tool_uses.len() == 1u64
+    assert resp.tool_uses[0u64].name == "read"
+    assert resp.tool_uses[0u64].input_json == "{\"file_path\":\"x.go\"}"
+    assert resp.usage.input_tokens == 9u64
+    assert resp.usage.output_tokens == 4u64
+}
+
+test "incremental chunked decoder handles split boundaries" {
+    let dec = new_chunked_decoder()
+    let p1 = dec.push("5\r\nhel")?
+    assert p1 == "hel"
+    let p2 = dec.push("lo\r\n6\r\n world\r\n")?
+    assert p2 == "lo world"
+    assert !dec.done
+    let p3 = dec.push("0\r\n\r\n")?
+    assert p3 == ""
+    assert dec.done
+}
+
+test "incremental sse accumulator emits deltas per line" {
+    let acc = new_sse_accumulator()
+    let tds: Vec<str> = Vec.new()
+    let rds: Vec<str> = Vec.new()
+    acc.feed_line("data: {\"choices\":[{\"delta\":{\"reasoning\":\"think \"}}]}", mut tds, mut rds)?
+    assert rds.len() == 1u64
+    assert tds.is_empty()
+    acc.feed_line("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}", mut tds, mut rds)?
+    assert tds.len() == 1u64
+    acc.feed_line("data: [DONE]", mut tds, mut rds)?
+    assert acc.done
+    let resp = acc.finish()
+    assert resp.message.first_text() == "hi"
+}
+
+test "sse parses FLM decoding_speed_tps and llama.cpp timings.predicted_per_second" {
+    let raw = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":6,\"decoding_speed_tps\":20.23}}\ndata: [DONE]\n"
+    let (r1, _, _) = decode_sse_body(raw)?
+    assert r1.usage.decoding_tps_x10 == 202u64
+
+    let raw2 = "data: {\"choices\":[],\"timings\":{\"predicted_per_second\":44.81}}\ndata: [DONE]\n"
+    let (r2, _, _) = decode_sse_body(raw2)?
+    assert r2.usage.decoding_tps_x10 == 448u64
+}
+
+test "encode_chat_request always guarantees a valid Qwen3.5 user query" {
+    // Missing user query (e.g. legacy resumed [assistant, tool]) gets a synthetic user anchor.
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    let ab: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    ab.push(.ToolUse { id: "c1", name: "read", input_json: "{}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "", role: .Assistant, content: ab })
+    let tb: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    tb.push(.ToolResult { tool_use_id: "c1", content: "ok", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "", role: .User, content: tb })
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs, system_prompt: "sys", tools: Vec.new(),
+        model: "qwen3.5-dflash2-4b-FLM", max_tokens: 64u64,
+    }
+    let body = encode_chat_request(req)
+    assert body.contains("\"role\":\"user\",\"content\":\"Continue from the prior tool context.\"")
+
+    // User message starting with <tool_response> is prefixed so Qwen3.5 doesn't skip it.
+    let msgs2: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs2.push(agent_harness.contracts.Message.text_msg(.User, "<tool_response>raw</tool_response>"))
+    let req2 = agent_harness.contracts.LlmRequest {
+        messages: msgs2, system_prompt: "sys", tools: Vec.new(),
+        model: "qwen3.5-dflash2-4b-FLM", max_tokens: 64u64,
+    }
+    let body2 = encode_chat_request(req2)
+    assert body2.contains("User message:\\n<tool_response>raw</tool_response>")
+}

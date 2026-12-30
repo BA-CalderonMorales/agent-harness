@@ -1,0 +1,246 @@
+namespace agent_harness.projects
+
+@derive(Eq, Show)
+pub struct Project {
+    pub id: str,
+    pub name: str,
+    pub description: str = "",
+    pub session_ids: Vec<str>,
+    pub created_at: str = "",
+    pub updated_at: str = "",
+}
+
+@derive(Eq, Show)
+pub struct ProjectStore {
+    pub projects: Vec<Project>,
+}
+
+pub fn empty_store() -> ProjectStore {
+    ProjectStore { projects: Vec.new() }
+}
+
+pub fn slugify_project_id(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let prev_dash = false
+    let i: u64 = 0u64
+    let n = name.len()
+    loop {
+        if i >= n { break }
+        let b = name.byte(i)
+        let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        let is_alnum = (lb >= 97u8 && lb <= 122u8) || (lb >= 48u8 && lb <= 57u8)
+        if is_alnum {
+            out.push_byte(lb)
+            prev_dash = false
+        } else if !prev_dash && out.len() > 0u64 {
+            out.push_byte(45u8)
+            prev_dash = true
+        }
+        i = i + 1u64
+    }
+    let s = try { out.to_str()? } catch { std.Malformed { .. } => "project" }
+    let end = s.len()
+    loop {
+        if end > 0u64 && s.byte(end - 1u64) == 45u8 { end = end - 1u64 } else { break }
+    }
+    let trimmed = s[0..end].clone()
+    if trimmed.is_empty() { "project" } else { trimmed }
+}
+
+priv fn eq_ci(a: str, b: str) -> bool {
+    agent_harness.permissions.eq_ignore_case(a.trim(), b.trim())
+}
+
+pub fn find_project_by_name_ci(store: ProjectStore, name: str) -> Option<Project> {
+    for p in store.projects {
+        if eq_ci(p.name, name) || eq_ci(p.id, name) {
+            return .Some(p.clone())
+        }
+    }
+    .None
+}
+
+pub fn project_for_session(store: ProjectStore, session_id: str) -> Option<Project> {
+    if session_id.is_empty() { return .None }
+    for p in store.projects {
+        for sid in p.session_ids {
+            if sid == session_id {
+                return .Some(p.clone())
+            }
+        }
+    }
+    .None
+}
+
+pub fn total_organized_chats(store: ProjectStore) -> u64 {
+    let total: u64 = 0u64
+    for p in store.projects {
+        total = total + p.session_ids.len()
+    }
+    total
+}
+
+pub fn create_project(
+    mut store: ProjectStore,
+    raw_name: str,
+    description: str,
+    now: str,
+) -> Result<Project, str> {
+    let name = raw_name.trim()
+    if name.is_empty() {
+        return .Err("project name cannot be empty")
+    }
+    if find_project_by_name_ci(store, name).is_some() {
+        return .Err("project '${name}' already exists")
+    }
+    let base_id = slugify_project_id(name)
+    let id = base_id.clone()
+    let suffix: u64 = 2u64
+    loop {
+        let taken = false
+        for p in store.projects {
+            if p.id == id { taken = true; break }
+        }
+        if !taken { break }
+        id = "${base_id}-${suffix}"
+        suffix = suffix + 1u64
+    }
+    let proj = Project {
+        id,
+        name: name.clone(),
+        description: description.trim(),
+        session_ids: Vec.new(),
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    }
+    store.projects.push(proj.clone())
+    .Ok(proj)
+}
+
+pub fn rename_project(
+    mut store: ProjectStore,
+    project_id: str,
+    raw_new_name: str,
+    now: str,
+) -> Result<(), str> {
+    let name = raw_new_name.trim()
+    if name.is_empty() {
+        return .Err("project name cannot be empty")
+    }
+    let target_idx: Option<u64> = .None
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        let p = store.projects[i]
+        if p.id == project_id {
+            target_idx = .Some(i)
+        } else if eq_ci(p.name, name) {
+            return .Err("project '${name}' already exists")
+        }
+        i = i + 1u64
+    }
+    if target_idx is .Some(idx) {
+        let p = store.projects[idx].clone()
+        p.name = name.clone()
+        p.updated_at = now.clone()
+        let _ = try { std.Vec.replace(mut store.projects, idx, p)?; () } catch { std.NotFound => () }
+        return .Ok(())
+    }
+    .Err("project not found")
+}
+
+pub fn update_project_description(
+    mut store: ProjectStore,
+    project_id: str,
+    raw_desc: str,
+    now: str,
+) -> Result<(), str> {
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        if store.projects[i].id == project_id {
+            let p = store.projects[i].clone()
+            p.description = raw_desc.trim()
+            p.updated_at = now.clone()
+            let _ = try { std.Vec.replace(mut store.projects, i, p)?; () } catch { std.NotFound => () }
+            return .Ok(())
+        }
+        i = i + 1u64
+    }
+    .Err("project not found")
+}
+
+pub fn delete_project(mut store: ProjectStore, project_id: str) -> bool {
+    let kept: Vec<Project> = Vec.new()
+    let removed = false
+    for p in store.projects {
+        if p.id == project_id {
+            removed = true
+        } else {
+            kept.push(p.clone())
+        }
+    }
+    store.projects = kept
+    removed
+}
+
+pub fn assign_session(mut store: ProjectStore, project_id: str, session_id: str, now: str) -> bool {
+    if session_id.is_empty() { return false }
+    let found = false
+    for p in store.projects {
+        if p.id == project_id { found = true; break }
+    }
+    if !found { return false }
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        let p = store.projects[i].clone()
+        let filtered: Vec<str> = Vec.new()
+        let changed = false
+        for sid in p.session_ids {
+            if sid == session_id {
+                changed = true
+            } else {
+                filtered.push(sid.clone())
+            }
+        }
+        if p.id == project_id {
+            filtered.push(session_id.clone())
+            p.session_ids = filtered
+            p.updated_at = now.clone()
+            let _ = try { std.Vec.replace(mut store.projects, i, p)?; () } catch { std.NotFound => () }
+        } else if changed {
+            p.session_ids = filtered
+            p.updated_at = now.clone()
+            let _ = try { std.Vec.replace(mut store.projects, i, p)?; () } catch { std.NotFound => () }
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn unassign_session(mut store: ProjectStore, session_id: str) -> bool {
+    if session_id.is_empty() { return false }
+    let removed = false
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        let p = store.projects[i].clone()
+        let filtered: Vec<str> = Vec.new()
+        let changed = false
+        for sid in p.session_ids {
+            if sid == session_id {
+                changed = true
+                removed = true
+            } else {
+                filtered.push(sid.clone())
+            }
+        }
+        if changed {
+            p.session_ids = filtered
+            let _ = try { std.Vec.replace(mut store.projects, i, p)?; () } catch { std.NotFound => () }
+        }
+        i = i + 1u64
+    }
+    removed
+}
