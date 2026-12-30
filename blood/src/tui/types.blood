@@ -228,6 +228,7 @@ pub struct TuiState {
     pub projects_delete_confirm: Option<u64> = .None,
     pub cwd: str,
     pub git_branch: str,
+    pub git_dirty_count: u64 = 0u64,
     pub provider_health: str,
     pub session: agent_harness.state.Session,
     pub saved_sessions: Vec<SessionListItem>,

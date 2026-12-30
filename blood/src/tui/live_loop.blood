@@ -265,9 +265,9 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
 
     let tools = if state.agent_mode == .Chat { Vec.new() } else { agent_harness.tools.builtin_tool_specs() }
     let sys_prompt = if state.agent_mode == .Plan {
-        "You are a concise, accurate coding assistant in PLAN (read-only) mode in workspace ${state.cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
+        "You are a concise, accurate coding assistant in PLAN (read-only) mode inside workspace ${state.cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
     } else {
-        "You are a concise, accurate coding assistant working in workspace ${state.cwd}. Use tools directly when inspecting or modifying files."
+        "You are a concise, accurate coding assistant already inside workspace ${state.cwd} (no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git."
     }
     let params = agent_harness.loop.QueryParams {
         messages: state.session.messages.clone(),
@@ -358,4 +358,5 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     }
     save_active_session(mut state, false)
     refresh_saved_sessions(mut state)
+    state.git_dirty_count = agent_harness.commands.git_dirty_count(state.cwd)
 }

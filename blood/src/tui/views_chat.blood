@@ -50,8 +50,8 @@ pub fn render_chat_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
     let body_h = if height > reserved { height - reserved } else { 1u64 }
 
     if show_header {
-        let model_sub = paint(p, .Muted, short_model_name(state.cfg.model))
-        out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Chat")}  ${model_sub}", width))
+        let proj_badge = match agent_harness.projects.project_for_session(state.projects, state.session.id) { .Some(pr) => "  ${paint(p, .Info, "[${pr.name}]")}", .None => "" }
+        out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Chat")}  ${paint(p, .Muted, short_model_name(state.cfg.model))}${proj_badge}", width))
         out.push("")
     }
 
@@ -251,6 +251,11 @@ priv fn build_transcript_lines(state: TuiState, inner_w: u64, pad: str) -> Vec<s
                 out.push("")
                 in_agent_turn = false
             }
+        } else if item.who == "diff" {
+            if in_agent_turn { out.push(""); in_agent_turn = false }
+            out.push("${pad}${paint(p, .BoldText, "git diff")}")
+            push_markdown_lines(mut out, item.text, inner_w, pad, "", p)
+            out.push("")
         } else {
             if in_agent_turn { out.push(""); in_agent_turn = false }
             for ln in wrap_plain_lines(item.text, inner_w) {

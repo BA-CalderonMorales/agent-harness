@@ -31,6 +31,53 @@ pub fn git_diff_summary(cwd: str) -> str needs { std.sys.Process } {
     if txt.is_empty() { "working tree clean" } else { txt }
 }
 
+pub fn git_dirty_count(cwd: str) -> u64 needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, cwd)
+    std.sys.arg(mut cmd, "status")
+    std.sys.arg(mut cmd, "--porcelain")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return 0u64,
+    }
+    let count: u64 = 0u64
+    for ln in out.stdout.lines() {
+        if !ln.trim().is_empty() { count = count + 1u64 }
+    }
+    count
+}
+
+pub fn git_diff_preview(cwd: str, max_lines: u64) -> str needs { std.sys.Process } {
+    let stat = git_diff_summary(cwd)
+    if stat == "working tree clean" || stat == "git diff unavailable" {
+        return stat
+    }
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, cwd)
+    std.sys.arg(mut cmd, "diff")
+    std.sys.arg(mut cmd, "--unified=2")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return stat,
+    }
+    let lines = out.stdout.lines()
+    let capped: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= lines.len() || i >= max_lines { break }
+        capped.push(lines[i].clone())
+        i = i + 1u64
+    }
+    if lines.len() > max_lines {
+        capped.push("... (${lines.len() - max_lines} more lines omitted)")
+    }
+    "${stat}\n```diff\n${std.text.join(capped, "\n")}\n```"
+}
+
 pub fn git_commit(cwd: str, message: str) -> str needs { std.sys.Process } fails { agent_harness.contracts.HarnessError } {
     if message.trim().is_empty() {
         fail agent_harness.contracts.harness_err("usage: /commit <message>")

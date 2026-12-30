@@ -61,6 +61,18 @@ pub fn open_project_picker_for_current(mut state: TuiState) {
             target_label: s.id.clone(),
             selected: 0u64,
         }
+        return
+    }
+    if state.view == .Chat {
+        if state.session.id.is_empty() {
+            flash(mut state, "send a message first to assign this chat", "info")
+            return
+        }
+        state.overlay = .ProjectPicker {
+            target_session_id: state.session.id.clone(),
+            target_label: extract_session_title(state.session),
+            selected: 0u64,
+        }
     }
 }
 

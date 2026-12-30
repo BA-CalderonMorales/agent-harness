@@ -267,3 +267,41 @@ test "@file mention picker ranks, completes, and guards path traversal" {
         assert attached.contains("# Demo")
     }
 }
+
+test "Unicode Markdown tables, lists, blockquotes, diff colors, and [/] stepper" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 30u64 })
+    switch_view(mut st, .Chat)
+    let md = "| File | Purpose |\n|---|---|\n| `calc.py` | Math **ops** |\n\n> quoted note\n- first item\n1. step one\n---"
+    st.transcript.push(TranscriptItem { who: "you", text: "summarize" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: md })
+    st.transcript.push(TranscriptItem { who: "diff", text: "```diff\n@@ -1,1 +1,1 @@\n-return a - b\n+return a + b\n```" })
+    let f = render_frame(st, Size { cols: 90u64, rows: 30u64 })
+    assert f.contains("┌─")
+    assert f.contains("┬")
+    assert f.contains("├")
+    assert f.contains("└")
+    assert f.contains("calc.py")
+    assert f.contains("▎ quoted note")
+    assert f.contains("• first item")
+    assert f.contains("1. step one")
+    assert f.contains("┌─ diff")
+    assert f.contains("+return a + b")
+
+    // [/] cycles expandable tool items & m opens ProjectPicker in Chat.
+    st.transcript.push(TranscriptItem { who: "tool", text: "out1", is_tool: true, tool_name: "read", tool_status: "ok" })
+    st.transcript.push(TranscriptItem { who: "tool", text: "out2", is_tool: true, tool_name: "edit", tool_status: "ok" })
+    st.mode = .Normal
+    let _ = step_key(mut st, .Char { text: "[" })
+    assert st.expanded_item_idx == .Some(4u64)
+    assert st.status_flash.contains("2/2")
+    let _ = step_key(mut st, .Char { text: "[" })
+    assert st.expanded_item_idx == .Some(3u64)
+    assert st.status_flash.contains("1/2")
+    let _ = step_key(mut st, .Char { text: "]" })
+    assert st.expanded_item_idx == .Some(4u64)
+
+    st.session.id = "chat-active-1"
+    let _ = step_key(mut st, .Char { text: "m" })
+    assert st.overlay is .ProjectPicker { .. }
+}

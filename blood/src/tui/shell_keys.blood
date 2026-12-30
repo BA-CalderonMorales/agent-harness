@@ -198,10 +198,12 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                 }
             },
             "m" => {
-                if state.view == .Home || state.view == .Sessions {
+                if state.view == .Home || state.view == .Sessions || state.view == .Chat {
                     open_project_picker_for_current(mut state)
                 }
             },
+            "[" => { if state.view == .Chat { cycle_expandable_item(mut state, false) } },
+            "]" => { if state.view == .Chat { cycle_expandable_item(mut state, true) } },
             "p" => {
                 if state.view == .Home {
                     state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
@@ -236,17 +238,50 @@ priv fn toggle_latest_expandable(mut state: TuiState) {
         state.expanded_item_idx = .None
         return
     }
-    let i = state.transcript.len()
+    let idxs = expandable_item_indices(state.transcript)
+    if idxs.is_empty() {
+        flash(mut state, "nothing expandable in transcript", "info")
+        return
+    }
+    let last = idxs[idxs.len() - 1u64]
+    state.expanded_item_idx = .Some(last)
+    flash(mut state, "inspecting ${idxs.len()}/${idxs.len()} · [ / ] prev/next · esc close", "info")
+}
+
+priv fn expandable_item_indices(transcript: Vec<TranscriptItem>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let i: u64 = 0u64
     loop {
-        if i == 0u64 { break }
-        i = i - 1u64
-        let item = state.transcript[i]
-        if item.is_tool || !item.reasoning.is_empty() {
-            state.expanded_item_idx = .Some(i)
-            return
+        if i >= transcript.len() { break }
+        let it = transcript[i]
+        if it.is_tool || !it.reasoning.is_empty() { out.push(i) }
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn cycle_expandable_item(mut state: TuiState, forward: bool) {
+    let idxs = expandable_item_indices(state.transcript)
+    if idxs.is_empty() {
+        flash(mut state, "nothing expandable in transcript", "info")
+        return
+    }
+    let pos: u64 = idxs.len() - 1u64
+    if state.expanded_item_idx is .Some(cur) {
+        let k: u64 = 0u64
+        loop {
+            if k >= idxs.len() { break }
+            if idxs[k] == cur {
+                pos = if forward { (k + 1u64) % idxs.len() }
+                    else if k == 0u64 { idxs.len() - 1u64 }
+                    else { k - 1u64 }
+                break
+            }
+            k = k + 1u64
         }
     }
-    flash(mut state, "nothing expandable in transcript", "info")
+    state.expanded_item_idx = .Some(idxs[pos])
+    flash(mut state, "inspecting ${pos + 1u64}/${idxs.len()} · [ / ] prev/next · esc close", "info")
 }
 
 priv fn handle_normal_move(mut state: TuiState, down: bool) {

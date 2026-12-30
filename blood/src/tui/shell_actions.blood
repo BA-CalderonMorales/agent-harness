@@ -158,9 +158,10 @@ priv fn handle_host_slash(mut state: TuiState, raw: str) needs { std.sys.Host } 
     }
     if input == "/diff" {
         switch_view(mut state, .Chat)
-        let summary = agent_harness.commands.git_diff_summary(state.cwd)
-        state.transcript.push(TranscriptItem { who: "system", text: "git diff --stat\n${summary}" })
-        flash(mut state, "diff updated", "info")
+        let preview = agent_harness.commands.git_diff_preview(state.cwd, 60u64)
+        state.git_dirty_count = agent_harness.commands.git_dirty_count(state.cwd)
+        state.transcript.push(TranscriptItem { who: "diff", text: preview })
+        flash(mut state, if state.git_dirty_count == 0u64 { "working tree clean" } else { "${state.git_dirty_count} changed file(s)" }, "info")
         return
     }
     if input == "/commit" {
@@ -178,6 +179,7 @@ priv fn handle_host_slash(mut state: TuiState, raw: str) needs { std.sys.Host } 
         match res {
             .Ok(out) => {
                 state.git_branch = agent_harness.commands.git_branch(state.cwd) ?? state.git_branch
+                state.git_dirty_count = agent_harness.commands.git_dirty_count(state.cwd)
                 state.transcript.push(TranscriptItem { who: "system", text: out })
                 flash(mut state, "committed changes", "success")
             },

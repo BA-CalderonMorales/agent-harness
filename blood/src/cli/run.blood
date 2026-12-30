@@ -61,7 +61,12 @@ priv fn short_tool_arg(input_json: str) -> str {
     if s.len() > 64u64 { "${s[0..61u64]}..." } else { s }
 }
 
-layer HeadlessEventSink(stream_stdout: bool, printed: std.sync.Shared<std.sync.Mutex<u64>>): agent_harness.contracts.EventSink needs { std.sys.Stdio } {
+struct StreamPrintState {
+    bytes: u64 = 0u64,
+    ends_with_nl: bool = true,
+}
+
+layer HeadlessEventSink(stream_stdout: bool, printed: std.sync.Shared<std.sync.Mutex<StreamPrintState>>): agent_harness.contracts.EventSink needs { std.sys.Stdio } {
     fn emit(ev: agent_harness.contracts.StreamEvent) {
         match ev {
             .TextDelta { delta } => {
@@ -69,11 +74,23 @@ layer HeadlessEventSink(stream_stdout: bool, printed: std.sync.Shared<std.sync.M
                     let clean = sanitize_terminal_text(delta)
                     if !clean.is_empty() {
                         write_stdout(clean)
-                        printed.with_mutex { mut n => n = n + clean.len() }
+                        let nl = clean.ends_with("\n")
+                        printed.with_mutex { mut st =>
+                            st.bytes = st.bytes + clean.len()
+                            st.ends_with_nl = nl
+                        }
                     }
                 }
             },
             .ToolStart { name, input_json, .. } => {
+                if stream_stdout {
+                    let need_nl = printed.with_mutex { mut st =>
+                        let need = st.bytes > 0u64 && !st.ends_with_nl
+                        if need { st.ends_with_nl = true }
+                        need
+                    }
+                    if need_nl { write_stdout("\n") }
+                }
                 let arg = short_tool_arg(input_json)
                 if arg.is_empty() { write_stderr("→ ${name}") }
                 else { write_stderr("→ ${name} ${arg}") }
@@ -134,9 +151,9 @@ pub fn run_agent_headless(
         }
     }
     let sys_prompt = if yes {
-        "You are a concise coding assistant running headlessly in workspace ${cwd}. Use tools directly to complete the task, then report the outcome briefly."
+        "You are a concise coding assistant running headlessly inside workspace ${cwd} (already your working directory; no need to prefix bash commands with cd). Prefer read/grep/glob/edit/write over bash for file inspection and edits; use bash for tests, builds, and git. Complete the task and summarize clearly."
     } else {
-        "You are a concise coding assistant running headlessly in read-only PLAN mode in workspace ${cwd}. Writes, edits, deletes, and bash are disabled — use read, ls, glob, and grep to inspect, then answer clearly."
+        "You are a concise coding assistant running headlessly in read-only PLAN mode inside workspace ${cwd}. Writes, edits, deletes, and bash are disabled — use read, ls, glob, and grep to inspect, then answer clearly."
     }
     let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
     msgs.push(agent_harness.contracts.Message.text_msg(.User, p))
@@ -156,7 +173,7 @@ pub fn run_agent_headless(
     }
     let approval_state = agent_harness.permissions.new_approval_state(if yes { .Yolo } else { .Interactive })
     let todo_shared = std.sync.Shared.new_mutex(Vec.new())
-    let printed = std.sync.Shared.new_mutex(0u64)
+    let printed = std.sync.Shared.new_mutex(StreamPrintState {})
     let base_url = cfg.endpoint_url.clone()
     let api_key = cfg.api_key.clone()
     let timeout = cfg.http_timeout_secs
@@ -170,7 +187,7 @@ pub fn run_agent_headless(
     } {
         agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut approval_state)
     }
-    let n_printed = printed.with_mutex { mut n => n }
+    let n_printed = printed.with_mutex { mut st => st.bytes }
     std.sync.Shared.release_mutex(move printed)
     std.sync.Shared.release_mutex(move todo_shared)
 
