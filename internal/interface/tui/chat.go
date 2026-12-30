@@ -73,6 +73,7 @@ type ChatMessage struct {
 	ToolInputJSON   string        // Full tool input as JSON, for the expandable detail view
 	ReasoningText   string        // Model reasoning for this message (in-memory only, never persisted)
 	ResponseTime    time.Duration // Time taken to generate this response
+	DecodeTPS       float64       // Decode speed in tokens/sec when reported or estimated
 	StreamedChunks  int           // Token chunks streamed for this response
 	Thinking        bool          // In-progress response (drives the live spinner header)
 	Turn            int           // Agent turn that produced this message (tool-run grouping key)

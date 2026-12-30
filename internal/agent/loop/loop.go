@@ -47,6 +47,9 @@ func (l *Loop) addUsage(usage types.TokenUsage) {
 	l.LastUsage.OutputTokens += usage.OutputTokens
 	l.LastUsage.CacheCreationInputTokens += usage.CacheCreationInputTokens
 	l.LastUsage.CacheReadInputTokens += usage.CacheReadInputTokens
+	if usage.DecodeTPS > 0 {
+		l.LastUsage.DecodeTPS = usage.DecodeTPS
+	}
 	l.mu.Unlock()
 }
 

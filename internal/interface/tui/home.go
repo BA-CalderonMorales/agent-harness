@@ -47,6 +47,7 @@ type HomeModel struct {
 	permissionMode  string
 	persona         string
 	estimatedTokens int
+	lastDecodeTPS   float64
 	setupRequired   bool
 	machine         string
 	unreadableCount int
@@ -149,6 +150,13 @@ func (m *HomeModel) SetStatus(model, permissionMode, persona string, estimatedTo
 	m.permissionMode = permissionMode
 	m.persona = persona
 	m.estimatedTokens = estimatedTokens
+}
+
+// SetLastDecodeTPS records the latest turn's decode throughput for display on Home.
+func (m *HomeModel) SetLastDecodeTPS(tps float64) {
+	if tps > 0 {
+		m.lastDecodeTPS = tps
+	}
 }
 
 // SetSetupRequired shows the setup banner when the provider probe reports

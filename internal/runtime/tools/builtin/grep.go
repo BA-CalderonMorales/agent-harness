@@ -49,7 +49,7 @@ var GrepTool = tools.NewTool(tools.Tool{
 		IsSearchOrReadCommand: func(map[string]any) tools.SearchReadFlags { return tools.SearchReadFlags{IsSearch: true} },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		if getString(input, "pattern") == "" || getString(input, "path") == "" {
+		if tools.SanitizeLLMToolArg(getString(input, "pattern")) == "" || tools.SanitizeLLMToolArg(getString(input, "path")) == "" {
 			return tools.ValidationResult{Valid: false, Message: "pattern and path are required"}
 		}
 		return tools.ValidationResult{Valid: true}
@@ -58,9 +58,9 @@ var GrepTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		pattern := getString(input, "pattern")
-		searchPath := getString(input, "path")
-		include := getString(input, "include")
+		pattern := tools.SanitizeLLMToolArg(getString(input, "pattern"))
+		searchPath := tools.SanitizeLLMToolArg(getString(input, "path"))
+		include := tools.SanitizeLLMToolArg(getString(input, "include"))
 
 		re, err := regexp.Compile(pattern)
 		if err != nil {

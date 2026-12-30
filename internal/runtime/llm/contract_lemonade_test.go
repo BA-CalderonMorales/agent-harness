@@ -24,7 +24,7 @@ func TestLemonadeStreamContracts(t *testing.T) {
 				stop: &types.LLMMessageStop{
 					StopReason: "stop",
 					Model:      "qwen3.5:9b",
-					Usage:      types.TokenUsage{InputTokens: 13, OutputTokens: 2},
+					Usage:      types.TokenUsage{InputTokens: 13, OutputTokens: 2, DecodeTPS: 5.530621669528763},
 				},
 			},
 		},
@@ -42,7 +42,7 @@ func TestLemonadeStreamContracts(t *testing.T) {
 				stop: &types.LLMMessageStop{
 					StopReason: "tool_calls",
 					Model:      "qwen3.5:9b",
-					Usage:      types.TokenUsage{InputTokens: 282, OutputTokens: 26},
+					Usage:      types.TokenUsage{InputTokens: 282, OutputTokens: 26, DecodeTPS: 10.22424522458931},
 				},
 			},
 		},

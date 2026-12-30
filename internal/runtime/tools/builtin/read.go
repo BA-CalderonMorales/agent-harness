@@ -48,7 +48,7 @@ var FileReadTool = tools.NewTool(tools.Tool{
 		IsSearchOrReadCommand: func(map[string]any) tools.SearchReadFlags { return tools.SearchReadFlags{IsRead: true} },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return tools.ValidationResult{Valid: false, Message: "file_path is required"}
 		}
@@ -70,7 +70,7 @@ var FileReadTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		path = resolveScreenshotPath(path)
 
 		offset := getInt(input, "offset")
@@ -150,7 +150,7 @@ var FileReadTool = tools.NewTool(tools.Tool{
 	},
 	UserFacingName: func(map[string]any) string { return "Read" },
 	GetActivityDescription: func(input map[string]any) string {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return "Reading file"
 		}
@@ -165,7 +165,7 @@ var FileReadTool = tools.NewTool(tools.Tool{
 		return fmt.Sprintf("Reading %s", filename)
 	},
 	GetToolUseSummary: func(input map[string]any) string {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return ""
 		}

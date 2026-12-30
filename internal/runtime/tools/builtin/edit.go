@@ -34,7 +34,7 @@ var FileEditTool = tools.NewTool(tools.Tool{
 		InterruptBehavior: func() string { return "cancel" }, // Edits can be cancelled
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		oldStr := getString(input, "old_string")
 		if path == "" || oldStr == "" {
 			return tools.ValidationResult{Valid: false, Message: "file_path and old_string are required"}
@@ -52,7 +52,7 @@ var FileEditTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		oldStr := getString(input, "old_string")
 		newStr, inputErr := requiredStringArgument(input, "new_string", "edit")
 		if inputErr != nil {

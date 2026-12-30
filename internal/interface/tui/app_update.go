@@ -118,6 +118,9 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		AgentStartMsg, AgentChunkMsg, AgentToolStartMsg, AgentToolDoneMsg, AgentDoneMsg, AgentErrorMsg, AgentConnectingMsg,
 		AgentThinkingMsg, AgentSystemNoteMsg:
 		a.observeReply(msg)
+		if done, ok := msg.(AgentDoneMsg); ok && done.DecodeTPS > 0 {
+			a.homeModel.SetLastDecodeTPS(done.DecodeTPS)
+		}
 		if chatModel, cmd := a.chatModel.Update(msg); chatModel != nil {
 			if m, ok := chatModel.(ChatModel); ok {
 				a.chatModel = m

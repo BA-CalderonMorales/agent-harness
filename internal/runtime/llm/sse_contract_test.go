@@ -360,3 +360,35 @@ func TestReadSSEIgnoresNvidiaReasoningContent(t *testing.T) {
 		t.Errorf("usage = %#v, want %#v", got.stops[0].Usage, wantUsage)
 	}
 }
+
+func TestReadSSEExtractsDecodeTPSFromLemonadeAndLlamaCpp(t *testing.T) {
+	raw, err := os.ReadFile("testdata/contracts/lemonade/stream-text.http")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	parts := strings.SplitN(string(raw), "\n\n", 2)
+	body := parts[0]
+	if len(parts) == 2 {
+		body = parts[1]
+	}
+	got := observeSSEEvents(collectSSEEvents(t, context.Background(), io.NopCloser(strings.NewReader(body))))
+	if len(got.errors) != 0 || len(got.stops) != 1 {
+		t.Fatalf("errors=%v stops=%v", got.errors, got.stops)
+	}
+	if tps := got.stops[0].Usage.DecodeTPS; tps < 5.5 || tps > 5.6 {
+		t.Fatalf("lemonade DecodeTPS = %v, want ~5.53", tps)
+	}
+
+	llama := strings.Join([]string{
+		`data: {"id":"cmpl-1","choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":8},"timings":{"predicted_per_second":42.5}}`,
+		`data: [DONE]`,
+		``,
+	}, "\n")
+	got2 := observeSSEEvents(collectSSEEvents(t, context.Background(), io.NopCloser(strings.NewReader(llama))))
+	if len(got2.errors) != 0 || len(got2.stops) != 1 {
+		t.Fatalf("llama errors=%v stops=%v", got2.errors, got2.stops)
+	}
+	if tps := got2.stops[0].Usage.DecodeTPS; tps != 42.5 {
+		t.Fatalf("llama DecodeTPS = %v, want 42.5", tps)
+	}
+}

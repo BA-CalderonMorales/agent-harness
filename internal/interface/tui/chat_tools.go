@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -172,7 +173,7 @@ func (m *ChatModel) formatToolContentAt(width int, toolDisplayName, command stri
 
 	// A summary occupies one row even when the underlying command is
 	// multiline. The expanded record retains the original input.
-	detail := strings.Join(strings.Fields(command), " ")
+	detail := strings.Join(strings.Fields(tools.SanitizeLLMToolArg(command)), " ")
 	if width < 12 {
 		return ansi.Truncate(glyph+" "+detail, max(0, width), "…")
 	}
@@ -238,42 +239,42 @@ func (m *ChatModel) extractCommandFromToolInput(toolName string, input map[strin
 	case "bash", "BashTool":
 		if cmd, ok := input["command"].(string); ok && cmd != "" {
 			// Truncate long commands for display
-			return m.truncateCommand(cmd, 60)
+			return m.truncateCommand(tools.SanitizeLLMToolArg(cmd), 60)
 		}
 	case "ls", "ls_recursive", "list_files", "LsTool":
 		if path, ok := input["path"].(string); ok && path != "" {
-			return fmt.Sprintf("ls %s", path)
+			return fmt.Sprintf("ls %s", tools.SanitizeLLMToolArg(path))
 		}
 		if cmd, ok := input["command"].(string); ok && cmd != "" {
-			return m.truncateCommand(cmd, 60)
+			return m.truncateCommand(tools.SanitizeLLMToolArg(cmd), 60)
 		}
 	case "read", "ReadTool":
 		if path, ok := input["path"].(string); ok && path != "" {
-			return fmt.Sprintf("cat %s", path)
+			return fmt.Sprintf("cat %s", tools.SanitizeLLMToolArg(path))
 		}
 	case "write", "WriteTool":
 		if path, ok := input["path"].(string); ok && path != "" {
-			return fmt.Sprintf("write %s", path)
+			return fmt.Sprintf("write %s", tools.SanitizeLLMToolArg(path))
 		}
 	case "edit", "EditTool":
 		if path, ok := input["path"].(string); ok && path != "" {
-			return fmt.Sprintf("update %s", path)
+			return fmt.Sprintf("update %s", tools.SanitizeLLMToolArg(path))
 		}
 	case "glob", "GlobTool":
 		if pattern, ok := input["pattern"].(string); ok && pattern != "" {
-			return fmt.Sprintf("find %s", pattern)
+			return fmt.Sprintf("find %s", tools.SanitizeLLMToolArg(pattern))
 		}
 	case "grep", "GrepTool":
 		if pattern, ok := input["pattern"].(string); ok && pattern != "" {
-			return fmt.Sprintf("grep '%s'", pattern)
+			return fmt.Sprintf("grep '%s'", tools.SanitizeLLMToolArg(pattern))
 		}
 	case "webfetch", "WebFetchTool":
 		if url, ok := input["url"].(string); ok && url != "" {
-			return fmt.Sprintf("fetch %s", m.truncateCommand(url, 40))
+			return fmt.Sprintf("fetch %s", m.truncateCommand(tools.SanitizeLLMToolArg(url), 40))
 		}
 	case "websearch", "WebSearchTool":
 		if query, ok := input["query"].(string); ok && query != "" {
-			return fmt.Sprintf("search '%s'", m.truncateCommand(query, 40))
+			return fmt.Sprintf("search '%s'", m.truncateCommand(tools.SanitizeLLMToolArg(query), 40))
 		}
 	case "ask", "ask_user_question", "AskTool":
 		if question, ok := input["question"].(string); ok && question != "" {

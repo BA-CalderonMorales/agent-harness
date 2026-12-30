@@ -375,6 +375,9 @@ func (m *HomeModel) renderProjectCard(width int) string {
 	} else {
 		writeField("Git", "not a repository")
 	}
+	if m.lastDecodeTPS > 0 {
+		writeField("Last speed", fmt.Sprintf("%.1f tok/s", m.lastDecodeTPS))
+	}
 
 	b.WriteString("\n")
 	return b.String()

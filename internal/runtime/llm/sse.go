@@ -70,17 +70,23 @@ func (c *HTTPClient) readSSE(ctx context.Context, body io.ReadCloser, out chan<-
 		FinishReason *string `json:"finish_reason"`
 	}
 	type streamUsage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
+		PromptTokens     int     `json:"prompt_tokens"`
+		CompletionTokens int     `json:"completion_tokens"`
+		DecodingSpeedTPS float64 `json:"decoding_speed_tps"`
+		DecodingDuration float64 `json:"decoding_duration"`
 		PromptDetails    struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
+	}
+	type streamTimings struct {
+		PredictedPerSecond float64 `json:"predicted_per_second"`
 	}
 	type streamChunk struct {
 		ID      string         `json:"id"`
 		Model   string         `json:"model"`
 		Choices []streamChoice `json:"choices"`
 		Usage   *streamUsage   `json:"usage"`
+		Timings *streamTimings `json:"timings"`
 		// OpenRouter reports a mid-stream rate limit as an error object
 		// plus finish_reason "error", after the HTTP 200 was already
 		// sent. Ignoring it turned a rate limit into an empty response.
@@ -231,6 +237,14 @@ func (c *HTTPClient) readSSE(ctx context.Context, body io.ReadCloser, out chan<-
 					usage.InputTokens = chunk.Usage.PromptTokens
 					usage.OutputTokens = chunk.Usage.CompletionTokens
 					usage.CacheReadInputTokens = chunk.Usage.PromptDetails.CachedTokens
+					if chunk.Usage.DecodingSpeedTPS > 0 {
+						usage.DecodeTPS = chunk.Usage.DecodingSpeedTPS
+					} else if chunk.Usage.CompletionTokens > 0 && chunk.Usage.DecodingDuration > 0 {
+						usage.DecodeTPS = float64(chunk.Usage.CompletionTokens) / chunk.Usage.DecodingDuration
+					}
+				}
+				if chunk.Timings != nil && chunk.Timings.PredictedPerSecond > 0 && usage.DecodeTPS == 0 {
+					usage.DecodeTPS = chunk.Timings.PredictedPerSecond
 				}
 
 				if len(chunk.Choices) > 0 {

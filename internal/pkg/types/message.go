@@ -81,6 +81,7 @@ type TokenUsage struct {
 	OutputTokens             int
 	CacheReadInputTokens     int
 	CacheCreationInputTokens int
+	DecodeTPS                float64 `json:",omitempty"`
 }
 
 // UnmarshalJSON restores concrete content block types from the persisted

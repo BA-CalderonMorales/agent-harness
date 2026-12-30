@@ -88,6 +88,8 @@ type AgentDoneMsg struct {
 	Target       ReplyTarget
 	FullResponse string
 	ToolCalls    int
+	OutputTokens int
+	DecodeTPS    float64
 	Timestamp    time.Time
 }
 

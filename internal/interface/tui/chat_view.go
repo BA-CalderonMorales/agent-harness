@@ -338,7 +338,11 @@ func (m ChatModel) renderAssistantHeader(msg ChatMessage) string {
 		tick := int(m.elapsed.Milliseconds() / 250)
 		header += HelpDimStyle.Render(" · ") + m.liveHeaderStatus(tick)
 	} else if msg.ResponseTime > 0 {
-		header += SuccessStyle.Render(fmt.Sprintf(" (%s)", formatElapsed(msg.ResponseTime)))
+		if msg.DecodeTPS > 0 {
+			header += SuccessStyle.Render(fmt.Sprintf(" (%s · %.1f tok/s)", formatElapsed(msg.ResponseTime), msg.DecodeTPS))
+		} else {
+			header += SuccessStyle.Render(fmt.Sprintf(" (%s)", formatElapsed(msg.ResponseTime)))
+		}
 	}
 	b.WriteString(header)
 	return b.String()

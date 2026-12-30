@@ -438,12 +438,12 @@ func (m ChatModel) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			}
 		}
 		if finalContent != "" {
-			m.finalizeStreamingMessage(finalContent)
+			m.finalizeStreamingMessageWithTPS(finalContent, msg.DecodeTPS)
 		} else if msg := m.streamingAssistant(); msg != nil {
 			if len(msg.Parts) == 0 {
 				m.dropPlaceholderIfEmpty()
 			} else {
-				m.finalizeStreamingMessage("")
+				m.finalizeStreamingMessageWithTPS("", msg.DecodeTPS)
 			}
 		}
 		m.streamBuffer = ""

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"encoding/json"
+	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/pkg/types"
 	"strings"
 )
@@ -17,6 +18,7 @@ func (c *HTTPClient) buildPayload(req Request) ([]byte, error) {
 	for _, m := range req.Messages {
 		messages = append(messages, c.convertMessages(m)...)
 	}
+	messages = ensureWireUserQuery(messages, config.IsLocalProvider(c.Provider))
 
 	toolsPayload := make([]map[string]any, 0, len(req.Tools))
 	for _, t := range req.Tools {
@@ -248,4 +250,57 @@ func (c *HTTPClient) convertContent(blocks []types.ContentBlock) any {
 		}
 	}
 	return out
+}
+
+// ensureWireUserQuery guards strict chat templates (e.g. Qwen3.5/FLM) that
+// reject requests with no user-role query after compaction leaves only
+// [system, system-summary, assistant(tool_call), tool] on the wire.
+// It operates only on the outgoing payload slice without mutating session history.
+func ensureWireUserQuery(messages []map[string]any, injectAnchor bool) []map[string]any {
+	for _, m := range messages {
+		if m["role"] == "user" && hasNonEmptyWireContent(m["content"]) {
+			return messages
+		}
+	}
+	out := make([]map[string]any, len(messages))
+	copy(out, messages)
+	for i, m := range out {
+		if i > 0 && m["role"] == "system" && hasNonEmptyWireContent(m["content"]) {
+			cloned := make(map[string]any, len(m))
+			for k, v := range m {
+				cloned[k] = v
+			}
+			cloned["role"] = "user"
+			out[i] = cloned
+			return out
+		}
+	}
+	if !injectAnchor {
+		return messages
+	}
+	anchor := map[string]any{
+		"role":    "user",
+		"content": "Continue from the summarized context above.",
+	}
+	if len(out) > 0 && out[0]["role"] == "system" {
+		res := make([]map[string]any, 0, len(out)+1)
+		res = append(res, out[0], anchor)
+		res = append(res, out[1:]...)
+		return res
+	}
+	return append([]map[string]any{anchor}, out...)
+}
+
+func hasNonEmptyWireContent(content any) bool {
+	switch v := content.(type) {
+	case string:
+		return strings.TrimSpace(v) != ""
+	case []map[string]any:
+		for _, part := range v {
+			if t, ok := part["text"].(string); ok && strings.TrimSpace(t) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }

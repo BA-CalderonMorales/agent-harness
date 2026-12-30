@@ -29,7 +29,7 @@ var GlobTool = tools.NewTool(tools.Tool{
 		IsSearchOrReadCommand: func(map[string]any) tools.SearchReadFlags { return tools.SearchReadFlags{IsSearch: true} },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		if getString(input, "pattern") == "" {
+		if tools.SanitizeLLMToolArg(getString(input, "pattern")) == "" {
 			return tools.ValidationResult{Valid: false, Message: "pattern is required"}
 		}
 		return tools.ValidationResult{Valid: true}
@@ -38,8 +38,8 @@ var GlobTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		pattern := getString(input, "pattern")
-		searchPath := getString(input, "path")
+		pattern := tools.SanitizeLLMToolArg(getString(input, "pattern"))
+		searchPath := tools.SanitizeLLMToolArg(getString(input, "path"))
 		if searchPath == "" {
 			searchPath = "."
 		}

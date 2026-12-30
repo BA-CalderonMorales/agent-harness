@@ -265,8 +265,12 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 	}
 
 	// Feed provider-reported usage into the cost tracker, then close the turn.
+	var turnOutputTokens int
+	var turnDecodeTPS float64
 	if app.loop != nil {
 		usage := app.loop.LastTokenUsage()
+		turnOutputTokens = usage.OutputTokens
+		turnDecodeTPS = usage.DecodeTPS
 		app.costTracker.AddToCurrentTurn(agentusage.TokenUsage{
 			InputTokens:              usage.InputTokens,
 			OutputTokens:             usage.OutputTokens,
@@ -274,12 +278,20 @@ func (app *App) runAgentTurn(input string, tuiApp *tui.App) {
 			CacheCreationInputTokens: usage.CacheCreationInputTokens,
 		})
 	}
+	if turnDecodeTPS <= 0 && turnOutputTokens >= 4 {
+		if secs := time.Since(turnStarted).Seconds(); secs >= 0.15 {
+			turnDecodeTPS = float64(turnOutputTokens) / secs
+		}
+	}
 	app.costTracker.CompleteTurn()
 	app.refreshTelemetry(tuiApp)
 
-	tuiApp.Send(tui.AgentDoneMsg{Target: target,
+	tuiApp.Send(tui.AgentDoneMsg{
+		Target:       target,
 		FullResponse: responseText.String(),
 		ToolCalls:    toolCallCount,
+		OutputTokens: turnOutputTokens,
+		DecodeTPS:    turnDecodeTPS,
 		Timestamp:    time.Now(),
 	})
 

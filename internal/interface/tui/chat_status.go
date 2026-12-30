@@ -158,6 +158,10 @@ func (m *ChatModel) deriveParts(buffer string) []TurnPart {
 // write the reply into the wrong message - the user's bubble stayed empty
 // while a system note absorbed the content.
 func (m *ChatModel) finalizeStreamingMessage(content string) {
+	m.finalizeStreamingMessageWithTPS(content, 0)
+}
+
+func (m *ChatModel) finalizeStreamingMessageWithTPS(content string, decodeTPS float64) {
 	content = SanitizeTerminalText(content)
 	parts := m.deriveParts(content)
 	if msg := m.streamingAssistant(); msg != nil {
@@ -167,6 +171,7 @@ func (m *ChatModel) finalizeStreamingMessage(content string) {
 		msg.ReasoningText = m.currentReasoningText()
 		msg.Timestamp = time.Now()
 		msg.ResponseTime = m.elapsed
+		msg.DecodeTPS = decodeTPS
 		msg.StreamedChunks = m.chunkCount
 		msg.Thinking = false
 		msg.Turn = m.turnCounter
@@ -178,6 +183,7 @@ func (m *ChatModel) finalizeStreamingMessage(content string) {
 			Timestamp:      time.Now(),
 			ReasoningText:  m.currentReasoningText(),
 			ResponseTime:   m.elapsed,
+			DecodeTPS:      decodeTPS,
 			StreamedChunks: m.chunkCount,
 			Thinking:       false,
 			Turn:           m.turnCounter,

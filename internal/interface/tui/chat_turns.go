@@ -184,6 +184,8 @@ func (m ChatModel) groupSignature(msgs []ChatMessage, i, j int) string {
 		b.WriteByte('|')
 		b.WriteString(strconv.FormatInt(int64(msg.ResponseTime), 10))
 		b.WriteByte('|')
+		b.WriteString(strconv.FormatInt(int64(msg.DecodeTPS*10), 10))
+		b.WriteByte('|')
 		b.WriteString(strconv.Itoa(msg.Turn))
 		b.WriteByte('|')
 		b.WriteString(strconv.FormatBool(msg.IsTool))

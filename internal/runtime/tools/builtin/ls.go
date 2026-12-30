@@ -36,6 +36,7 @@ var ListDirectoryTool = tools.NewTool(tools.Tool{
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
 		p, ok := input["path"].(string)
+		p = tools.SanitizeLLMToolArg(p)
 		if !ok || p == "" {
 			return tools.ValidationResult{Valid: false, Message: "path is required"}
 		}
@@ -45,7 +46,7 @@ var ListDirectoryTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		root := input["path"].(string)
+		root := tools.SanitizeLLMToolArg(input["path"].(string))
 
 		entries, err := os.ReadDir(root)
 		if err != nil {

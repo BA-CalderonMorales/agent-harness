@@ -30,6 +30,7 @@ var BashTool = tools.NewTool(tools.Tool{
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
 		cmd, ok := input["command"].(string)
+		cmd = tools.SanitizeLLMToolArg(cmd)
 		if !ok || cmd == "" {
 			return tools.ValidationResult{Valid: false, Message: "command is required"}
 		}
@@ -40,6 +41,7 @@ var BashTool = tools.NewTool(tools.Tool{
 	},
 	CheckPermissions: func(input map[string]any, ctx tools.Context) tools.PermissionDecision {
 		cmd, _ := input["command"].(string)
+		cmd = tools.SanitizeLLMToolArg(cmd)
 		if detectDestructive(input) {
 			return tools.PermissionDecision{
 				Behavior:     tools.Ask,
@@ -51,7 +53,7 @@ var BashTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUseTool tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		cmdStr := input["command"].(string)
+		cmdStr := tools.SanitizeLLMToolArg(input["command"].(string))
 		timeoutMs := 60000
 		if t, ok := tools.GetNumber(input, "timeout"); ok {
 			timeoutMs = int(t)

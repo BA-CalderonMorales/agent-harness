@@ -32,7 +32,7 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		IsReadOnly:        func(map[string]any) bool { return true },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		url := tools.GetString(input, "url")
+		url := tools.SanitizeLLMToolArg(tools.GetString(input, "url"))
 		if url == "" {
 			return tools.ValidationResult{Valid: false, Message: "valid http/https URL is required"}
 		}
@@ -45,7 +45,7 @@ var WebFetchTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		url := tools.GetString(input, "url")
+		url := tools.SanitizeLLMToolArg(tools.GetString(input, "url"))
 		status, content, err := fetchWebContent(ctx.AbortController, url)
 		if err != nil {
 			// A non-2xx response is a tool-reported failure: keep the status

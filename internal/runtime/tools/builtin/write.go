@@ -32,7 +32,7 @@ var FileWriteTool = tools.NewTool(tools.Tool{
 		InterruptBehavior: func() string { return "cancel" },
 	},
 	ValidateInput: func(input map[string]any, ctx tools.Context) tools.ValidationResult {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return tools.ValidationResult{Valid: false, Message: "file_path is required"}
 		}
@@ -49,7 +49,7 @@ var FileWriteTool = tools.NewTool(tools.Tool{
 		return tools.PermissionDecision{Behavior: tools.Allow, UpdatedInput: input}
 	},
 	Call: func(input map[string]any, ctx tools.Context, canUse tools.CanUseToolFn, onProgress tools.OnProgress) (tools.ToolResult, error) {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		content, inputErr := requiredStringArgument(input, "content", "write")
 		if inputErr != nil {
 			return tools.ToolResult{}, inputErr
@@ -82,7 +82,7 @@ var FileWriteTool = tools.NewTool(tools.Tool{
 	},
 	UserFacingName: func(map[string]any) string { return "Write" },
 	GetActivityDescription: func(input map[string]any) string {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return "Writing file"
 		}
@@ -99,7 +99,7 @@ var FileWriteTool = tools.NewTool(tools.Tool{
 		return fmt.Sprintf("Updating %s (%d bytes)", filename, len(content))
 	},
 	GetToolUseSummary: func(input map[string]any) string {
-		path := getString(input, "file_path")
+		path := tools.SanitizeLLMToolArg(getString(input, "file_path"))
 		if path == "" {
 			return ""
 		}
