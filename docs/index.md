@@ -48,6 +48,7 @@ algebraic effects, and live agent loop fit together.
 
 | Document | What |
 |---|---|
+| [Why Blood (v0.5.0)](design/why-blood.md) | Why v0.5.0 moved from Go to std-only Blood, with benchmarks |
 | [OpenShell decision](design/openshell-integration-decision.md) | Why OpenShell is external and sandboxed separately |
 | [Demo](guides/demo.md) | Recording, mock server, making new demos |
 | [Release notes](releases/v0.1.1.md) | Historical release ledger |
