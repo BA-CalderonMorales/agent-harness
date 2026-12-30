@@ -224,3 +224,46 @@ test "Agent headers show natural settled and live tok/s" {
     let live = render_frame(st, Size { cols: 100u64, rows: 24u64 })
     assert live.contains("44.8 tok/s")
 }
+
+test "fenced code blocks and scroll-up badge render cleanly in Chat" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.transcript.push(TranscriptItem { who: "you", text: "show code" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: "Here:\n```go\nfmt.Println(\"hi\")\n```\nDone." })
+    let f = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert f.contains("┌─ go")
+    assert f.contains("│ fmt.Println(\"hi\")")
+    assert f.contains("└─")
+
+    st.scroll = 5u64
+    let sf = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert sf.contains("↑ 5 lines above · G bottom")
+}
+
+test "@file mention picker ranks, completes, and guards path traversal" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.workspace_files.push("README.md")
+    st.workspace_files.push("blood/src/main.blood")
+    st.workspace_files.push("docs/readme-extra.md")
+    let _ = step_key(mut st, .Paste { text: "inspect @read" })
+    let f = render_frame(st, Size { cols: 90u64, rows: 24u64 })
+    assert f.contains("@README.md")
+    assert f.contains("Tab/Enter to attach")
+    // Enter completes the mention instead of submitting the half-typed prompt.
+    let act = step_key(mut st, .Enter)
+    assert act.is_none()
+    assert st.editor.text == "inspect @README.md "
+
+    // Path traversal token never attaches; valid workspace file attaches cleanly.
+    provide { std.sys.MemFs } {
+        let _ = agent_harness.tools.tool_write("/repo", "{\"file_path\":\"README.md\",\"content\":\"# Demo\\nhello world\"}")?
+        let blocked = expand_file_mentions_for_prompt("check @../../etc/passwd please", "/repo")
+        assert blocked == "check @../../etc/passwd please"
+        let attached = expand_file_mentions_for_prompt("check @README.md", "/repo")
+        assert attached.contains("<attached_file path=\"README.md\">")
+        assert attached.contains("# Demo")
+    }
+}

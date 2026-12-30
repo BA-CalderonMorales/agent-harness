@@ -52,7 +52,7 @@ pub fn run_single_tool(
     let decision = agent_harness.permissions.evaluate(spec, call.input_json, perm_ctx, tool_check)
 
     // Audit proposal (fail-closed).
-    if try_audit("proposal", call, decision.behavior.as_str(), decision.message) is .Some(err_msg) {
+    if try_audit("proposal", call, decision.behavior.as_str(), decision.message, 0u64) is .Some(err_msg) {
         let msg = "permission denied: durable proposal audit failed: ${err_msg}"
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
@@ -60,20 +60,20 @@ pub fn run_single_tool(
 
     if spec_opt.is_none() {
         let msg = "error: No such tool available: ${call.name}"
-        let _ = try_audit("decision", call, "deny", msg)
+        let _ = try_audit("decision", call, "deny", msg, 0u64)
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
     }
 
     if decision.behavior == .Deny {
         let msg = "permission denied: ${decision.message}"
-        let _ = try_audit("decision", call, "deny", decision.message)
+        let _ = try_audit("decision", call, "deny", decision.message, 0u64)
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
     }
 
     if agent_harness.contracts.CancelToken.is_cancelled() {
-        let _ = try_audit("decision", call, "deny", "cancelled")
+        let _ = try_audit("decision", call, "deny", "cancelled", 0u64)
         let msg = "cancelled before tool execution"
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
@@ -92,19 +92,19 @@ pub fn run_single_tool(
         let outcome = agent_harness.permissions.check_approval(mut approval_state, cmd)
         if !outcome.decision.is_approved() {
             let reason = outcome.error ?? "command rejected by user"
-            let _ = try_audit("decision", call, "deny", reason)
+            let _ = try_audit("decision", call, "deny", reason, 0u64)
             let msg = "permission denied: ${reason}"
             agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
             return tool_result_msg(call.id, msg, true)
         }
     }
 
-    if try_audit("decision", call, "allow", decision.message) is .Some(err_msg) {
+    if try_audit("decision", call, "allow", decision.message, 0u64) is .Some(err_msg) {
         let msg = "permission denied: durable decision audit failed: ${err_msg}"
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
     }
-    if try_audit("start", call, "allow", "") is .Some(err_msg) {
+    if try_audit("start", call, "allow", "", 0u64) is .Some(err_msg) {
         let msg = "tool execution blocked: durable start audit failed: ${err_msg}"
         agent_harness.contracts.EventSink.emit(.ToolDone { id: call.id.clone(), name: call.name.clone(), content: msg.clone(), is_error: true, duration_ms: 0u64 })
         return tool_result_msg(call.id, msg, true)
@@ -128,7 +128,7 @@ pub fn run_single_tool(
 
     match exec_res {
         .Err(err_msg) => {
-            let _ = try_audit("failure", call, "allow", err_msg)
+            let _ = try_audit("failure", call, "allow", err_msg, dur_ms)
             agent_harness.contracts.EventSink.emit(.ToolDone {
                 id: call.id.clone(), name: call.name.clone(), content: err_msg.clone(), is_error: true, duration_ms: dur_ms,
             })
@@ -143,7 +143,7 @@ pub fn run_single_tool(
             }
             let ev = if out.is_error { "failure" } else { "success" }
             let msg = if out.is_error { "tool reported failure" } else { "" }
-            if try_audit(ev, call, "allow", msg) is .Some(err_msg) {
+            if try_audit(ev, call, "allow", msg, dur_ms) is .Some(err_msg) {
                 let full_err = "tool outcome audit failed: ${err_msg}"
                 agent_harness.contracts.EventSink.emit(.ToolDone {
                     id: call.id.clone(), name: call.name.clone(), content: full_err.clone(), is_error: true, duration_ms: dur_ms,
@@ -225,6 +225,7 @@ priv fn try_audit(
     call: agent_harness.contracts.ToolCall,
     behavior: str,
     message: str,
+    duration_ms: u64,
 ) -> Option<str> needs { agent_harness.contracts.AuditLog } {
     try {
         agent_harness.contracts.AuditLog.record(agent_harness.contracts.AuditEntry {
@@ -234,7 +235,7 @@ priv fn try_audit(
             input_json: call.input_json.clone(),
             behavior: behavior.clone(),
             message: message.clone(),
-            duration_ms: 0u64,
+            duration_ms,
         })?
         .None
     } catch {

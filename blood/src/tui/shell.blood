@@ -309,6 +309,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     state.hardware = agent_harness.hardware.detect_hardware()
     state.session.id = generate_session_id()
     state.projects = agent_harness.projects.load_projects(state.data_home)
+    state.workspace_files = collect_workspace_files(cwd, 400u64)
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
     if agent_harness.config.is_local_provider(cfg.provider) {
         state.provider_health = agent_harness.http.probe_local(cfg.endpoint_url, cfg.model).state.as_str()

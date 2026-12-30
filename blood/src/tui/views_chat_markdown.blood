@@ -1,0 +1,106 @@
+namespace agent_harness.tui
+
+// Renders markdown lines with Codex/Claude-style framed fenced code blocks
+// and preserves inline code/bold/header styling outside fences.
+pub fn push_markdown_lines(
+    mut out: Vec<str>,
+    text: str,
+    width: u64,
+    pad: str,
+    bar: str,
+    p: Palette,
+) {
+    let in_code = false
+    let code_w = if width > 3u64 { width - 3u64 } else { 8u64 }
+    for raw in text.lines() {
+        let trimmed = raw.trim()
+        if trimmed.starts_with("```") {
+            if !in_code {
+                let lang = trimmed[3..trimmed.len()].trim()
+                let label = if lang.is_empty() { "code" } else { lang }
+                out.push("${pad}${bar}${paint(p, .Muted, "┌─ ${label}")}")
+                in_code = true
+            } else {
+                out.push("${pad}${bar}${paint(p, .Muted, "└─")}")
+                in_code = false
+            }
+            continue
+        }
+        if in_code {
+            let wrapped = wrap_plain_lines(raw, code_w)
+            if wrapped.is_empty() {
+                out.push("${pad}${bar}${paint(p, .Muted, "│ ")}")
+            } else {
+                for cl in wrapped {
+                    out.push("${pad}${bar}${paint(p, .Muted, "│ ")}${paint(p, .Secondary, cl)}")
+                }
+            }
+        } else {
+            for ln in wrap_plain_lines(raw, width) {
+                out.push("${pad}${bar}${render_inline_markdown_line(ln, p)}")
+            }
+        }
+    }
+}
+
+pub fn render_chat_top_rule(state: TuiState, width: u64) -> str {
+    let p = state.palette
+    let rule_role = if state.mode == .Insert { Role.Primary } else { Role.Border }
+    if state.scroll == 0u64 {
+        return paint(p, rule_role, repeat_char("─", width))
+    }
+    let badge = " ↑ ${state.scroll} lines above · G bottom "
+    let bw = visible_width(badge)
+    if width <= bw + 4u64 {
+        return paint(p, .Warning, clip_ellipsis(badge, width))
+    }
+    let left_w: u64 = 3u64
+    let right_w = width - left_w - bw
+    "${paint(p, rule_role, repeat_char("─", left_w))}${paint(p, .Warning, badge)}${paint(p, rule_role, repeat_char("─", right_w))}"
+}
+
+pub fn render_empty_chat_fit_hint(state: TuiState) -> str {
+    let p = state.palette
+    let hw_s = state.hardware.accelerator_label()
+    let fit_s = if !state.cfg.model.is_empty() {
+        let fit = agent_harness.hardware.evaluate_model_fit(state.hardware, state.cfg.provider, state.cfg.model)
+        fit.badge
+    } else {
+        ""
+    }
+    if !fit_s.is_empty() && !hw_s.is_empty() {
+        return "${paint(p, .Success, fit_s)} ${paint(p, .Dim, "· ${hw_s}")}"
+    }
+    if !fit_s.is_empty() {
+        return paint(p, .Success, fit_s)
+    }
+    if !hw_s.is_empty() {
+        return paint(p, .Dim, hw_s)
+    }
+    ""
+}
+
+pub fn push_chat_mention_rows(
+    mut out: Vec<str>,
+    mentions: Vec<str>,
+    men_extra: u64,
+    sel_idx: u64,
+    pad: str,
+    width: u64,
+    p: Palette,
+) {
+    let mi: u64 = 0u64
+    loop {
+        if mi >= mentions.len() { break }
+        let mp = mentions[mi]
+        let sel = mi == (sel_idx % mentions.len())
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let nm = if sel { paint(p, .BoldAccent, "@${mp}") } else { paint(p, .Info, "@${mp}") }
+        let hint = if sel { "  ${paint(p, .Dim, "Tab/Enter to attach")}" } else { "" }
+        out.push(clip_to_width("${pad}${lead}${nm}${hint}", width))
+        mi = mi + 1u64
+    }
+    if men_extra > 0u64 {
+        out.push(clip_to_width("${pad}  ${paint(p, .Muted, "… +${men_extra} more files (keep typing to narrow)")}", width))
+    }
+}

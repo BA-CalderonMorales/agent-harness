@@ -3,6 +3,12 @@ namespace agent_harness.tui
 pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction> {
     let showing_sug = is_slash_menu_active(state.editor.text)
     let sug_matches = if showing_sug { agent_harness.commands.filter_commands(state.editor.text) } else { Vec.new() }
+    let mention_matches: Vec<str> = if !showing_sug && !state.workspace_files.is_empty() {
+        if active_file_mention(state.editor.text, state.editor.cursor) is .Some((_, mq)) {
+            filter_workspace_files(state.workspace_files, mq, 6u64)
+        } else { Vec.new() }
+    } else { Vec.new() }
+    let showing_mention = !mention_matches.is_empty()
     match key {
         .Esc => { state.mode = .Normal; return .None },
         .ShiftTab => {
@@ -13,6 +19,8 @@ pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction>
         .CtrlN => {
             if showing_sug && !sug_matches.is_empty() {
                 state.suggestions_idx = (state.suggestions_idx + 1u64) % sug_matches.len()
+            } else if showing_mention {
+                state.suggestions_idx = (state.suggestions_idx + 1u64) % mention_matches.len()
             }
             return .None
         },
@@ -21,6 +29,10 @@ pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction>
                 let pick = sug_matches[state.suggestions_idx % sug_matches.len()].name.clone()
                 state.editor.text = "${pick} "
                 state.editor.cursor = state.editor.text.len()
+                state.suggestions_idx = 0u64
+            } else if showing_mention {
+                let pick = mention_matches[state.suggestions_idx % mention_matches.len()].clone()
+                complete_file_mention(mut state.editor, pick)
                 state.suggestions_idx = 0u64
             } else {
                 switch_view(mut state, View.from_index(state.view.index() + 1u64))
@@ -47,6 +59,10 @@ pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction>
                 state.suggestions_idx = if state.suggestions_idx == 0u64 { sug_matches.len() - 1u64 } else { state.suggestions_idx - 1u64 }
                 return .None
             }
+            if showing_mention {
+                state.suggestions_idx = if state.suggestions_idx == 0u64 { mention_matches.len() - 1u64 } else { state.suggestions_idx - 1u64 }
+                return .None
+            }
             if !state.input_history.is_empty() {
                 let idx = match state.history_idx {
                     .None => { state.draft_backup = state.editor.text.clone(); state.input_history.len() - 1u64 },
@@ -61,6 +77,10 @@ pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction>
         .Down => {
             if showing_sug && !sug_matches.is_empty() {
                 state.suggestions_idx = (state.suggestions_idx + 1u64) % sug_matches.len()
+                return .None
+            }
+            if showing_mention {
+                state.suggestions_idx = (state.suggestions_idx + 1u64) % mention_matches.len()
                 return .None
             }
             if state.history_idx is .Some(i) {
@@ -78,6 +98,12 @@ pub fn step_chat_insert_key(mut state: TuiState, key: Key) -> Option<HostAction>
             return .None
         },
         .Enter => {
+            if showing_mention {
+                let pick = mention_matches[state.suggestions_idx % mention_matches.len()].clone()
+                complete_file_mention(mut state.editor, pick)
+                state.suggestions_idx = 0u64
+                return .None
+            }
             let raw_sub = state.editor.text.trim()
             let submitted = resolve_slash_enter(raw_sub, state.suggestions_idx)
             state.editor.clear()

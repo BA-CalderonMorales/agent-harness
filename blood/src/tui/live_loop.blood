@@ -254,7 +254,8 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     state.live_first_delta_ns = 0u64
     state.live_delta_chunks = 0u64
     state.live_tps_x10 = 0u64
-    let user_msg = agent_harness.contracts.Message.text_msg(.User, prompt)
+    let expanded_prompt = expand_file_mentions_for_prompt(prompt, state.cwd)
+    let user_msg = agent_harness.contracts.Message.text_msg(.User, expanded_prompt)
     state.transcript.push(TranscriptItem { who: "you", text: prompt.clone() })
     state.session.add_message(move user_msg, "")
 
