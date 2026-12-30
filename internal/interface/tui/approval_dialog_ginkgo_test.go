@@ -33,8 +33,8 @@ var _ = Describe("ApprovalDialogModel", func() {
 				Expect(dialog.GetRequest()).To(BeNil())
 			})
 
-			It("should have 4 default options", func() {
-				Expect(dialog.options).To(HaveLen(4))
+			It("should have 5 default options", func() {
+				Expect(dialog.options).To(HaveLen(5))
 			})
 
 			It("should have correct option ordering", func() {
@@ -42,6 +42,7 @@ var _ = Describe("ApprovalDialogModel", func() {
 				Expect(dialog.options[1].Label).To(Equal("Approve All"))
 				Expect(dialog.options[2].Label).To(Equal("Reject"))
 				Expect(dialog.options[3].Label).To(Equal("Reject + Suggest"))
+				Expect(dialog.options[4].Label).To(Equal("Approve Session"))
 			})
 		})
 	})
@@ -102,7 +103,7 @@ var _ = Describe("ApprovalDialogModel", func() {
 			})
 
 			It("should wrap around from bottom to top", func() {
-				for i := 0; i < 4; i++ {
+				for i := 0; i < 5; i++ {
 					dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyDown})
 				}
 				Expect(dialog.selected).To(Equal(0))
@@ -110,7 +111,7 @@ var _ = Describe("ApprovalDialogModel", func() {
 
 			It("should wrap around from top to bottom", func() {
 				dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyUp})
-				Expect(dialog.selected).To(Equal(3))
+				Expect(dialog.selected).To(Equal(4))
 			})
 
 			It("should navigate with left and right arrows", func() {

@@ -226,7 +226,7 @@ func (m ChatModel) renderModeLine() string {
 	fields := []string{ModePromptStyle.Render(mode)}
 	fields = append(fields, []string{
 		ShortenModelName(m.model), connectionSummary(m.provider),
-		approvalModeLabel(m.agentMode), m.persona, effortChip(effort),
+		approvalModeLabelFor(m.agentMode, m.sessionAutoApproved), m.persona, effortChip(effort),
 	}...)
 	width := m.composerWidth()
 	if width <= 0 {
@@ -291,6 +291,13 @@ func connectionSummary(provider string) string {
 
 // Approval labels explain the mode without changing its permission gates.
 func approvalModeLabel(mode string) string {
+	return approvalModeLabelFor(mode, false)
+}
+
+func approvalModeLabelFor(mode string, sessionAuto bool) string {
+	if sessionAuto && (mode == "manual" || mode == "auto" || mode == "") {
+		return SuccessStyle.Render("auto: session")
+	}
 	switch mode {
 	case "manual":
 		return ModePromptStyle.Render("manual: ask")

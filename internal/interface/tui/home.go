@@ -46,9 +46,10 @@ type HomeModel struct {
 	provider        string
 	permissionMode  string
 	persona         string
-	estimatedTokens int
-	lastDecodeTPS   float64
-	setupRequired   bool
+	estimatedTokens     int
+	lastDecodeTPS       float64
+	sessionAutoApproved bool
+	setupRequired       bool
 	machine         string
 	unreadableCount int
 
@@ -157,6 +158,11 @@ func (m *HomeModel) SetLastDecodeTPS(tps float64) {
 	if tps > 0 {
 		m.lastDecodeTPS = tps
 	}
+}
+
+// SetSessionAutoApproved records whether commands are auto-approved for this session.
+func (m *HomeModel) SetSessionAutoApproved(enabled bool) {
+	m.sessionAutoApproved = enabled
 }
 
 // SetSetupRequired shows the setup banner when the provider probe reports

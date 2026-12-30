@@ -130,6 +130,12 @@ func (a *App) SetAgentMode(mode string) {
 	a.chatModel.SetAgentMode(mode)
 }
 
+// SetSessionAutoApproved updates the in-memory session approval badge on Chat and Home.
+func (a *App) SetSessionAutoApproved(enabled bool) {
+	a.chatModel.SetSessionAutoApproved(enabled)
+	a.homeModel.SetSessionAutoApproved(enabled)
+}
+
 // SetRuntimeContext sets compact runtime metadata for the bottom status line.
 func (a *App) SetRuntimeContext(provider, effortProfile, workspacePath string) {
 	if a.provider != provider {

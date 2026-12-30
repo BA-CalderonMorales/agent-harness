@@ -22,6 +22,21 @@ func approvalTurnContext(app *App) context.Context {
 	return context.Background()
 }
 
+func (app *App) setSessionAutoApproved(enabled bool, tuiApp *tui.App) {
+	app.approvalMu.Lock()
+	app.sessionAutoApproved = enabled
+	app.approvalMu.Unlock()
+	if tuiApp != nil {
+		tuiApp.Send(tui.SessionAutoApprovedMsg{Enabled: enabled})
+	}
+}
+
+func (app *App) isSessionAutoApproved() bool {
+	app.approvalMu.Lock()
+	defer app.approvalMu.Unlock()
+	return app.sessionAutoApproved
+}
+
 // requestCommandApproval requests user approval for a command.
 // Returns the decision and, for rejections, the optional free-text note
 // the user attached ("Reject + Suggest") — the agent reads it as the
@@ -37,6 +52,15 @@ func (app *App) requestCommandApproval(toolName, command string, toolInput map[s
 	defer app.approvalMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return approval.DecisionReject, "", err
+	}
+
+	// Session-wide auto-approval (in-memory only; global settings unchanged).
+	if app.sessionAutoApproved {
+		app.tuiApp.Send(tui.StatusMsg{
+			Text: sprintf("Auto-approved (session): %s", truncateRunes(command, 60)),
+			Type: "info",
+		})
+		return approval.DecisionApprove, "", nil
 	}
 
 	// "Approve All" memory: the exact command was already approved this
@@ -72,6 +96,14 @@ func (app *App) requestCommandApproval(toolName, command string, toolInput map[s
 		// Cancellation also sends a rejection. Both select arms may be ready.
 		if err := req.Context.Err(); err != nil {
 			return approval.DecisionReject, "", err
+		}
+		if decision == approval.DecisionApproveSession {
+			app.sessionAutoApproved = true
+			app.tuiApp.Send(tui.SessionAutoApprovedMsg{Enabled: true})
+			app.tuiApp.Send(tui.AgentSystemNoteMsg{
+				Text: "Session auto-approval enabled — future commands in this session will run without prompting (global settings unchanged).",
+			})
+			return approval.DecisionApprove, "", nil
 		}
 		if decision == approval.DecisionApproveAll {
 			app.approvedCommands[command] = true

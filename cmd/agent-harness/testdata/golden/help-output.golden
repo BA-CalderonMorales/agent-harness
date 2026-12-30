@@ -48,6 +48,7 @@ Tools:
   /memory          Show system prompt and context state
 
 Other:
+  /approve-all     Approve all commands for this session (pass 'off' to revoke)
   /cleanup         List saved sessions by size/age; delete with --confirm
   /commit          Stage and commit changes
   /diagnose        Report provider, permissions, and storage state
@@ -59,6 +60,7 @@ Other:
   /persona         Switch behavior mode
   /reset           Reset credentials and sessions
   /theme           Cycle to the next theme, or set one by name
+  /trust           Alias for /approve-all (session-only auto-approval)
 
 
 $ /help modes

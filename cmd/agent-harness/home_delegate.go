@@ -22,6 +22,7 @@ func (d *tuiHomeDelegate) OnNewChat() {
 		d.tuiApp.Send(tui.StatusMsg{Text: sprintf("Failed to start new chat: %v", err), Type: "error"})
 		return
 	}
+	d.app.setSessionAutoApproved(false, d.tuiApp)
 	if d.app.costTracker != nil {
 		d.app.costTracker.SetModel(d.app.session.Model)
 	}

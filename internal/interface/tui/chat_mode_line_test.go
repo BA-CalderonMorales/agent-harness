@@ -79,3 +79,26 @@ func TestModeLineEffortSurvivesCrowding(t *testing.T) {
 		t.Fatalf("width %d: mode line width = %d: %q", m.width, got, line)
 	}
 }
+
+func TestModeLineShowsSessionAutoApproval(t *testing.T) {
+	m := NewChatModel()
+	m.modeLabel = "insert"
+	m.agentMode = "manual"
+	m.sessionAutoApproved = true
+	m.width = 100
+
+	line := m.renderModeLine()
+	if !strings.Contains(line, "auto: session") {
+		t.Fatalf("expected 'auto: session' on mode line when sessionAutoApproved=true, got %q", line)
+	}
+	if lipgloss.Width(line) > m.width {
+		t.Fatalf("mode line overflowed width %d: %q", m.width, line)
+	}
+
+	home := NewHomeModel()
+	home.SetSessionAutoApproved(true)
+	strip := home.homeBaseStrip(100)
+	if !strings.Contains(strip, "auto (session)") {
+		t.Fatalf("expected 'auto (session)' on Home strip, got %q", strip)
+	}
+}

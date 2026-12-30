@@ -55,6 +55,10 @@ func (m HomeModel) homeBaseStrip(width int) string {
 		head = append(head, HelpDimStyle.Render(providerLine))
 	}
 
+	if m.sessionAutoApproved && width >= 44 {
+		head = append(head, SuccessStyle.Render("auto (session)"))
+	}
+
 	line := strings.Join(head, HelpDimStyle.Render(" · "))
 	if lipgloss.Width(line) > width {
 		line = ModePromptStyle.Render("⌂") + " " + InfoStyle.Render(name)

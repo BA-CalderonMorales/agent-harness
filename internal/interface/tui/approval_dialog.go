@@ -80,6 +80,13 @@ func defaultApprovalOptions() []ApprovalOption {
 			Decision:    approval.DecisionRejectAll,
 			IsDangerous: true,
 		},
+		{
+			Label:       "Approve Session",
+			Key:         "s",
+			Description: "Allow all commands for this session (no prompts)",
+			Decision:    approval.DecisionApproveSession,
+			IsDangerous: false,
+		},
 	}
 }
 

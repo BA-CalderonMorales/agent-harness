@@ -33,6 +33,7 @@ func (app *App) loadSession(id string, ta *tui.App) {
 		return
 	}
 	app.session = session
+	app.setSessionAutoApproved(false, ta)
 	rebuildRecord(session)
 	app.applyResumeModel(session, app.config.Model)
 	app.costTracker.SetModel(session.Model)

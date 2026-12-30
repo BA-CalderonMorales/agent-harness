@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/commands"
 	"github.com/BA-CalderonMorales/agent-harness/internal/interface/tui"
 )
@@ -12,6 +14,7 @@ func (app *App) initCommandsForTUI(tuiApp *tui.App) {
 			func() error {
 				app.session = app.session.Clear()
 				app.sessionManager.SetCurrent(app.session)
+				app.setSessionAutoApproved(false, tuiApp)
 				return nil
 			},
 			func(msg string) {
@@ -26,6 +29,19 @@ func (app *App) initCommandsForTUI(tuiApp *tui.App) {
 				tuiApp.Send(tui.StatusMsg{Text: sprintf("Queued steer message: %s", msg), Type: "info"})
 			}
 		}))
+
+	approveSessionHandler := func(args string) (string, error) {
+		switch strings.ToLower(strings.TrimSpace(args)) {
+		case "off", "false", "0", "reset", "ask":
+			app.setSessionAutoApproved(false, tuiApp)
+			return "Session auto-approval disabled — commands will prompt again.", nil
+		default:
+			app.setSessionAutoApproved(true, tuiApp)
+			return "Session auto-approval enabled — future commands in this session will run without prompting (global settings unchanged).", nil
+		}
+	}
+	app.cmdRegistry.Register("approve-all", "Approve all commands for this session (pass 'off' to revoke)", approveSessionHandler)
+	app.cmdRegistry.Register("trust", "Alias for /approve-all (session-only auto-approval)", approveSessionHandler)
 }
 
 // requireGitRepo returns an error if the app is not inside a git repository.

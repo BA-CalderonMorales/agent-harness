@@ -275,6 +275,10 @@ func (a *App) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	// -------------------------------------------------------------------------
 	// Agent cancellation - handle cancel signal
 	// -------------------------------------------------------------------------
+	case SessionAutoApprovedMsg:
+		a.SetSessionAutoApproved(msg.Enabled)
+		return a, nil
+
 	case AgentCancelMsg:
 		a.questionDialog.CancelPending()
 		if chatModel, cmd := a.chatModel.Update(msg); chatModel != nil {

@@ -55,7 +55,7 @@ func (m ApprovalDialogModel) modalBaseSpec() modalSpec {
 	if m.request != nil && m.request.Command.DisplayName != "" {
 		title += " · " + m.request.Command.DisplayName
 	}
-	footer := "1-4 instant · esc rejects · j/k detail"
+	footer := "1-5 instant · esc rejects · j/k detail"
 	if m.suggestMode {
 		footer = "Enter: send rejection + message · Esc: back to options"
 	}

@@ -93,6 +93,12 @@ type QuestionRequestMsg struct {
 // AgentCancelMsg is sent when the user cancels agent execution (ESC key)
 type AgentCancelMsg struct{}
 
+// SessionAutoApprovedMsg toggles session-scoped auto-approval badges in the UI
+// without mutating persisted user settings.
+type SessionAutoApprovedMsg struct {
+	Enabled bool
+}
+
 // ProviderReadinessMsg reports the provider's readiness state.
 type ProviderReadinessMsg struct {
 	Readiness int // 0=checking, 1=ready, 2=warning, 3=unavailable, 4=misconfigured

@@ -57,6 +57,8 @@ const (
 	DecisionApproveAll
 	// DecisionRejectAll blocks this and suggests an alternative
 	DecisionRejectAll
+	// DecisionApproveSession allows all commands for the rest of this session (in-memory only)
+	DecisionApproveSession
 )
 
 func (d Decision) String() string {
@@ -71,6 +73,8 @@ func (d Decision) String() string {
 		return "approve-all"
 	case DecisionRejectAll:
 		return "reject-all"
+	case DecisionApproveSession:
+		return "approve-session"
 	default:
 		return "unknown"
 	}
@@ -78,7 +82,7 @@ func (d Decision) String() string {
 
 // IsApproved returns true if the decision allows execution
 func (d Decision) IsApproved() bool {
-	return d == DecisionApprove || d == DecisionApproveAll
+	return d == DecisionApprove || d == DecisionApproveAll || d == DecisionApproveSession
 }
 
 // IsFinal returns true if the decision is final (not pending)

@@ -52,6 +52,10 @@ type App struct {
 	// design — trust must die with the process.
 	approvedCommands map[string]bool
 
+	// sessionAutoApproved approves all subsequent commands for the active
+	// session in memory only (never persisted to settings.json).
+	sessionAutoApproved bool
+
 	// bootNotice carries a credential/config problem discovered before
 	// the TUI exists; run() surfaces it once the TUI is up.
 	bootNotice string

@@ -27,8 +27,8 @@ func TestNewApprovalDialog(t *testing.T) {
 		t.Error("New dialog should not have a request")
 	}
 
-	if len(dialog.options) != 4 {
-		t.Errorf("Expected 4 options, got %d", len(dialog.options))
+	if len(dialog.options) != 5 {
+		t.Errorf("Expected 5 options, got %d", len(dialog.options))
 	}
 }
 
@@ -45,6 +45,7 @@ func TestDefaultApprovalOptions(t *testing.T) {
 		{"Approve All", "A", approval.DecisionApproveAll, false},
 		{"Reject", "r", approval.DecisionReject, true},
 		{"Reject + Suggest", "R", approval.DecisionRejectAll, true},
+		{"Approve Session", "s", approval.DecisionApproveSession, false},
 	}
 
 	if len(options) != len(expectedOptions) {
@@ -138,14 +139,15 @@ func TestApprovalDialog_Update_Navigation(t *testing.T) {
 	dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyDown})
 	dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyDown})
 	dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyDown})
+	dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyDown})
 	if dialog.selected != 0 {
 		t.Errorf("After wrapping, selected = %d, want 0", dialog.selected)
 	}
 
 	// Test up navigation
 	dialog, _ = dialog.Update(tea.KeyMsg{Type: tea.KeyUp})
-	if dialog.selected != 3 {
-		t.Errorf("After Up, selected = %d, want 3", dialog.selected)
+	if dialog.selected != 4 {
+		t.Errorf("After Up, selected = %d, want 4", dialog.selected)
 	}
 }
 
@@ -251,6 +253,29 @@ func TestApprovalDialog_Update_DirectKey(t *testing.T) {
 	// Check that dialog is hidden
 	if dialog.IsVisible() {
 		t.Error("Expected dialog to be hidden after key press")
+	}
+}
+
+func TestApprovalDialog_Update_ApproveSessionKeys(t *testing.T) {
+	for _, key := range []rune{'s', '5'} {
+		dialog := NewApprovalDialog()
+		req := approval.NewApprovalRequest(approval.CommandInfo{
+			ID:       "test-session",
+			ToolName: "bash",
+			Command:  "go test ./...",
+		})
+		dialog.Show(req)
+		dialog, cmd := dialog.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		if dialog.IsVisible() {
+			t.Fatalf("key %q: expected dialog hidden", key)
+		}
+		if cmd == nil {
+			t.Fatalf("key %q: expected decision cmd", key)
+		}
+		got, ok := cmd().(ApprovalDecisionMsg)
+		if !ok || got.Decision != approval.DecisionApproveSession {
+			t.Fatalf("key %q: got %#v, want DecisionApproveSession", key, got)
+		}
 	}
 }
 

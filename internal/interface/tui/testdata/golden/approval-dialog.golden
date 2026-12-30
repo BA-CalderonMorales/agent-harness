@@ -12,11 +12,11 @@
  │    A · Approve All — Always run similar commands                           │
  │    r · Reject — Skip this command                                          │
  │    R · Reject + Suggest — tell the agent what to do instead                │
+ │    s · Approve Session — Allow all commands for this session (no prompts)  │
  │                                                                            │
- │  1-4 instant · esc rejects · j/k detail                                    │
+ │  1-5 instant · esc rejects · j/k detail                                    │
  │                                                                            │
  ╰────────────────────────────────────────────────────────────────────────────╯
-
 
 
 

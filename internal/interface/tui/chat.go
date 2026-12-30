@@ -231,7 +231,8 @@ type ChatModel struct {
 	provider  string
 	effort    string
 	modeLabel string // "typing" / "navigate" when persona is empty
-	agentMode string // composer agent mode chip; "" hides it
+	agentMode           string // composer agent mode chip; "" hides it
+	sessionAutoApproved bool   // in-memory session-wide approval override
 	// Streaming state
 	streaming       bool
 	streamBuffer    string
@@ -475,6 +476,11 @@ func (m *ChatModel) SetEffort(effort string) {
 // Empty hides the chip (boot before the mode is synced).
 func (m *ChatModel) SetAgentMode(mode string) {
 	m.agentMode = mode
+}
+
+// SetSessionAutoApproved records whether commands are auto-approved for this session.
+func (m *ChatModel) SetSessionAutoApproved(enabled bool) {
+	m.sessionAutoApproved = enabled
 }
 
 // SetModeLabel sets the vim-mode label used when no persona is set.
