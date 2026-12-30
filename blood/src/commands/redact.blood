@@ -1,0 +1,137 @@
+namespace agent_harness.commands
+
+// Scrubs active API keys, sk-* tokens, Bearer headers, and replaces $HOME with ~.
+pub fn redact_text(text: str, api_key: str, home: str) -> str {
+    let out = text.clone()
+    if !api_key.is_empty() {
+        out = out.replace(api_key, "<redacted>")
+    }
+    if !home.is_empty() && home != "/" {
+        out = out.replace(home, "~")
+    }
+    out = scrub_prefixed_tokens(out, "sk-")
+    out = scrub_bearer(out)
+    out
+}
+
+priv fn scrub_prefixed_tokens(s: str, prefix: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let n = s.len()
+    loop {
+        if i >= n { break }
+        if i + prefix.len() <= n && s[i..(i + prefix.len())] == prefix {
+            let j = i + prefix.len()
+            loop {
+                if j < n && is_token_char(s.byte(j)) {
+                    j = j + 1u64
+                } else {
+                    break
+                }
+            }
+            if j - (i + prefix.len()) >= 8u64 {
+                out.push_str("<redacted>")
+                i = j
+                continue
+            }
+        }
+        out.push_byte(s.byte(i))
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn scrub_bearer(s: str) -> str {
+    let marker = "Bearer "
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let n = s.len()
+    loop {
+        if i >= n { break }
+        if i + marker.len() <= n && s[i..(i + marker.len())] == marker {
+            out.push_str("Bearer ")
+            let j = i + marker.len()
+            loop {
+                if j < n && is_token_char(s.byte(j)) {
+                    j = j + 1u64
+                } else {
+                    break
+                }
+            }
+            if j > i + marker.len() {
+                out.push_str("<redacted>")
+                i = j
+                continue
+            }
+            i = i + marker.len()
+            continue
+        }
+        out.push_byte(s.byte(i))
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn is_token_char(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8 || b == 46u8
+}
+
+pub fn export_session_text(
+    session: agent_harness.state.Session,
+    format: str,
+    api_key: str,
+    home: str,
+) -> str {
+    let raw = match format {
+        "json" => agent_harness.state.encode_session_jsonl(session),
+        "markdown" | "md" => {
+            let lines: Vec<str> = Vec.new()
+            lines.push("# Agent Harness Session ${session.id}")
+            lines.push("")
+            lines.push("- Model: `${session.model}`")
+            lines.push("- Persona: `${session.persona}`")
+            lines.push("- Turns: ${session.turns}")
+            lines.push("")
+            for m in session.messages {
+                lines.push("## ${m.role.as_str()}")
+                lines.push("")
+                for b in m.content {
+                    match b {
+                        .Text { text } => lines.push(text.clone()),
+                        .Thinking { thinking, .. } => lines.push("> thinking: ${thinking}"),
+                        .ToolUse { name, input_json, .. } => lines.push("```tool\n${name} ${input_json}\n```"),
+                        .ToolResult { content, is_error, .. } => {
+                            let tag = if is_error { "error" } else { "result" }
+                            lines.push("```${tag}\n${content}\n```")
+                        },
+                    }
+                }
+                lines.push("")
+            }
+            std.text.join(lines, "\n")
+        },
+        _ => {
+            let lines: Vec<str> = Vec.new()
+            lines.push("Session: ${session.id} (model=${session.model}, turns=${session.turns})")
+            lines.push("")
+            for m in session.messages {
+                lines.push("[${m.role.as_str()}]")
+                for b in m.content {
+                    match b {
+                        .Text { text } => lines.push(text.clone()),
+                        .Thinking { thinking, .. } => lines.push("  (thinking) ${thinking}"),
+                        .ToolUse { name, input_json, .. } => lines.push("  -> ${name} ${input_json}"),
+                        .ToolResult { content, is_error, .. } => {
+                            let tag = if is_error { "err" } else { "ok" }
+                            lines.push("  <- [${tag}] ${content}")
+                        },
+                    }
+                }
+                lines.push("")
+            }
+            std.text.join(lines, "\n")
+        },
+    }
+    redact_text(raw, api_key, home)
+}

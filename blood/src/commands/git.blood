@@ -1,0 +1,60 @@
+namespace agent_harness.commands
+
+pub fn git_branch(cwd: str) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, cwd)
+    std.sys.arg(mut cmd, "rev-parse")
+    std.sys.arg(mut cmd, "--abbrev-ref")
+    std.sys.arg(mut cmd, "HEAD")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return .None,
+    }
+    let br = out.stdout.trim()
+    if br.is_empty() { .None } else { .Some(br) }
+}
+
+pub fn git_diff_summary(cwd: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "-C")
+    std.sys.arg(mut cmd, cwd)
+    std.sys.arg(mut cmd, "diff")
+    std.sys.arg(mut cmd, "--stat")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => return "git diff unavailable",
+    }
+    let txt = out.stdout.trim()
+    if txt.is_empty() { "working tree clean" } else { txt }
+}
+
+pub fn git_commit(cwd: str, message: str) -> str needs { std.sys.Process } fails { agent_harness.contracts.HarnessError } {
+    if message.trim().is_empty() {
+        fail agent_harness.contracts.harness_err("usage: /commit <message>")
+    }
+    let add = std.sys.command("git")
+    std.sys.arg(mut add, "-C")
+    std.sys.arg(mut add, cwd)
+    std.sys.arg(mut add, "add")
+    std.sys.arg(mut add, "-A")
+    try {
+        let _ = std.sys.Process.run(add)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => fail agent_harness.contracts.harness_err("git add failed"),
+    }
+    let ci = std.sys.command("git")
+    std.sys.arg(mut ci, "-C")
+    std.sys.arg(mut ci, cwd)
+    std.sys.arg(mut ci, "commit")
+    std.sys.arg(mut ci, "-m")
+    std.sys.arg(mut ci, message.trim())
+    let out = try {
+        std.sys.Process.run(ci)?
+    } catch {
+        std.sys.IoError { .. } | std.sys.Nonzero { .. } => fail agent_harness.contracts.harness_err("git commit failed (nothing to commit or hook refused)"),
+    }
+    out.stdout.trim()
+}

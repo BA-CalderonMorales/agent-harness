@@ -1,0 +1,87 @@
+namespace agent_harness.commands
+
+@derive(Eq, Show)
+pub struct CommandDef {
+    pub name: str,
+    pub category: str,
+    pub usage: str,
+    pub description: str,
+}
+
+pub fn all_commands() -> Vec<CommandDef> {
+    let out: Vec<CommandDef> = Vec.new()
+    out.push(cmd("/help", "Core", "/help", "Show available commands and shortcuts"))
+    out.push(cmd("/status", "Core", "/status", "Show session and workspace status"))
+    out.push(cmd("/keys", "Core", "/keys", "Open keyboard shortcuts reference"))
+    out.push(cmd("/version", "Core", "/version", "Show version information"))
+    out.push(cmd("/clear", "Session", "/clear", "Clear current session history"))
+    out.push(cmd("/compact", "Session", "/compact", "Trim stale tool outputs and compact context"))
+    out.push(cmd("/session", "Session", "/session [load <id>]", "List or load saved sessions"))
+    out.push(cmd("/export", "Session", "/export [text|markdown|json] [file]", "Export redacted session transcript"))
+    out.push(cmd("/cost", "Session", "/cost", "Show token usage for this session"))
+    out.push(cmd("/limit", "Session", "/limit [n]", "Show or set per-query tool-call limit"))
+    out.push(cmd("/model", "Settings", "/model [name]", "Pick or cycle active model"))
+    out.push(cmd("/current-model", "Settings", "/current-model", "Show the active model"))
+    out.push(cmd("/provider", "Settings", "/provider [name]", "Switch provider"))
+    out.push(cmd("/effort", "Settings", "/effort [low|medium|high]", "Show or cycle reasoning effort"))
+    out.push(cmd("/mode", "Settings", "/mode [manual|auto|plan|chat]", "Set or cycle agent mode"))
+    out.push(cmd("/modes", "Settings", "/modes", "List agent modes"))
+    out.push(cmd("/permissions", "Settings", "/permissions [mode]", "Show or change permission preset"))
+    out.push(cmd("/exec", "Settings", "/exec [interactive|yolo]", "Set command approval mode"))
+    out.push(cmd("/plan", "Settings", "/plan [on|off]", "Toggle plan mode"))
+    out.push(cmd("/persona", "Settings", "/persona [name]", "Switch behavior persona"))
+    out.push(cmd("/theme", "Settings", "/theme [name]", "Cycle or set one of 20 TUI themes"))
+    out.push(cmd("/diff", "Git", "/diff", "Show git diff summary"))
+    out.push(cmd("/commit", "Git", "/commit <message>", "Stage all changes and commit"))
+    out.push(cmd("/audit", "Diagnostics", "/audit", "Switch to Logs tab and inspect tool activity"))
+    out.push(cmd("/diagnose", "Diagnostics", "/diagnose", "Run read-only config diagnostic"))
+    out.push(cmd("/doctor", "Diagnostics", "/doctor", "Check workspace and provider readiness"))
+    out.push(cmd("/demo", "Diagnostics", "/demo", "Run offline multi-turn effect loop walkthrough"))
+    out.push(cmd("/quit", "Core", "/quit", "Exit agent-harness"))
+    out.push(cmd("/exit", "Core", "/exit", "Alias for /quit"))
+    out
+}
+
+priv fn cmd(name: str, category: str, usage: str, description: str) -> CommandDef {
+    CommandDef {
+        name: name.clone(),
+        category: category.clone(),
+        usage: usage.clone(),
+        description: description.clone(),
+    }
+}
+
+pub fn filter_commands(query: str) -> Vec<CommandDef> {
+    let q = lower_ascii(query.trim())
+    let all = all_commands()
+    if q.is_empty() || q == "/" {
+        return all
+    }
+    let out: Vec<CommandDef> = Vec.new()
+    // Prefix matches first, then substring matches.
+    for c in all {
+        if lower_ascii(c.name).starts_with(q) {
+            out.push(c.clone())
+        }
+    }
+    for c in all {
+        let ln = lower_ascii(c.name)
+        let ld = lower_ascii(c.description)
+        if !ln.starts_with(q) && (ln.contains(q) || ld.contains(q)) {
+            out.push(c.clone())
+        }
+    }
+    out
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
