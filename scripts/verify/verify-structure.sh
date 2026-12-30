@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# verify-structure: enforce the one-concept-per-file house rule.
+# verify-structure: enforce the one-concept-per-file house rule and clean
+# domain layout under src/.
 #
-# Soft guidance by default: reports every non-test Go file over the line
-# budget. Pass --strict to fail the build on any over-budget file (use in
-# CI when you need the gate hard).
+# Reports every non-test .blood file over the 400-line budget and any loose
+# .blood file placed directly at src/. Pass --strict to fail on violations.
 
 set -euo pipefail
 
@@ -15,28 +15,48 @@ if [[ "${1:-}" == "--strict" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SRC="$ROOT/src"
+
+if [[ ! -d "$SRC" ]]; then
+	printf '[fail] structure: missing src/ directory\n'
+	exit 1
+fi
+
 over=0
+loose=0
 total=0
+
+while IFS= read -r -d '' file; do
+	loose=$((loose + 1))
+	printf '  [loose] %s (move into a domain folder under src/<domain>/)\n' "${file#"$ROOT"/}"
+done < <(find "$SRC" -maxdepth 1 -name '*.blood' -type f -print0 | sort -z)
 
 while IFS= read -r -d '' file; do
 	total=$((total + 1))
 	lines=$(wc -l <"$file")
 	if ((lines > BUDGET)); then
 		over=$((over + 1))
-		printf '  [%s] %4d lines  %s\n' "over" "$lines" "${file#"$ROOT"/}"
+		printf '  [over] %4d lines  %s\n' "$lines" "${file#"$ROOT"/}"
 	fi
-done < <(find "$ROOT" -mindepth 1 \
-	\( -name '.*' -o -name 'build' -o -name 'vendor' -o -name 'node_modules' -o -name 'tmp' \) -type d -prune -o \
-	-name '*.go' -not -name '*_test.go' -type f -print0)
+done < <(find "$SRC" \
+	-name '*.blood' \
+	! -path '*/tests/*' \
+	! -name '*_tests.blood' \
+	-type f -print0 | sort -z)
 
-if ((over == 0)); then
-	printf '[ok] structure: %d source files, all within %d lines\n' "$total" "$BUDGET"
+if ((over == 0 && loose == 0)); then
+	printf '[ok] structure: %d non-test Blood files, all within %d lines, 0 loose files at src/\n' "$total" "$BUDGET"
 	exit 0
 fi
 
-printf '[warn] structure: %d files over the %d-line budget (test/spec files exempt, soft guidance)\n' "$over" "$BUDGET"
+if ((over > 0)); then
+	printf '[warn] structure: %d file(s) over the %d-line budget (test files exempt)\n' "$over" "$BUDGET"
+fi
+if ((loose > 0)); then
+	printf '[warn] structure: %d loose file(s) directly under src/\n' "$loose"
+fi
 if ((STRICT == 1)); then
-	printf '[fail] structure: over-budget files found (strict mode)\n'
+	printf '[fail] structure: violations found (strict mode)\n'
 	exit 1
 fi
 exit 0

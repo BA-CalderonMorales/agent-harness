@@ -1,28 +1,31 @@
 # syntax=docker/dockerfile:1
 
-# Multi-stage build for the agent-harness image.
+# Multi-stage build for the std-only Blood agent-harness image.
 #
 # The image is also the runtime OpenShell expects: an unprivileged
 # "sandbox" user, a writable /workspace, and the tools the agent's shell
-# needs (bash, git, CA certificates). Everything the harness itself does
-# is compiled in; there is no Node or Python toolchain by design.
+# needs (bash, curl, git, CA certificates).
 
-FROM golang:1.26.12-bookworm AS build
+FROM ubuntu:24.04 AS build
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        clang \
+        curl \
+        xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL https://blood-lang.org/install.sh | sh
+ENV PATH="/root/.blood/bin:${PATH}"
 
 WORKDIR /src
+COPY package.blood ./
+COPY src/ ./src/
 
-# Module download first so source edits reuse the layer cache.
-COPY go.mod go.sum ./
-RUN go mod download
-
-COPY . .
-
-ARG GIT_SHA=unknown
-ARG BUILD_TIME=unknown
-
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
-    -ldflags "-s -w -X main.GitSHA=${GIT_SHA} -X main.BuildTime=${BUILD_TIME}" \
-    -o /out/agent-harness ./cmd/agent-harness
+RUN blood build --release -o /out/agent-harness
 
 FROM ubuntu:24.04
 
