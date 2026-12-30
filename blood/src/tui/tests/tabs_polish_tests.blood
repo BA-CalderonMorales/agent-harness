@@ -82,4 +82,29 @@ test "all 6 polished tabs obey frame invariants across 40x15, 80x24, 100x28, and
     assert set_f.contains("Safety & Loop")
     assert set_f.contains("Appearance")
     assert set_f.contains("LLM backend provider")
+
+    // Hardware fit hints appear in Home, Settings (model rationale), and ModelPicker.
+    st.hardware = agent_harness.hardware.HardwareProfile {
+        cpu_name: "AMD Ryzen AI 7 PRO 350", cpu_cores: 16u64, ram_gb: 31u64, avail_ram_gb: 19u64,
+        has_npu: true, has_nvidia_gpu: false, has_amd_gpu: true,
+    }
+    switch_view(mut st, .Home)
+    let home_hw = render_frame(st, sz100)
+    assert home_hw.contains("best · NPU fast")
+    assert home_hw.contains("31 GB · AMD NPU")
+
+    switch_view(mut st, .Settings)
+    st.settings_cursor = 1u64 // model row
+    let set_hw = render_frame(st, sz100)
+    assert set_hw.contains("best · NPU fast")
+    assert set_hw.contains("Speculative 4B")
+
+    let items: Vec<str> = Vec.new()
+    items.push("qwen3.5-dflash2-4b-FLM")
+    items.push("huge-30b-GGUF")
+    st.overlay = .ModelPicker { state: PickerState { title: "Select Model (2 · best fit for 31 GB · AMD NPU)", items, selected: 0u64, filter: "" } }
+    let mp = render_frame(st, sz100)
+    assert mp.contains("★ best · NPU fast")
+    assert mp.contains("tight · 31 GB")
+    assert mp.contains("Laptop: 31 GB · AMD NPU")
 }

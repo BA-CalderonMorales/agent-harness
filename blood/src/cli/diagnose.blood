@@ -140,6 +140,17 @@ pub fn render_diagnose() -> str needs { agent_harness.contracts.ReadOnlyHost } {
             lines.push("  Permission Mode: ${cfg.permission_mode.as_str()}")
             lines.push("")
 
+            // 4b. Hardware & Model Fit (strictly ReadOnlyHost)
+            let hw = agent_harness.hardware.detect_hardware_ro()
+            lines.push("Hardware & Model Fit")
+            lines.push("  Machine: ${hw.full_summary()}")
+            if !cfg.model.is_empty() {
+                let fit = agent_harness.hardware.evaluate_model_fit(hw, cfg.provider, cfg.model)
+                lines.push("  Current Model Fit: [${fit.badge}] ${fit.reason}")
+            }
+            lines.push("  Guidance: ${agent_harness.hardware.hardware_tier_guidance(hw, cfg.provider)}")
+            lines.push("")
+
             // 5. Recommendations
             lines.push("Recommendations")
             if agent_harness.config.is_local_provider(cfg.provider) {

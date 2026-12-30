@@ -5,8 +5,8 @@ pub fn render_frame(state: TuiState, size: Size) -> str {
     match state.overlay {
         .Help { scroll } => return render_help_overlay(scroll, size, p),
         .Palette { state: pst } => return render_palette_overlay(pst, size, p),
-        .ModelPicker { state: mst } => return render_picker_overlay(mst, size, p),
-        .ProviderPicker { state: prst } => return render_picker_overlay(prst, size, p),
+        .ModelPicker { state: mst } => return render_picker_overlay(mst, state.hardware, state.cfg.provider, size, p),
+        .ProviderPicker { state: prst } => return render_picker_overlay(prst, state.hardware, state.cfg.provider, size, p),
         .ProjectPicker { target_label, selected, .. } => return render_project_picker_overlay(state.projects, target_label, selected, size, p),
         .ProjectInput { mode, buf, .. } => return render_project_input_overlay(mode, buf, size, p),
         .Approval { state: ast } => return render_approval_overlay(ast, size, p),

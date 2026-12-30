@@ -67,7 +67,7 @@ pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: b
     TuiState {
         theme_name: tname, palette: pal, color, view: .Home, tab_activity: tabs,
         mode: .Normal, agent_mode: am, beat: .Idle, overlay: .None, editor: editor_new(),
-        cfg: cfg.clone(), cfg_home: "", data_home: "", projects: agent_harness.projects.empty_store(),
+        cfg: cfg.clone(), cfg_home: "", data_home: "", hardware: agent_harness.hardware.unknown_profile(), projects: agent_harness.projects.empty_store(),
         cwd: cwd.clone(), git_branch: "",
         provider_health: if agent_harness.config.is_local_provider(cfg.provider) { "local" } else { "ready" },
         session: sess, saved_sessions: Vec.new(), transcript: Vec.new(),
@@ -297,6 +297,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     if !std.sys.Stdio.is_tty(0i32) || !std.sys.Stdio.is_tty(1i32) {
         let sz = term_size()
         let st = new_tui_state(cfg, cwd, false, sz)
+        st.hardware = agent_harness.hardware.detect_hardware()
         st.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
         write_out("${render_frame(st, sz)}\n")
         return 0u8
@@ -305,6 +306,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
     state.cfg_home = agent_harness.config.config_home()
     state.data_home = agent_harness.config.data_home()
+    state.hardware = agent_harness.hardware.detect_hardware()
     state.session.id = generate_session_id()
     state.projects = agent_harness.projects.load_projects(state.data_home)
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""

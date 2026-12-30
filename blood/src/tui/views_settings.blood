@@ -11,8 +11,14 @@ pub struct SettingsEntry {
 
 pub fn settings_entries(state: TuiState) -> Vec<SettingsEntry> {
     let out: Vec<SettingsEntry> = Vec.new()
+    let model_rat = if state.hardware.ram_gb > 0u64 {
+        let fit = agent_harness.hardware.evaluate_model_fit(state.hardware, state.cfg.provider, state.cfg.model)
+        "${fit.badge} — ${fit.reason}"
+    } else {
+        "Active model ID. Press Enter/Space to pick from the server's live /models list."
+    }
     push_se(mut out, state, "provider", state.cfg.provider, "Connection", "LLM backend provider (local, lemonade, ollama, openai, openrouter, etc.).")
-    push_se(mut out, state, "model", state.cfg.model, "Connection", "Active model ID. Press Enter/Space to pick from the server's live /models list.")
+    push_se(mut out, state, "model", state.cfg.model, "Connection", model_rat)
     push_se(mut out, state, "endpoint_url", state.cfg.endpoint_url, "Connection", "OpenAI-compatible base URL (set via provider switch or settings CLI).")
     push_se(mut out, state, "permission_mode", state.cfg.permission_mode.as_str(), "Safety & Loop", "Controls whether tools can read only, write inside workspace, or run unrestricted.")
     push_se(mut out, state, "execution_mode", state.approval_state.mode.as_str(), "Safety & Loop", "interactive asks before edits/commands; yolo runs approved tool categories automatically.")

@@ -29,17 +29,27 @@ pub fn encode_setup_text(r: SetupReport) -> str {
     "\n  ${sanitize_terminal_text(r.provider)}  ·  ${sanitize_terminal_text(r.model)}  [${r.state}]\n  ${sanitize_terminal_text(r.detail)}\n\n  → ${r.next}\n\n"
 }
 
-pub fn encode_models_json(ids: Vec<str>, selected: str) -> str {
+pub fn encode_models_json(
+    ids: Vec<str>,
+    selected: str,
+    hw: agent_harness.hardware.HardwareProfile,
+    provider: str,
+) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("[")
     let first = true
     for id in ids {
         if !first { out.push_byte(44u8) }
         first = false
+        let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, id)
         out.push_str("{\"id\":")
         agent_harness.state.push_json_escaped(mut out, id)
         out.push_str(",\"selected\":")
         out.push_str(if id == selected { "true" } else { "false" })
+        out.push_str(",\"fit\":")
+        agent_harness.state.push_json_escaped(mut out, fit.badge)
+        out.push_str(",\"reason\":")
+        agent_harness.state.push_json_escaped(mut out, fit.reason)
         out.push_str("}")
     }
     out.push_str("]\n")
@@ -52,7 +62,7 @@ pub fn run_setup(
     test_reply: bool,
     json_out: bool,
     help: bool,
-) -> (u8, str) needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+) -> (u8, str) needs { std.sys.Net, std.sys.Dns, std.sys.Process, std.sys.Fs } {
     if help {
         return (0u8, "${SETUP_USAGE}\nCheck the server without loading weights. --models lists local choices. --test sends one short prompt to the configured local runtime and may load the model.\n")
     }
@@ -68,16 +78,21 @@ pub fn run_setup(
         return match ids_res {
             .Err(_) => (1u8, "cannot list local models · ${agent_harness.config.local_step(cfg.provider)}\n"),
             .Ok(ids) => {
+                let hw = agent_harness.hardware.detect_hardware()
+                let ranked = agent_harness.hardware.rank_models_for_hardware(hw, cfg.provider, ids)
                 if json_out {
-                    (0u8, encode_models_json(ids, cfg.model))
-                } else if ids.is_empty() {
+                    (0u8, encode_models_json(ranked, cfg.model, hw, cfg.provider))
+                } else if ranked.is_empty() {
                     (1u8, "no models listed · install a model in your local runtime\n")
                 } else {
                     let lines: Vec<str> = Vec.new()
-                    lines.push("* selected · Leave memory for context and other apps.")
-                    for id in ids {
+                    lines.push("Hardware: ${hw.full_summary()}")
+                    lines.push(agent_harness.hardware.hardware_tier_guidance(hw, cfg.provider))
+                    lines.push("* selected · ranked best fit first:")
+                    for id in ranked {
                         let mark = if id == cfg.model { "*" } else { " " }
-                        lines.push("${mark} ${sanitize_terminal_text(id)}")
+                        let fit = agent_harness.hardware.evaluate_model_fit(hw, cfg.provider, id)
+                        lines.push("${mark} ${sanitize_terminal_text(id)}  [${fit.badge}]")
                     }
                     lines.push("Choose with agent-harness settings set model MODEL_ID, then run agent-harness setup --test.")
                     (0u8, "${std.text.join(lines, "\n")}\n")

@@ -220,6 +220,7 @@ pub struct TuiState {
     pub cfg: agent_harness.config.LayeredConfig,
     pub cfg_home: str,
     pub data_home: str = "",
+    pub hardware: agent_harness.hardware.HardwareProfile,
     pub projects: agent_harness.projects.ProjectStore,
     pub projects_cursor: u64 = 0u64,
     pub project_chats_cursor: u64 = 0u64,

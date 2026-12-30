@@ -35,20 +35,21 @@ pub fn open_live_model_picker(mut state: TuiState) needs { std.sys.Net, std.sys.
         let def_m = agent_harness.config.default_model_for_provider(state.cfg.provider)
         if !contains_str(items, def_m) { items.push(def_m) }
     }
+    let ranked = agent_harness.hardware.rank_models_for_hardware(state.hardware, state.cfg.provider, items)
     let sel: u64 = 0u64
     let i: u64 = 0u64
     loop {
-        if i >= items.len() { break }
-        if items[i] == state.cfg.model { sel = i; break }
+        if i >= ranked.len() { break }
+        if ranked[i] == state.cfg.model { sel = i; break }
         i = i + 1u64
     }
+    let title = if state.hardware.ram_gb > 0u64 {
+        "Select Model (${ranked.len()} · best fit for ${state.hardware.short_summary()})"
+    } else {
+        "Select Model (${ranked.len()} available)"
+    }
     state.overlay = .ModelPicker {
-        state: PickerState {
-            title: "Select Model (${items.len()} available)",
-            items,
-            selected: sel,
-            filter: "",
-        },
+        state: PickerState { title, items: ranked, selected: sel, filter: "" },
     }
 }
 

@@ -78,10 +78,17 @@ priv fn lower_ascii_str(s: str) -> str {
     try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
 }
 
-pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
+pub fn render_picker_overlay(
+    st: PickerState,
+    hw: agent_harness.hardware.HardwareProfile,
+    provider: str,
+    size: Size,
+    p: Palette,
+) -> str {
     let out: Vec<str> = Vec.new()
     let is_model = st.title.starts_with("Select Model")
-    out.push("  ${paint(p, .BoldPrimary, st.title)}")
+    let iw = size.inner_width()
+    out.push(clip_to_width("  ${paint(p, .BoldPrimary, st.title)}", iw))
     if is_model {
         out.push("  ${paint(p, .Dim, "Filter:")} ${st.filter}${paint(p, .Primary, "▍")}")
     } else {
@@ -89,11 +96,18 @@ pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
     }
     let visible = filtered_picker_items(st)
     let hdr_rows: u64 = 3u64
-    let list_max = if size.inner_height() > hdr_rows + 1u64 { size.inner_height() - hdr_rows - 1u64 } else { 1u64 }
+    let fit_card_rows: u64 = if is_model && size.inner_height() >= 10u64 { 3u64 } else { 0u64 }
+    let list_max = if size.inner_height() > hdr_rows + fit_card_rows + 1u64 {
+        size.inner_height() - hdr_rows - fit_card_rows - 1u64
+    } else {
+        1u64
+    }
+    let focused_model = ""
     if visible.is_empty() {
         out.push("    ${paint(p, .Dim, "No matching items.")}")
     } else {
         let sel_idx = st.selected % visible.len()
+        focused_model = visible[sel_idx].clone()
         let start = if visible.len() > list_max && sel_idx >= list_max {
             sel_idx + 1u64 - list_max
         } else {
@@ -106,9 +120,39 @@ pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
             let sel = i == sel_idx
             let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
             let lbl = if sel { paint(p, .BoldAccent, visible[i]) } else { visible[i].clone() }
-            out.push(clip_to_width("${lead}${lbl}", size.inner_width()))
+            if is_model && iw >= 52u64 {
+                let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, visible[i])
+                let b_role = if fit.tier == "best" { Role.Success } else if fit.tier == "tight" { Role.Warning } else if fit.tier == "fast" { Role.Info } else { Role.Muted }
+                let badge_s = paint(p, b_role, fit.badge)
+                let left_s = "${lead}${lbl}"
+                let lw = visible_width(left_s)
+                let bw = visible_width(badge_s)
+                if lw + bw + 4u64 <= iw {
+                    out.push("${left_s}${spaces(iw - lw - bw - 2u64)}${badge_s}")
+                } else {
+                    out.push(clip_to_width("${left_s}  ${badge_s}", iw))
+                }
+            } else {
+                out.push(clip_to_width("${lead}${lbl}", iw))
+            }
             i = i + 1u64
             shown = shown + 1u64
+        }
+    }
+    if fit_card_rows > 0u64 {
+        loop {
+            if out.len() + fit_card_rows + 1u64 >= size.inner_height() { break }
+            out.push("")
+        }
+        out.push("  ${paint(p, .Border, repeat_char("─", if iw > 4u64 { iw - 4u64 } else { 8u64 }))}")
+        if !focused_model.is_empty() {
+            let fit = agent_harness.hardware.evaluate_model_fit(hw, provider, focused_model)
+            let b_role = if fit.tier == "best" { Role.Success } else if fit.tier == "tight" { Role.Warning } else { Role.Info }
+            out.push(clip_to_width("  ${paint(p, .Dim, "Laptop:")} ${hw.short_summary()}  ·  ${paint(p, b_role, fit.badge)}", iw))
+            out.push(clip_to_width("  ${paint(p, .Dim, clip_ellipsis(fit.reason, if iw > 4u64 { iw - 4u64 } else { 8u64 }))}", iw))
+        } else {
+            out.push(clip_to_width("  ${paint(p, .Dim, agent_harness.hardware.hardware_tier_guidance(hw, provider))}", iw))
+            out.push("")
         }
     }
     let hint = if is_model {

@@ -20,11 +20,17 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
 
     let proj_n = state.projects.projects.len()
     let stored_n = agent_harness.projects.total_organized_chats(state.projects)
+    let fit = agent_harness.hardware.evaluate_model_fit(state.hardware, state.cfg.provider, state.cfg.model)
+    let fit_role = if fit.tier == "best" { Role.Success } else if fit.tier == "tight" { Role.Warning } else { Role.Info }
     let ws_lines: Vec<str> = Vec.new()
     ws_lines.push(paint(p, .BoldText, "Workspace"))
     ws_lines.push("${paint(p, .Dim, "mode     ")} ${state.agent_mode.as_str()} (${state.cfg.permission_mode.as_str()})")
-    ws_lines.push("${paint(p, .Dim, "approval ")} ${state.approval_state.mode.as_str()}  ${paint(p, .Dim, "effort")} ${if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }}")
-    ws_lines.push("${paint(p, .Dim, "projects ")} ${proj_n} · ${stored_n} stored  ${paint(p, .Dim, "theme")} ${state.theme_name}")
+    ws_lines.push("${paint(p, .Dim, "projects ")} ${proj_n} · ${stored_n} stored  ${paint(p, .Dim, "effort")} ${if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }}")
+    if state.hardware.ram_gb > 0u64 {
+        ws_lines.push("${paint(p, .Dim, "fit      ")} ${paint(p, fit_role, fit.badge)}  ${paint(p, .Muted, state.hardware.short_summary())}")
+    } else {
+        ws_lines.push("${paint(p, .Dim, "approval ")} ${state.approval_state.mode.as_str()}  ${paint(p, .Dim, "theme")} ${state.theme_name}")
+    }
 
     if iw >= 86u64 {
         let left_w = iw / 2u64 - 1u64
