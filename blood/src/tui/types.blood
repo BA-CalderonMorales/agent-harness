@@ -23,25 +23,26 @@ pub fn Size.content_height(s: Size) -> u64 {
 pub enum View {
     Home,
     Chat,
+    Projects,
     Sessions,
     Logs,
     Settings,
 }
 
 pub fn View.index(v: View) -> u64 {
-    match v { .Home => 0u64, .Chat => 1u64, .Sessions => 2u64, .Logs => 3u64, .Settings => 4u64 }
+    match v { .Home => 0u64, .Chat => 1u64, .Projects => 2u64, .Sessions => 3u64, .Logs => 4u64, .Settings => 5u64 }
 }
 
 pub fn View.from_index(i: u64) -> View {
-    match i % 5u64 { 0u64 => .Home, 1u64 => .Chat, 2u64 => .Sessions, 3u64 => .Logs, _ => .Settings }
+    match i % 6u64 { 0u64 => .Home, 1u64 => .Chat, 2u64 => .Projects, 3u64 => .Sessions, 4u64 => .Logs, _ => .Settings }
 }
 
 pub fn View.label(v: View) -> str {
-    match v { .Home => "Home", .Chat => "Chat", .Sessions => "Sessions", .Logs => "Logs", .Settings => "Settings" }
+    match v { .Home => "Home", .Chat => "Chat", .Projects => "Projects", .Sessions => "Sessions", .Logs => "Logs", .Settings => "Settings" }
 }
 
 pub fn View.short_label(v: View) -> str {
-    match v { .Home => "Ho", .Chat => "Ch", .Sessions => "Se", .Logs => "Lo", .Settings => "St" }
+    match v { .Home => "Ho", .Chat => "Ch", .Projects => "Pr", .Sessions => "Se", .Logs => "Lo", .Settings => "St" }
 }
 
 @derive(Copy, Eq, Show)
@@ -117,6 +118,8 @@ pub enum Overlay {
     Palette { state: PaletteState },
     ModelPicker { state: PickerState },
     ProviderPicker { state: PickerState },
+    ProjectPicker { target_session_id: str, target_label: str, selected: u64 },
+    ProjectInput { mode: str, project_id: str, assign_session_id: str, buf: str },
     Approval { state: ApprovalDialogState },
 }
 
@@ -212,6 +215,12 @@ pub struct TuiState {
     pub editor: Editor,
     pub cfg: agent_harness.config.LayeredConfig,
     pub cfg_home: str,
+    pub data_home: str = "",
+    pub projects: agent_harness.projects.ProjectStore,
+    pub projects_cursor: u64 = 0u64,
+    pub project_chats_cursor: u64 = 0u64,
+    pub projects_focus_chats: bool = false,
+    pub projects_delete_confirm: Option<u64> = .None,
     pub cwd: str,
     pub git_branch: str,
     pub provider_health: str,
@@ -286,4 +295,6 @@ pub enum HostAction {
     LoadSession { path: str },
     DeleteSession { path: str },
     ExportSession,
+    SaveProjects,
+    AssignActiveChat { project_id: str },
 }

@@ -7,6 +7,28 @@ pub fn run_host_action(mut state: TuiState, action: HostAction) needs { std.sys.
         .DeleteSession { path } => handle_delete_session(mut state, path),
         .ExportSession => { let _ = handle_export(mut state, "") },
         .RunSlash { raw } => handle_host_slash(mut state, raw),
+        .SaveProjects => persist_projects(mut state),
+        .AssignActiveChat { project_id } => {
+            save_active_session(mut state, true)
+            let _ = agent_harness.projects.assign_session(mut state.projects, project_id, state.session.id, "now")
+            persist_projects(mut state)
+            refresh_saved_sessions(mut state)
+        },
+    }
+}
+
+pub fn persist_projects(mut state: TuiState) needs { std.sys.Fs, std.sys.Env } {
+    if state.data_home.is_empty() {
+        state.data_home = agent_harness.config.data_home()
+    }
+    let res: Result<(), str> = try {
+        agent_harness.projects.save_projects(state.data_home, state.projects)?
+        .Ok(())
+    } catch {
+        agent_harness.contracts.HarnessError { message } => .Err(message),
+    }
+    if res is .Err(m) {
+        flash(mut state, "projects save failed: ${m}", "error")
     }
 }
 
@@ -182,7 +204,56 @@ priv fn handle_host_slash(mut state: TuiState, raw: str) needs { std.sys.Host } 
         }
         return
     }
+    if input == "/project" || input.starts_with("/project ") {
+        handle_project_slash(mut state, input)
+        return
+    }
     flash(mut state, "unknown command '${input}' — try /help", "warning")
+}
+
+priv fn handle_project_slash(mut state: TuiState, input: str) needs { std.sys.Fs, std.sys.Env } {
+    let args = if input.len() > 8u64 { input[9..input.len()].trim() } else { "" }
+    if args.is_empty() {
+        switch_view(mut state, .Projects)
+        return
+    }
+    if args.starts_with("new ") {
+        let name = args[4..args.len()].trim()
+        match agent_harness.projects.create_project(mut state.projects, name, "", "now") {
+            .Ok(p) => {
+                persist_projects(mut state)
+                flash(mut state, "created project '${p.name}'", "success")
+            },
+            .Err(m) => flash(mut state, m, "error"),
+        }
+        return
+    }
+    if args.starts_with("add ") {
+        let name = args[4..args.len()].trim()
+        let proj = match agent_harness.projects.find_project_by_name_ci(state.projects, name) {
+            .Some(p) => p,
+            .None => match agent_harness.projects.create_project(mut state.projects, name, "", "now") {
+                .Ok(p) => p,
+                .Err(m) => { flash(mut state, m, "error"); return },
+            },
+        }
+        save_active_session(mut state, true)
+        let _ = agent_harness.projects.assign_session(mut state.projects, proj.id, state.session.id, "now")
+        persist_projects(mut state)
+        refresh_saved_sessions(mut state)
+        flash(mut state, "stored active chat in project '${proj.name}'", "success")
+        return
+    }
+    if args == "remove" {
+        if agent_harness.projects.unassign_session(mut state.projects, state.session.id) {
+            persist_projects(mut state)
+            flash(mut state, "removed active chat from project", "info")
+        } else {
+            flash(mut state, "active chat is not in a project", "info")
+        }
+        return
+    }
+    flash(mut state, "usage: /project [new <name> | add <name> | remove]", "warning")
 }
 
 pub fn cycle_selected_setting(mut state: TuiState) {

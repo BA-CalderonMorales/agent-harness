@@ -7,6 +7,8 @@ pub fn render_frame(state: TuiState, size: Size) -> str {
         .Palette { state: pst } => return render_palette_overlay(pst, size, p),
         .ModelPicker { state: mst } => return render_picker_overlay(mst, size, p),
         .ProviderPicker { state: prst } => return render_picker_overlay(prst, size, p),
+        .ProjectPicker { target_label, selected, .. } => return render_project_picker_overlay(state.projects, target_label, selected, size, p),
+        .ProjectInput { mode, buf, .. } => return render_project_input_overlay(mode, buf, size, p),
         .Approval { state: ast } => return render_approval_overlay(ast, size, p),
         .None => {},
     }
@@ -18,6 +20,7 @@ pub fn render_frame(state: TuiState, size: Size) -> str {
     let content = match state.view {
         .Home => render_home_view(state, iw, ch),
         .Chat => render_chat_view(state, iw, ch),
+        .Projects => render_projects_view(state, iw, ch),
         .Sessions => render_sessions_view(state, iw, ch),
         .Logs => render_logs_view(state, iw, ch),
         .Settings => render_settings_view(state, iw, ch),

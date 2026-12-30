@@ -15,12 +15,16 @@ pub fn render_sessions_view(state: TuiState, width: u64, height: u64) -> Vec<str
             let sel = i == state.sessions_cursor
             let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
             let active = if s.id == state.session.id { paint(p, .Success, " [active]") } else { "" }
+            let pbadge = match agent_harness.projects.project_for_session(state.projects, s.id) {
+                .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
+                .None => "",
+            }
             let del = if state.sessions_delete_confirm == .Some(i) { paint(p, .Error, " [delete? y/n]") } else { "" }
-            out.push(clip_to_width("${lead}${clip_ellipsis(s.id, 22u64)}  ${paint(p, .Dim, "${s.msg_count} msgs · ${s.turns} turns · ${s.model}")}${active}${del}", width))
+            out.push(clip_to_width("${lead}${clip_ellipsis(s.id, 22u64)}  ${paint(p, .Dim, "${s.msg_count} msgs · ${s.turns} turns · ${s.model}")}${pbadge}${active}${del}", width))
             i = i + 1u64
         }
     }
-    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter load · n new · d delete · e export")}", width)
+    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter load · m project · n new · d delete · e export")}", width)
     out
 }
 
@@ -59,7 +63,7 @@ pub fn render_logs_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
             i = i + 1u64
         }
     }
-    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter inspect detail · 1-5 tabs")}", width)
+    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter inspect detail · 1-6 tabs")}", width)
     out
 }
 
@@ -106,7 +110,7 @@ pub fn render_settings_view(state: TuiState, width: u64, height: u64) -> Vec<str
         out.push(clip_to_width("${lead}${key_s}  =  ${clip_ellipsis(e.value, 32u64)}  ${paint(p, .Dim, "(${e.source})")}", width))
         i = i + 1u64
     }
-    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter/space cycle or toggle · 1-5 tabs")}", width)
+    fill_with_footer(mut out, height, "  ${paint(p, .Dim, "j/k move · enter/space cycle or toggle · 1-6 tabs")}", width)
     out
 }
 

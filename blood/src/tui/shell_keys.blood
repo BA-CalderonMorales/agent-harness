@@ -62,20 +62,11 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             let mst = mst_ro.clone()
             match key {
                 .Esc | .CtrlC => { state.overlay = .None },
-                .Down | .Char { text: "j" } => {
-                    mst.selected = if mst.items.is_empty() { 0u64 } else { (mst.selected + 1u64) % mst.items.len() }
-                    state.overlay = .ModelPicker { state: mst }
-                },
-                .Up | .Char { text: "k" } => {
-                    mst.selected = if mst.items.is_empty() { 0u64 } else if mst.selected == 0u64 { mst.items.len() - 1u64 } else { mst.selected - 1u64 }
-                    state.overlay = .ModelPicker { state: mst }
-                },
+                .Down | .Char { text: "j" } => { mst.selected = if mst.items.is_empty() { 0u64 } else { (mst.selected + 1u64) % mst.items.len() }; state.overlay = .ModelPicker { state: mst } },
+                .Up | .Char { text: "k" } => { mst.selected = if mst.items.is_empty() { 0u64 } else if mst.selected == 0u64 { mst.items.len() - 1u64 } else { mst.selected - 1u64 }; state.overlay = .ModelPicker { state: mst } },
                 .Enter => {
                     state.overlay = .None
-                    if !mst.items.is_empty() {
-                        let chosen = mst.items[mst.selected % mst.items.len()].clone()
-                        let _ = apply_command(mut state, "/model ${chosen}")
-                    }
+                    if !mst.items.is_empty() { let _ = apply_command(mut state, "/model ${mst.items[mst.selected % mst.items.len()]}") }
                 },
                 _ => {},
             }
@@ -85,24 +76,21 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             let prst = prst_ro.clone()
             match key {
                 .Esc | .CtrlC => { state.overlay = .None },
-                .Down | .Char { text: "j" } => {
-                    prst.selected = if prst.items.is_empty() { 0u64 } else { (prst.selected + 1u64) % prst.items.len() }
-                    state.overlay = .ProviderPicker { state: prst }
-                },
-                .Up | .Char { text: "k" } => {
-                    prst.selected = if prst.items.is_empty() { 0u64 } else if prst.selected == 0u64 { prst.items.len() - 1u64 } else { prst.selected - 1u64 }
-                    state.overlay = .ProviderPicker { state: prst }
-                },
+                .Down | .Char { text: "j" } => { prst.selected = if prst.items.is_empty() { 0u64 } else { (prst.selected + 1u64) % prst.items.len() }; state.overlay = .ProviderPicker { state: prst } },
+                .Up | .Char { text: "k" } => { prst.selected = if prst.items.is_empty() { 0u64 } else if prst.selected == 0u64 { prst.items.len() - 1u64 } else { prst.selected - 1u64 }; state.overlay = .ProviderPicker { state: prst } },
                 .Enter => {
                     state.overlay = .None
-                    if !prst.items.is_empty() {
-                        let chosen = prst.items[prst.selected % prst.items.len()].clone()
-                        let _ = apply_command(mut state, "/provider ${chosen}")
-                    }
+                    if !prst.items.is_empty() { let _ = apply_command(mut state, "/provider ${prst.items[prst.selected % prst.items.len()]}") }
                 },
                 _ => {},
             }
             return .None
+        },
+        .ProjectPicker { target_session_id, target_label, selected } => {
+            return step_project_picker_key(mut state, target_session_id.clone(), target_label.clone(), selected, key)
+        },
+        .ProjectInput { mode, project_id, assign_session_id, buf } => {
+            return step_project_input_key(mut state, mode.clone(), project_id.clone(), assign_session_id.clone(), buf.clone(), key)
         },
         .Approval { state: ast_ro } => {
             let ast = ast_ro.clone()
@@ -219,12 +207,32 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
         }
     }
 
-    // Normal mode across all 5 tabs.
+    // Normal mode across all 6 tabs.
     match key {
-        .Tab => { switch_view(mut state, View.from_index(state.view.index() + 1u64)) },
-        .ShiftTab => { switch_view(mut state, View.from_index(state.view.index() + 4u64)) },
-        .CtrlU => { state.scroll = state.scroll + 5u64 },
-        .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 } },
+        .Tab => { switch_view(mut state, View.from_index(state.view.index() + 1u64)); return .None },
+        .ShiftTab => { switch_view(mut state, View.from_index(state.view.index() + 5u64)); return .None },
+        .CtrlU => { state.scroll = state.scroll + 5u64; return .None },
+        .CtrlD => { state.scroll = if state.scroll > 5u64 { state.scroll - 5u64 } else { 0u64 }; return .None },
+        _ => {},
+    }
+    if state.view == .Projects {
+        if key is .Char { text } {
+            match text {
+                "1" => { switch_view(mut state, .Home); return .None },
+                "2" => { switch_view(mut state, .Chat); return .None },
+                "3" => return .None,
+                "4" => { switch_view(mut state, .Sessions); return .None },
+                "5" => { switch_view(mut state, .Logs); return .None },
+                "6" => { switch_view(mut state, .Settings); return .None },
+                "?" => { state.overlay = .Help { scroll: 0u64 }; return .None },
+                ":" => { state.overlay = .Palette { state: PaletteState {} }; return .None },
+                "q" => { state.should_quit = true; return .None },
+                _ => {},
+            }
+        }
+        return step_projects_view_key(mut state, key)
+    }
+    match key {
         .Esc => {
             if state.view == .Chat && state.expanded_item_idx.is_some() { state.expanded_item_idx = .None }
             else if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
@@ -237,9 +245,10 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
         .Char { text } => match text {
             "1" => switch_view(mut state, .Home),
             "2" => switch_view(mut state, .Chat),
-            "3" => switch_view(mut state, .Sessions),
-            "4" => switch_view(mut state, .Logs),
-            "5" => switch_view(mut state, .Settings),
+            "3" => switch_view(mut state, .Projects),
+            "4" => switch_view(mut state, .Sessions),
+            "5" => switch_view(mut state, .Logs),
+            "6" => switch_view(mut state, .Settings),
             "?" => { state.overlay = .Help { scroll: 0u64 } },
             ":" => { state.overlay = .Palette { state: PaletteState {} } },
             "i" => { switch_view(mut state, .Chat) },
@@ -256,35 +265,26 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                 if state.view == .Home && state.home_cursor >= 3u64 {
                     let idx = state.home_cursor - 3u64
                     if idx < state.saved_sessions.len() {
-                        if state.saved_sessions[idx].id == state.session.id {
-                            flash(mut state, "cannot delete active session", "warning")
-                        } else {
-                            state.home_delete_confirm = .Some(idx)
-                        }
+                        if state.saved_sessions[idx].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
+                        else { state.home_delete_confirm = .Some(idx) }
                     }
                 } else if state.view == .Sessions && state.sessions_cursor < state.saved_sessions.len() {
-                    if state.saved_sessions[state.sessions_cursor].id == state.session.id {
-                        flash(mut state, "cannot delete active session", "warning")
-                    } else {
-                        state.sessions_delete_confirm = .Some(state.sessions_cursor)
-                    }
+                    if state.saved_sessions[state.sessions_cursor].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
+                    else { state.sessions_delete_confirm = .Some(state.sessions_cursor) }
                 }
             },
             "y" => {
-                if state.view == .Home {
-                    if state.home_delete_confirm is .Some(idx) {
-                        state.home_delete_confirm = .None
-                        if idx < state.saved_sessions.len() {
-                            return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() })
-                        }
-                    }
-                } else if state.view == .Sessions {
-                    if state.sessions_delete_confirm is .Some(idx) {
-                        state.sessions_delete_confirm = .None
-                        if idx < state.saved_sessions.len() {
-                            return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() })
-                        }
-                    }
+                if state.view == .Home && state.home_delete_confirm is .Some(idx) {
+                    state.home_delete_confirm = .None
+                    if idx < state.saved_sessions.len() { return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() }) }
+                } else if state.view == .Sessions && state.sessions_delete_confirm is .Some(idx) {
+                    state.sessions_delete_confirm = .None
+                    if idx < state.saved_sessions.len() { return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() }) }
+                }
+            },
+            "m" => {
+                if state.view == .Home || state.view == .Sessions {
+                    open_project_picker_for_current(mut state)
                 }
             },
             "p" => {
@@ -363,6 +363,7 @@ priv fn handle_normal_move(mut state: TuiState, down: bool) {
             if down { if state.scroll > 0u64 { state.scroll = state.scroll - 1u64 } }
             else { state.scroll = state.scroll + 1u64 }
         },
+        .Projects => {},
     }
 }
 

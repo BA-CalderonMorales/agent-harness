@@ -40,12 +40,16 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
             } else {
                 ""
             }
-            let row = "${lead}${clip_ellipsis(id_short, 16u64)}  ${paint(p, .Dim, "${s.msg_count} msgs · ${s.turns} turns")}${del_note}"
+            let pbadge = match agent_harness.projects.project_for_session(state.projects, s.id) {
+                .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
+                .None => "",
+            }
+            let row = "${lead}${clip_ellipsis(id_short, 16u64)}  ${paint(p, .Dim, "${s.msg_count} msgs · ${s.turns} turns")}${pbadge}${del_note}"
             out.push(clip_to_width(row, width))
             i = i + 1u64
         }
     }
-    pad_to_height(mut out, height, "  ${paint(p, .Dim, "1-5 tabs · j/k move · enter open · p provider · /demo walkthrough · q quit")}", width)
+    pad_to_height(mut out, height, "  ${paint(p, .Dim, "1-6 tabs · j/k move · enter open · m project · p provider · q quit")}", width)
     out
 }
 

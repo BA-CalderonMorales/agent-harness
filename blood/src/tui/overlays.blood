@@ -5,9 +5,10 @@ pub fn render_help_overlay(scroll: u64, size: Size, p: Palette) -> str {
     lines.push("  ${paint(p, .BoldPrimary, "Keyboard Shortcuts")}")
     lines.push("")
     lines.push("  ${paint(p, .BoldText, "Views (Normal mode)")}")
-    lines.push("    1 / 2 / 3 / 4 / 5   Home · Chat · Sessions · Logs · Settings")
-    lines.push("    Tab / Shift+Tab     Cycle views")
-    lines.push("    ?                   Toggle this help")
+    lines.push("    1 / 2 / 3 / 4 / 5 / 6  Home · Chat · Projects · Sessions · Logs · Settings")
+    lines.push("    Tab / Shift+Tab        Cycle views")
+    lines.push("    m (Home/Sessions)      Store chat in a project")
+    lines.push("    ?                      Toggle this help")
     lines.push("")
     lines.push("  ${paint(p, .BoldText, "Global")}")
     lines.push("    Ctrl+P / :          Open command palette")
@@ -65,6 +66,47 @@ pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
         i = i + 1u64
     }
     let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "j/k move · enter select · esc cancel")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_project_picker_overlay(
+    store: agent_harness.projects.ProjectStore,
+    target_label: str,
+    selected: u64,
+    size: Size,
+    p: Palette,
+) -> str {
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, "Store Chat in Project")}")
+    out.push("  ${paint(p, .Dim, "chat: ${clip_ellipsis(target_label, if size.inner_width() > 10u64 { size.inner_width() - 10u64 } else { 10u64 })}")}")
+    out.push("")
+    let total = store.projects.len() + 1u64
+    let sel_i = selected % total
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        let proj = store.projects[i]
+        let sel = i == sel_i
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let lbl = if sel { paint(p, .BoldAccent, proj.name) } else { proj.name.clone() }
+        out.push(clip_to_width("${lead}${lbl}  ${paint(p, .Dim, "(${proj.session_ids.len()} chats)")}", size.inner_width()))
+        i = i + 1u64
+    }
+    let new_sel = sel_i == store.projects.len()
+    let nlead = if new_sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+    let nlbl = if new_sel { paint(p, .BoldAccent, "+ Create new project…") } else { paint(p, .Info, "+ Create new project…") }
+    out.push("${nlead}${nlbl}")
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "j/k move · enter store · esc cancel")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_project_input_overlay(mode: str, buf: str, size: Size, p: Palette) -> str {
+    let title = if mode == "rename" { "Rename Project" } else { "New Project" }
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, title)}")
+    out.push("")
+    out.push("  ${paint(p, .Dim, "Name:")} ${buf}${paint(p, .Primary, "▍")}")
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "enter save · esc cancel")}")
     wrap_frame(final_rows, size, p)
 }
 

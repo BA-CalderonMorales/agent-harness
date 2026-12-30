@@ -300,8 +300,8 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     flush_live_assistant(mut state)
 
     for e in entries { state.audit_log.push(e.clone()) }
-    if !entries.is_empty() && state.tab_activity.len() > 3u64 {
-        let _ = try { std.Vec.replace(mut state.tab_activity, 3u64, true)?; () } catch { std.NotFound => () }
+    if !entries.is_empty() && state.tab_activity.len() > 4u64 {
+        let _ = try { std.Vec.replace(mut state.tab_activity, 4u64, true)?; () } catch { std.NotFound => () }
     }
     // Compaction-safe session sync: replace from res.messages instead of slicing by prev_len.
     state.session.messages = res.messages

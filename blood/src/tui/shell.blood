@@ -69,7 +69,7 @@ pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: b
     let sess = agent_harness.state.new_session("tui-session", "2026-12-30T00:00:00Z", cfg.model)
     if !cfg.persona.is_empty() { sess.persona = cfg.persona.clone() }
     let tabs: Vec<bool> = Vec.new()
-    tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false)
+    tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false)
     TuiState {
         theme_name: tname,
         palette: pal,
@@ -83,6 +83,8 @@ pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: b
         editor: editor_new(),
         cfg: cfg.clone(),
         cfg_home: "",
+        data_home: "",
+        projects: agent_harness.projects.empty_store(),
         cwd: cwd.clone(),
         git_branch: "",
         provider_health: if agent_harness.config.is_local_provider(cfg.provider) { "local" } else { "ready" },
@@ -300,6 +302,7 @@ pub fn apply_command(mut state: TuiState, raw: str) -> bool {
         return false
     }
     if input == "/session" { switch_view(mut state, .Sessions); return false }
+    if input == "/projects" { switch_view(mut state, .Projects); return false }
     if input == "/demo" { run_demo_turn(mut state); return false }
     true
 }
@@ -345,6 +348,8 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let sz = term_size()
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
     state.cfg_home = agent_harness.config.config_home()
+    state.data_home = agent_harness.config.data_home()
+    state.projects = agent_harness.projects.load_projects(state.data_home)
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
     if agent_harness.config.is_local_provider(cfg.provider) {
         state.provider_health = agent_harness.http.probe_local(cfg.endpoint_url, cfg.model).state.as_str()
@@ -373,7 +378,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
         if step_key(mut state, key) is .Some(action) {
             run_host_action(mut state, action)
         }
-        if state.view != prev_view && (state.view == .Sessions || state.view == .Home) {
+        if state.view != prev_view && (state.view == .Sessions || state.view == .Home || state.view == .Projects) {
             refresh_saved_sessions(mut state)
         }
         if state.theme_name != prev_theme { persist_setting(state, "theme", state.theme_name) }

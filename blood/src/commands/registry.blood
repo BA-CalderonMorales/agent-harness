@@ -16,6 +16,8 @@ pub fn all_commands() -> Vec<CommandDef> {
     out.push(cmd("/version", "Core", "/version", "Show version information"))
     out.push(cmd("/clear", "Session", "/clear", "Clear current session history"))
     out.push(cmd("/compact", "Session", "/compact", "Trim stale tool outputs and compact context"))
+    out.push(cmd("/projects", "Session", "/projects", "Switch to Projects tab to organize chats"))
+    out.push(cmd("/project", "Session", "/project [new|add|remove] [name]", "Create or assign chats to a project"))
     out.push(cmd("/session", "Session", "/session [load <id>]", "List or load saved sessions"))
     out.push(cmd("/export", "Session", "/export [text|markdown|json] [file]", "Export redacted session transcript"))
     out.push(cmd("/cost", "Session", "/cost", "Show token usage for this session"))

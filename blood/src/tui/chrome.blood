@@ -58,7 +58,7 @@ priv fn build_tab_line(state: TuiState, tier: TabTier) -> str {
     let parts: Vec<str> = Vec.new()
     let i: u64 = 0u64
     loop {
-        if i >= 5u64 { break }
+        if i >= 6u64 { break }
         let v = View.from_index(i)
         let active = v == state.view
         if tier.active_only && !active {

@@ -87,7 +87,7 @@ test "end-to-end TUI user journey across tabs, mode ring, autocomplete, logs, se
     let _ = step_key(mut st, .Char { text: "t" })
     assert !st.tools_collapsed
 
-    let _ = step_key(mut st, .Char { text: "4" })
+    let _ = step_key(mut st, .Char { text: "5" })
     assert st.view == .Logs
     let _ = step_key(mut st, .Enter)
     assert st.logs_detail_open
@@ -95,7 +95,7 @@ test "end-to-end TUI user journey across tabs, mode ring, autocomplete, logs, se
     assert !st.logs_detail_open
 
     // Settings tab toggle
-    let _ = step_key(mut st, .Char { text: "5" })
+    let _ = step_key(mut st, .Char { text: "6" })
     assert st.view == .Settings
     let rm_idx: u64 = 8u64
     st.settings_cursor = rm_idx
