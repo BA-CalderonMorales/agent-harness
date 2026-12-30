@@ -6,6 +6,7 @@ pub enum CliAction {
     Help,
     Diagnose,
     Setup { models: bool, test_reply: bool, json_out: bool, help: bool },
+    Settings { args: Vec<str> },
     Ask { prompt: str },
     Tui,
     Error { message: str },
@@ -27,6 +28,16 @@ pub fn parse_args(args: Vec<str>) -> CliAction {
     }
     if first == "-d" || first == "--diagnose" {
         return .Diagnose
+    }
+    if first == "settings" {
+        let rest: Vec<str> = Vec.new()
+        let i: u64 = 1u64
+        loop {
+            if i >= args.len() { break }
+            rest.push(args[i].clone())
+            i = i + 1u64
+        }
+        return .Settings { args: rest }
     }
     if first == "setup" {
         let models = false
@@ -63,8 +74,9 @@ pub fn help_text() -> str {
     lines.push("Usage: agent-harness [options]")
     lines.push("       agent-harness setup [--models | --test] [--json]  List status or test one local reply")
     lines.push("       agent-harness ask <prompt|->   Send one prompt without tools or session history")
+    lines.push("       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--json]")
     lines.push("")
-    lines.push("Agent Harness - AI-powered coding assistant (std-only Blood vertical slice)")
+    lines.push("Agent Harness - AI-powered coding assistant (std-only Blood)")
     lines.push("")
     lines.push("Options:")
     lines.push("  -v, --version    Show version")
@@ -96,7 +108,6 @@ pub fn sanitize_terminal_text(s: str) -> str {
         if i >= n { break }
         let b = s.byte(i)
         if b == 27u8 {
-            // Skip ANSI escape sequences (ESC [ ... final byte).
             i = i + 1u64
             if i < n && s.byte(i) == 91u8 {
                 i = i + 1u64

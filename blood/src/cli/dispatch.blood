@@ -19,12 +19,21 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host } {
             0u8
         },
         .Diagnose => {
-            // Strictly read-only capability scope!
             let report = provide { agent_harness.contracts.SystemReadOnly } {
                 render_diagnose()
             }
             write_stdout(report)
             0u8
+        },
+        .Settings { args: sargs } => {
+            let cwd = std.sys.Env.var("PWD") ?? "."
+            let (code, text) = run_settings(sargs, cwd, agent_harness.config.config_home())
+            if code == 0u8 {
+                write_stdout(text)
+            } else {
+                write_stderr(text.trim())
+            }
+            code
         },
         .Setup { models, test_reply, json_out, help } => {
             let cwd = std.sys.Env.var("PWD") ?? "."
@@ -37,9 +46,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Host } {
                 .Err(msg) => { write_stderr(msg); 1u8 },
                 .Ok(cfg) => {
                     let (code, text) = run_setup(cfg, models, test_reply, json_out, help)
-                    if code == 0u8 {
-                        write_stdout(text)
-                    } else if json_out {
+                    if code == 0u8 || json_out {
                         write_stdout(text)
                     } else {
                         write_stderr(text.trim())
