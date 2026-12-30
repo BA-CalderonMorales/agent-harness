@@ -1,4 +1,4 @@
-.PHONY: help build run check lint test verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
+.PHONY: help build run check lint test eval-test verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
 
 BLOOD ?= $(shell command -v blood 2>/dev/null || echo $(HOME)/.blood/bin/blood)
 BINARY_NAME := agent-harness
@@ -16,6 +16,7 @@ help:
 	@printf '  make check            Typecheck and ownership-check the package\n'
 	@printf '  make lint             Run lint checks across src/\n'
 	@printf '  make test             Run the test suite\n'
+	@printf '  make eval-test        Run real-binary PTY eval suite (Linux bwrap)\n'
 	@printf '  make verify-structure Check <= 400-line cap and domain layout (strict)\n'
 	@printf '  make verify           Run verify-structure, check, and test\n'
 	@printf '  make bench            Run release micro-benchmarks\n'
@@ -73,6 +74,15 @@ test:
 		exit $$status; \
 	}
 	@printf '[ok] Tests passed\n'
+
+eval-test: build
+	@printf '==> Running real-binary eval suite\n'
+	@AH_EVAL_TEST_BINARY="$(CURDIR)/build/$(BINARY_NAME)" PYTHONPATH=evals python3 -m unittest discover -s evals/tests -p 'test_*.py' -v || { \
+		status=$$?; \
+		printf '\n[fail] Eval suite failed with exit status %s.\n' "$$status"; \
+		exit $$status; \
+	}
+	@printf '[ok] Eval suite passed\n'
 
 verify-structure:
 	@printf '==> Checking file structure (<= 400 lines, clean domain folders)\n'

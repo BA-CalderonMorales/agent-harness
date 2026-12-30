@@ -93,8 +93,7 @@ Deterministic integration checks can drive the built app against a scripted
 local provider, without live inference or spending:
 
 ```bash
-make build
-AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" PYTHONPATH=evals python -m unittest discover -s evals/tests -p 'test_*.py'
+make eval-test
 ```
 
 These cover the actual terminal, file operations, approvals, independent
@@ -259,6 +258,7 @@ untested rather than inferring it from Bash or delegated-agent tests.
 ```bash
 PYTHONPATH=evals python -m unittest discover -s evals/tests -p 'test_*.py' -v
 make verify
+make eval-test
 ```
 
 The Python tests reject empty implementations, modified test suites, and
@@ -281,7 +281,7 @@ validation, permission state, changed files, and test results should have
 focused regression tests. Prompt choice, recovery quality, and interaction
 require a live session with the selected model. Fix the diagnosed cause, rerun
 the affected check, then try one unfamiliar task. Example: ask it to rename a
-small function in a disposable Go package, run the package tests, and preserve
+small function in a disposable project, run the project tests, and preserve
 unrelated files. This is a manual generalization check, not a hidden benchmark.
 
 Count another assistant or manual work outside Agent-Harness only when it was

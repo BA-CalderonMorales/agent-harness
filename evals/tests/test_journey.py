@@ -165,3 +165,25 @@ class JourneyTests(unittest.TestCase):
                 self.assertTrue(report["verification"]["checks"]["hidden_checks_pass"])
                 self.assertNotIn("private_inputs", report["scenario"])
                 self.assertEqual(len(report["resources"]["limits"]["cpus"]), 1)
+
+    def test_event_log_guards_existing_files_and_conflicts(self):
+        import subprocess
+        binary = Path(os.environ["AH_EVAL_TEST_BINARY"]).resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            existing = Path(directory) / "existing.jsonl"
+            existing.write_text("keep-me\n")
+            base_env = {**os.environ, "HOME": directory, "AGENT_HARNESS_CONFIG_HOME": directory,
+                        "AGENT_HARNESS_DATA_HOME": directory}
+            base_env.pop("AGENT_HARNESS_EVENT_LOG", None)
+            base_env.pop("AGENT_HARNESS_EVENT_PIPE", None)
+            r1 = subprocess.run([str(binary)], env={**base_env, "AGENT_HARNESS_EVENT_LOG": str(existing)},
+                                capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(r1.returncode, 0)
+            self.assertEqual(existing.read_text(), "keep-me\n")
+            r2 = subprocess.run([str(binary)], env={**base_env, "AGENT_HARNESS_EVENT_LOG": str(Path(directory) / "new.jsonl"),
+                                                    "AGENT_HARNESS_EVENT_PIPE": str(Path(directory) / "pipe")},
+                                capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(r2.returncode, 0)
+            r3 = subprocess.run([str(binary)], env={**base_env, "AGENT_HARNESS_EVENT_PIPE": str(existing)},
+                                capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(r3.returncode, 0)

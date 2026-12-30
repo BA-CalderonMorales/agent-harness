@@ -57,6 +57,32 @@ jobs:
       - name: Run Blood tests
         run: blood test
 
+  # Real-binary PTY/isolation eval regression suite (scripted provider, no credentials).
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and isolation dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang curl ca-certificates xz-utils bubblewrap util-linux python3 python-is-python3
+
+      - name: Install Blood toolchain
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build release binary
+        run: |
+          mkdir -p build
+          blood build --release -o build/agent-harness
+
+      - name: Require working isolation
+        run: PYTHONPATH=evals python3 -c 'from terminal import available; available()'
+
+      - name: Run evaluation and security regressions
+        run: PYTHONPATH=evals AH_EVAL_TEST_BINARY="$PWD/build/agent-harness" python3 -m unittest discover -s evals/tests -p 'test_*.py' -v
+
   # Required check: enforce strict structure/line budget and Blood type/ownership checks.
   quality:
     runs-on: ubuntu-latest

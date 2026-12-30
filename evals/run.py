@@ -199,6 +199,7 @@ def make_env(case_dir, model):
     # Isolate credentials, sessions and settings; retain the host's regular PATH.
     env = sanitized_env()
     env.update(HOME=str(case_dir / "home"), AGENT_HARNESS_CONFIG_HOME=str(case_dir / "config"),
+               AGENT_HARNESS_DATA_HOME=str(case_dir / "data"),
                AGENT_HARNESS_SESSION_DIR=str(case_dir / "sessions"),
                XDG_DATA_HOME=str(case_dir / "data"), AH_PROVIDER="lemonade",
                AH_RUNTIME="lemonade", AH_MODEL=model, AH_ENDPOINT_URL=ENDPOINT,
