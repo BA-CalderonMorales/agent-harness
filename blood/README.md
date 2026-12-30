@@ -1,24 +1,25 @@
-# agent-harness (std-only Blood vertical slice)
+# agent-harness (std-only Blood port)
 
-Experimental std-only Blood (`blood 0.0.26`) port of the core `agent-harness` vertical slice on branch `feat/blood-rewrite` (`main` is untouched at `b7c4dc9`).
+Std-only Blood (`blood 0.0.26`) port of `agent-harness` on branch `feat/blood-rewrite` (`main` is untouched at `b7c4dc9`).
 
-Zero external Blood dependencies — `package.blood` uses only `std.*`.
+Zero external Blood dependencies — `package.blood` uses only `std.*`. Every non-test `.blood` source file is within the 400-line house budget (54/54 files).
 
-## What Is Ported
+## Feature Parity Matrix
 
-| Package | Go Source Equivalent | Notes |
-|---|---|---|
-| `src/contracts/` | `internal/pkg/{types,messages}`, interfaces | Algebraic effect services: `LlmProvider`, `ToolRuntime`, `ApprovalGate`, `CancelToken`, `EventSink`, `AuditLog`, and strictly read-only `ReadOnlyHost` |
-| `src/config/` | `internal/core/config/` | Layered YAML + JSON loader (`project < user < local < env`), pin flags, provider defaults, compat JSON fixture parsing |
-| `src/state/` | `internal/core/state/` | Append-only JSONL session store, atomic temp+rename rewrite, prefix lookup, Go v1/v2/v3 record compatibility |
-| `src/permissions/` | `internal/runtime/permissions/`, `internal/interface/approval/` | 5-layer stack (deny > allow > ask > mode > tool), wildcards, `merge_permission_decisions`, 3-denial fallback, interactive/yolo approval caching via `ApprovalGate` |
-| `src/loop/` | `internal/agent/loop/` | Turns, tool dispatch, fail-closed `AuditLog`, `MaxOutputTokens` doubling recovery, `PromptTooLong` reactive compaction, stale read-tool clearing, repetition guard with one-shot failed-read recovery, cancellation via `CancelToken` |
-| `src/http/` | `internal/runtime/llm/` | Pure std-only HTTP/1.1 (`std.sys.Net` + `std.sys.Dns`) for local endpoints + `curl --config -` stdin fallback for HTTPS API keys |
-| `src/cli/` | `cmd/agent-harness/`, `internal/interface/cli/` | `--version`, `--help`, `--diagnose` (runs strictly under `ReadOnlyHost`), `setup [--models \| --test] [--json]`, `ask <prompt\|->` |
-| `src/tui/` | `internal/interface/tui/` | Calm 4-zone terminal UI (`std.sys.Tty` + `std.sys.Poll`) with `/home`, `/chat`, `/diagnose`, `/help`, `/mode`, `/exec`, `/persona`, `/limit`, `/clear`, `/demo` |
-| `src/bench.blood` | micro-benchmarks | `std.perf.Bencher` suite + 100x determinism verification |
+| Area | Go Source | Blood Port | Parity Status |
+|---|---|---|---|
+| Algebraic effects & contracts | `internal/pkg/{types,messages}`, interfaces | `src/contracts/` | `LlmProvider`, `ToolRuntime`, `ApprovalGate`, `CancelToken`, `EventSink`, `AuditLog`, strictly read-only `ReadOnlyHost` |
+| Layered config & persistence | `internal/core/config/` | `src/config/` | YAML + JSON precedence, env pins, provider defaults, atomic `save_user_settings_patch` for all 19 core keys, Go compat fixtures |
+| Session JSONL store | `internal/core/state/` | `src/state/` | Append-only JSONL, atomic rewrite, prefix lookup, auto-save/resume, Go v1/v2/v3 record compatibility |
+| Permissions & approval | `internal/runtime/permissions/`, `internal/interface/approval/` | `src/permissions/` | 5-layer stack (`deny > allow > ask > mode > tool`), wildcards, `merge_permission_decisions`, 3-denial fallback, `Approve`/`ApproveAll`/`Reject`/`RejectAll` caching |
+| Core agent loop | `internal/agent/loop/` | `src/loop/` | Multi-turn dispatch, fail-closed `AuditLog`, `MaxOutputTokens` doubling recovery, `PromptTooLong` reactive compaction, stale read-tool clearing, repetition guard with one-shot failed-read recovery, `CancelToken` |
+| Builtin workspace tools | `internal/runtime/tools/builtin/` | `src/tools/` | 8 real tools: `read`, `ls`, `glob`, `grep`, `write`, `edit`, `bash`, `todo_write` with workspace escape protection |
+| OpenAI HTTP & SSE client | `internal/runtime/llm/` | `src/http/` | Std-only HTTP/1.1 (`std.sys.Net` + `std.sys.Dns`), `curl --config -` stdin HTTPS fallback, `tools` schema & `role: "tool"` encoding, SSE streaming (`reasoning` + `reasoning_content` + indexed `tool_calls`) |
+| Slash commands, export & git | `internal/interface/commands/`, `internal/pkg/git/` | `src/commands/` | 29-command registry powering autocomplete & palette, redacted `text`/`markdown`/`json` export, `git` branch/diff/commit |
+| Headless CLI | `cmd/agent-harness/`, `internal/interface/cli/` | `src/cli/` | `--version`, `--help`, `--diagnose` (`ReadOnlyHost`), `setup [--models \| --test] [--json]`, `ask <prompt\|->`, `settings [list\|get\|set\|reset] [--json]` |
+| 5-tab TUI & journeys | `internal/interface/tui/` | `src/tui/` | Bordered frame with ANSI-aware `clip_to_width`, 4-tier degrading 5-tab bar (`Home`, `Chat`, `Sessions`, `Logs`, `Settings`), 20 Go truecolor themes, adaptive status bar, 4-beat loop track (`Ask → Plan → Review → Try`), collapsible tool cards, inline `/` dropdown, `Shift+Tab` mode ring, `ApprovalDialog` (with `Reject + Suggest`), `CommandPalette`, `ModelPicker`, `ProviderPicker`, `Help`, `reduced_motion`, synchronous algebraic-effect `InteractiveApprovalGate` |
 
-Out of scope for this experiment: `glamour`, `yaml/v3`, MCP SDK, encrypted credential store, and `android/`.
+Intentionally out of scope for std-only Blood: encrypted credential vault, MCP SDK, `glamour`, `yaml/v3`, mobile web client, and `android/`.
 
 ## Build, Test, Run
 
@@ -30,52 +31,40 @@ blood build --release -o ../build/agent-harness-blood
 blood run agent_harness.bench.main --release
 ```
 
-Note: on this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
-
-## Parity Summary (vs `./build/agent-harness`)
-
-- `--version` and `--help`: pass (exit 0, matching structure)
-- `--diagnose`: pass (resolved `provider`, `model`, `endpoint`, masked `sk-t...7890`, zero secret leakage)
-- `setup --json` (`AH_PROVIDER=openrouter`): pass (exact 5 keys `detail`, `model`, `next`, `provider`, `state`; `state: "unverified"`)
-- `setup --json` (unreachable local endpoint): pass (exit 0; Go `unavailable`, Blood `unreachable`)
-- `ask` validation (missing arg, whitespace): pass (nonzero exit on both)
-- Live ephemeral OpenAI mock (`127.0.0.1`):
-  - `setup --json`: both `listed` (rc=0)
-  - `setup --models --json`: both `["mock-local-1", "mock-local-2"]` (rc=0)
-  - `setup --test --json`: both `ready` (rc=0)
-  - `ask "Say hi"`: both `MOCK_OK_REPLY` (rc=0)
-- Non-TTY TUI smoke render (`AH_DEBUG_SIZE=100x28 ./build/agent-harness-blood < /dev/null`): pass
+On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
 ## Benchmarks (Linux x86_64, AMD Ryzen AI 7 PRO 350)
 
-### Binary Size and Cold Start (20 runs each)
+### Binary Size & Cold Start (20 runs each)
 
 | Metric | Go (`./build/agent-harness`) | Blood (`./build/agent-harness-blood`) | Ratio |
 |---|---:|---:|---:|
-| Binary size | 20.77 MiB (21,782,793 B) | 1.04 MiB (1,092,056 B) | **19.95x smaller** |
-| `--version` (median) | 11.11 ms | 0.43 ms | **25.64x faster** |
-| `--help` (median) | 11.20 ms | 0.42 ms | **26.39x faster** |
-| `--diagnose` (median) | 12.03 ms | 0.52 ms | **23.13x faster** |
-| `setup --json` (median) | 11.07 ms | 0.52 ms | **21.42x faster** |
+| Binary size | 20.77 MiB (21,782,793 B) | 1.49 MiB (1,559,000 B) | **13.97x smaller** |
+| `--version` (median) | 10.96 ms | 0.45 ms | **24.12x faster** |
+| `--help` (median) | 11.69 ms | 0.49 ms | **24.05x faster** |
+| `--diagnose` (median) | 11.40 ms | 0.57 ms | **20.10x faster** |
+| `settings list --json` | 11.26 ms | 0.55 ms | **20.39x faster** |
+| `setup --json` (openrouter) | 11.66 ms | 0.60 ms | **19.44x faster** |
 
 ### Micro-Benchmarks (release)
 
 | Benchmark | Go | Blood | Notes |
 |---|---:|---:|---|
-| `permissions.evaluate` | 231.8 ns/op (2 allocs, 128 B) | 352.0 ns/op (10 allocs, 944 B) | Go receives pre-parsed `map[string]any`; Blood parses raw JSON per call |
-| `loop.run_query_2turn` | 9,596 ns/op (72 allocs, 7,217 B) | 747.5 ns/op (36 allocs, 5,808 B) | **12.8x faster** without goroutine/channel spawn overhead |
-| `config.parse_merge` | — | 2,299.8 ns/op (51 allocs, 7,096 B) | YAML + JSON parse & merge |
-| `state.jsonl_roundtrip` | — | 2,204.9 ns/op (31 allocs, 5,208 B) | Encode + decode 2-message session |
+| `permissions.evaluate` | 231.8 ns/op (2 allocs, 128 B) | 377.6 ns/op (10 allocs, 944 B) | Go uses pre-parsed `map[string]any`; Blood parses raw JSON per call |
+| `loop.run_query_2turn` | 9,596 ns/op (72 allocs, 7,217 B) | 786.0 ns/op (36 allocs, 5,808 B) | **12.2x faster** without per-query goroutine/channel overhead |
+| `config.parse_merge` | — | 2,519.4 ns/op (51 allocs, 7,096 B) | YAML + JSON parse & merge |
+| `state.jsonl_roundtrip` | — | 2,311.7 ns/op (31 allocs, 5,208 B) | Encode + decode 2-message session |
 | Determinism | — | 100/100 identical runs | `turns=2, tokens=29` |
 
-### Test Suite Speed and Determinism
+### Tests & Structure
 
-- Blood `blood test` (33/33 passed, 3 consecutive runs): `0.366s`, `0.376s`, `0.375s` (19 cached, 14 executed, 0 failed)
-- Go equivalent packages (cached): `1.010s`
+- `blood test`: **49/49 passed** across 3 consecutive runs (`0.305s` / `0.315s` / `0.308s`, 29 cached, 20 executed).
+- Blood file budget: **54/54** non-test source files ≤ 400 lines (Go currently has 11 TUI files over 400 lines).
 
-## Key Architectural Learnings for Go Backport
+## Key Learnings for Go Backport
 
-1. **Read-only host boundary (`ReadOnlyHost`)**: Making `--diagnose` and read-only `setup` take a strictly read-only interface guarantees at compile time they cannot write disk or exec subprocesses.
-2. **Effect-injected loop (`LlmProvider`, `ToolRuntime`, `ApprovalGate`, `CancelToken`, `EventSink`, `AuditLog`)**: Running a 2-turn loop synchronously with injected interfaces eliminates per-query goroutine/channel setup (~12.8x lower overhead in mock/deterministic tests) and makes fail-closed auditing and cancellation trivial to verify.
-3. **Zero-orphan repetition settlement**: Blood's explicit `RepetitionDecision` enum makes "settle every pending call before returning BlockingLimit" impossible to skip on early returns.
-4. **Pre-parsed tool input for permission matching**: Keep permission evaluation operating on structured/pre-parsed fields (Go's advantage: 232 ns / 2 allocs vs 352 ns / 10 allocs when re-parsing JSON).
+1. **Synchronous algebraic-effect `ApprovalGate`**: Eliminates overlapping modal approval dialogs and per-query goroutine/channel races — the loop itself pauses inside `request_approval` while keeping `beat = Review` visible.
+2. **Strict `ReadOnlyHost` boundary**: Guarantees at compile time that `--diagnose` and read-only inspection paths cannot write disk or exec subprocesses.
+3. **Pure `step_key` / `step_approval_key` reducers**: Make every tab switch, overlay, mode ring, autocomplete, and approval flow deterministically testable at every pane size (`40x15`, `80x24`, `120x30`) with zero TTY flakiness.
+4. **Hard `clip_to_width` frame invariant**: Applied at the outer frame wrapper so no long path, model ID, or log entry can ever wrap or shift the border chrome.
+5. **Pre-parsed permission inputs**: Retain Go's advantage (`232 ns / 2 allocs` vs `378 ns / 10 allocs` when parsing JSON inside `evaluate`).
