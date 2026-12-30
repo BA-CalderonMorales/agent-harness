@@ -15,13 +15,15 @@ export XDG_CONFIG_HOME="$scratch/xdg-config"
 export XDG_DATA_HOME="$scratch/xdg-data"
 export AGENT_HARNESS_CONFIG_HOME="$scratch/config"
 export AGENT_HARNESS_DATA_HOME="$scratch/data"
+export AH_SESSION_DIR="$scratch/sessions"
+export AGENT_HARNESS_SESSION_DIR="$scratch/sessions"
 export AH_PROVIDER=lemonade
 export AH_RUNTIME=lemonade
 export AH_MODEL=qwen3.5-dflash2-4b-FLM
 export AH_ENDPOINT_URL=http://127.0.0.1:13305/v1
 export AH_PERMISSION_MODE=read-only
 
-mkdir -p "$scratch/config" "$scratch/data" "$scratch/weather-station"
+mkdir -p "$scratch/config" "$scratch/data" "$scratch/sessions" "$scratch/weather-station"
 
 cat > "$scratch/config/settings.json" <<'JSON'
 {

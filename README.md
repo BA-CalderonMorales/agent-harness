@@ -49,7 +49,9 @@ macOS ARM64. Platforms, prerequisites, Docker, and manual paths:
 
 Press `M` on `Home` to open the hardware-ranked model picker (or `p` to switch
 providers). Hardware detection inspects your CPU, GPU/NPU, and RAM to surface
-models that fit your machine without guesswork. Press `n` or `2` to start a chat.
+models that fit your machine without guesswork. Press `n` to start a fresh chat
+(clearing the current session) or `2` to open the `Chat` tab keeping your
+current messages.
 
 ```bash
 make run                         # build (if stale) and launch the 6-tab TUI
@@ -102,7 +104,8 @@ mentions, live mid-turn conversation steering across all 4 modes, streaming
 `tok/s` telemetry, session-wide command approval (`5`/`s`, `/approve-all`,
 `/trust`), hardware-aware model fit hints, and built-in `web_search` /
 `web_fetch` tools with a zero-CAPTCHA public RSS/API cascade and SSRF guard.
-`/help` lists every command in place; `Ctrl+P` opens the command palette.
+`/help` opens keyboard-shortcut help; `Ctrl+P` opens the command palette
+listing registered slash commands.
 
 **Key controls**
 

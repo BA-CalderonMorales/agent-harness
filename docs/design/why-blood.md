@@ -47,7 +47,9 @@ reasoning behind the switch.
 - **Pure reducer tests**: Every tab switch, overlay, editor operation, and
   approval flow runs deterministically in unit tests without TTY flakiness.
 - **Hard frame clipping**: Outer border chrome clips every rendered row to the
-  terminal width so long paths, model IDs, or logs cannot break borders.
+  terminal width (counting ANSI-stripped scalar characters; double-width glyphs
+  are not yet special-cased) so long ASCII paths, model IDs, or logs cannot
+  break borders.
 - **Agent-navigable domain layout**: Every non-test `.blood` source file lives
   under a clear top-level domain/subdomain folder in `src/` and stays at or
   under 400 lines, enforced by `make verify`.
