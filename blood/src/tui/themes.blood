@@ -1,0 +1,252 @@
+namespace agent_harness.tui
+
+@derive(Eq, Show)
+pub struct Palette {
+    pub color: bool,
+    pub primary: str,
+    pub secondary: str,
+    pub accent: str,
+    pub success: str,
+    pub error: str,
+    pub warning: str,
+    pub info: str,
+    pub text: str,
+    pub dim: str,
+    pub border: str,
+    pub muted: str,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Primary,
+    Secondary,
+    Accent,
+    Success,
+    Error,
+    Warning,
+    Info,
+    Text,
+    Dim,
+    Border,
+    Muted,
+    BoldPrimary,
+    BoldAccent,
+    BoldText,
+}
+
+priv fn mk_pal(
+    primary: str, secondary: str, accent: str, success: str, error: str,
+    warning: str, info: str, text: str, dim: str, border: str, muted: str,
+) -> Palette {
+    Palette {
+        color: true,
+        primary: primary.clone(), secondary: secondary.clone(), accent: accent.clone(),
+        success: success.clone(), error: error.clone(), warning: warning.clone(),
+        info: info.clone(), text: text.clone(), dim: dim.clone(),
+        border: border.clone(), muted: muted.clone(),
+    }
+}
+
+pub fn plain_palette() -> Palette {
+    Palette { color: false, primary: "", secondary: "", accent: "", success: "", error: "", warning: "", info: "", text: "", dim: "", border: "", muted: "" }
+}
+
+pub fn theme_names() -> Vec<str> {
+    agent_harness.config.valid_theme_names()
+}
+
+pub fn lookup_theme(name: str, color: bool) -> Option<(str, Palette)> {
+    let norm = normalize_theme(name)
+    for t in theme_names() {
+        if normalize_theme(t) == norm {
+            let p = if color { palette_for_canonical(t) } else { plain_palette() }
+            return .Some((t.clone(), p))
+        }
+    }
+    .None
+}
+
+pub fn active_palette(name: str, color: bool) -> (str, Palette) {
+    if lookup_theme(name, color) is .Some(pair) {
+        return pair
+    }
+    ("default", if color { palette_for_canonical("default") } else { plain_palette() })
+}
+
+pub fn next_theme_name(current: str) -> str {
+    let names = theme_names()
+    let norm = normalize_theme(current)
+    let i: u64 = 0u64
+    loop {
+        if i >= names.len() { break }
+        if normalize_theme(names[i]) == norm {
+            let next_i = if i + 1u64 < names.len() { i + 1u64 } else { 0u64 }
+            return names[next_i].clone()
+        }
+        i = i + 1u64
+    }
+    names[0u64].clone()
+}
+
+priv fn normalize_theme(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= name.len() { break }
+        let b = name.byte(i)
+        if b == 45u8 || b == 95u8 || b == 32u8 { i = i + 1u64; continue }
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => name.clone() }
+}
+
+// Exact 20 Go palettes from internal/interface/tui/themes.go as 24-bit ANSI SGR sequences.
+priv fn palette_for_canonical(name: str) -> Palette {
+    match name {
+        "midnight" => mk_pal("124;158;255", "224;143;184", "242;201;76", "111;207;151", "235;87;87", "242;153;74", "86;204;242", "221;227;240", "139;147;167", "42;47;69", "118;128;154"),
+        "forest" => mk_pal("102;187;106", "160;216;168", "220;231;117", "129;199;132", "229;115;115", "255;183;77", "77;208;225", "227;234;223", "143;160;143", "44;66;52", "111;143;121"),
+        "solarized" => mk_pal("38;139;210", "211;54;130", "181;137;0", "133;153;0", "220;50;47", "203;75;22", "108;113;196", "238;232;213", "147;161;161", "7;54;66", "122;147;155"),
+        "gruvbox" => mk_pal("131;165;152", "211;134;155", "250;189;47", "184;187;38", "251;73;52", "254;128;25", "131;165;152", "235;219;178", "156;142;129", "80;73;69", "154;142;132"),
+        "nord" => mk_pal("136;192;208", "180;142;173", "235;203;139", "163;190;140", "191;97;106", "208;135;112", "129;161;193", "236;239;244", "147;157;178", "67;76;94", "148;158;179"),
+        "dracula" => mk_pal("189;147;249", "80;250;123", "241;250;140", "80;250;123", "255;85;85", "255;184;108", "139;233;253", "248;248;242", "134;146;185", "68;71;90", "134;146;185"),
+        "monokai" => mk_pal("249;38;114", "166;226;46", "230;219;116", "166;226;46", "249;38;114", "253;151;31", "102;217;239", "248;248;242", "148;144;122", "73;72;62", "148;144;122"),
+        "tokyo-night" => mk_pal("122;162;247", "26;188;156", "224;175;104", "158;206;106", "247;118;142", "224;175;104", "125;207;255", "192;202;245", "123;131;172", "41;46;66", "123;132;172"),
+        "catppuccin" => mk_pal("203;166;247", "148;226;213", "249;226;175", "166;227;161", "243;139;168", "250;179;135", "137;220;235", "205;214;244", "131;135;155", "49;50;68", "130;135;159"),
+        "rose-pine" => mk_pal("196;167;231", "156;207;216", "246;193;119", "49;116;143", "235;111;146", "246;193;119", "156;207;216", "224;250;250", "132;129;144", "38;35;58", "132;127;157"),
+        "everforest" => mk_pal("167;192;128", "92;107;87", "219;188;127", "131;192;146", "230;126;128", "214;153;182", "127;187;179", "211;198;170", "149;160;153", "71;82;88", "152;158;170"),
+        "kanagawa" => mk_pal("126;156;216", "152;187;108", "255;158;59", "152;187;108", "232;36;36", "220;165;97", "101;133;148", "220;215;186", "138;137;128", "42;42;55", "134;134;161"),
+        "one-dark" => mk_pal("97;175;239", "198;120;221", "229;192;123", "152;195;121", "224;108;117", "209;154;102", "86;182;194", "171;178;191", "142;149;162", "62;68;81", "142;149;162"),
+        "github-dark" => mk_pal("88;166;255", "57;197;207", "210;153;34", "63;185;80", "248;81;73", "210;153;34", "88;166;255", "201;209;217", "139;148;158", "48;54;61", "118;126;138"),
+        "cobalt" => mk_pal("132;208;255", "61;221;226", "255;250;106", "61;221;226", "241;68;129", "255;138;61", "104;161;248", "220;241;255", "107;139;163", "28;58;107", "101;136;190"),
+        "paper" => mk_pal("74;111;165", "138;90;68", "176;137;71", "91;135;112", "165;68;68", "176;137;71", "74;111;165", "43;43;40", "113;109;98", "212;207;193", "116;108;91"),
+        "moss" => mk_pal("156;191;110", "119;162;168", "217;179;108", "119;162;168", "192;101;58", "217;179;108", "143;168;118", "226;228;218", "139;146;130", "60;68;56", "134;146;127"),
+        "ember" => mk_pal("232;152;94", "240;220;192", "235;192;109", "150;168;91", "214;82;75", "235;192;109", "127;157;186", "231;223;214", "148;138;128", "64;51;47", "151;131;122"),
+        "ice" => mk_pal("111;183;217", "199;229;240", "168;218;220", "127;200;169", "217;130;130", "229;183;105", "111;183;217", "232;241;244", "143;166;176", "49;64;79", "121;145;162"),
+        _ => mk_pal("179;136;255", "128;203;196", "255;213;79", "105;240;174", "255;82;82", "255;183;77", "100;181;246", "224;224;224", "158;158;158", "58;58;74", "135;135;153"),
+    }
+}
+
+pub fn paint(palette: Palette, role: Role, text: str) -> str {
+    if !palette.color || text.is_empty() {
+        return text.clone()
+    }
+    let (prefix, rgb) = match role {
+        .Primary => ("", palette.primary.clone()),
+        .Secondary => ("", palette.secondary.clone()),
+        .Accent => ("", palette.accent.clone()),
+        .Success => ("", palette.success.clone()),
+        .Error => ("", palette.error.clone()),
+        .Warning => ("", palette.warning.clone()),
+        .Info => ("", palette.info.clone()),
+        .Text => ("", palette.text.clone()),
+        .Dim => ("", palette.dim.clone()),
+        .Border => ("", palette.border.clone()),
+        .Muted => ("", palette.muted.clone()),
+        .BoldPrimary => ("1;", palette.primary.clone()),
+        .BoldAccent => ("1;", palette.accent.clone()),
+        .BoldText => ("1;", palette.text.clone()),
+    }
+    "\x1b[${prefix}38;2;${rgb}m${text}\x1b[0m"
+}
+
+pub fn visible_width(s: str) -> u64 {
+    let w: u64 = 0u64
+    let i: u64 = 0u64
+    let n = s.len()
+    loop {
+        if i >= n { break }
+        if s.byte(i) == 27u8 {
+            i = skip_ansi(s, i)
+            continue
+        }
+        let dec = std.text.decode_char(s, i)
+        w = w + 1u64
+        i = i + dec.len
+    }
+    w
+}
+
+priv fn skip_ansi(s: str, start: u64) -> u64 {
+    let n = s.len()
+    let i = start + 1u64
+    if i < n && s.byte(i) == 91u8 {
+        i = i + 1u64
+        loop {
+            if i >= n { break }
+            let eb = s.byte(i)
+            i = i + 1u64
+            if eb >= 64u8 && eb <= 126u8 { break }
+        }
+    }
+    i
+}
+
+// ANSI-aware hard truncation guaranteeing no row overflows its column budget.
+pub fn clip_to_width(s: str, max_cols: u64) -> str {
+    if visible_width(s) <= max_cols {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let cols: u64 = 0u64
+    let saw_ansi = false
+    let n = s.len()
+    loop {
+        if i >= n { break }
+        if s.byte(i) == 27u8 {
+            let next = skip_ansi(s, i)
+            out.push_str(s[i..next].clone())
+            saw_ansi = true
+            i = next
+            continue
+        }
+        if cols >= max_cols { break }
+        let dec = std.text.decode_char(s, i)
+        out.push_str(s[i..(i + dec.len)].clone())
+        i = i + dec.len
+        cols = cols + 1u64
+    }
+    if saw_ansi { out.push_str("\x1b[0m") }
+    try { out.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn clip_ellipsis(s: str, max_cols: u64) -> str {
+    if max_cols == 0u64 { return "" }
+    if visible_width(s) <= max_cols { return s.clone() }
+    if max_cols == 1u64 { return "…" }
+    "${clip_to_width(s, max_cols - 1u64)}…"
+}
+
+pub fn spaces(n: u64) -> str {
+    repeat_char(" ", n)
+}
+
+pub fn repeat_char(ch: str, n: u64) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= n { break }
+        buf.push_str(ch)
+        i = i + 1u64
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+pub fn pad_cells(line: str, width: u64) -> str {
+    let vw = visible_width(line)
+    if vw >= width { return clip_to_width(line, width) }
+    "${line}${spaces(width - vw)}"
+}
+
+pub fn titled_rule(left: str, right: str, width: u64, palette: Palette) -> str {
+    let l = if left.is_empty() { "" } else { "─ ${left} " }
+    let r = if right.is_empty() { "" } else { " ${right} ─" }
+    let lw = visible_width(l)
+    let rw = visible_width(r)
+    if lw + rw >= width { return clip_to_width("${l}${r}", width) }
+    let fill = paint(palette, .Border, repeat_char("─", width - lw - rw))
+    let lp = if l.is_empty() { "" } else { "${paint(palette, .Border, "─")} ${left} " }
+    let rp = if r.is_empty() { "" } else { " ${right} ${paint(palette, .Border, "─")}" }
+    "${lp}${fill}${rp}"
+}

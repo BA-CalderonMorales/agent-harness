@@ -1,36 +1,42 @@
 namespace agent_harness.tui
 
-test "renders calm 4-zone Home and Chat frames at 80x24 and 60x20" {
+test "renders 5-tab bordered frame at 40x15, 80x24, and 120x30" {
     let cfg = agent_harness.config.default_config()
     cfg.model = "ornith-q4"
     cfg.endpoint_url = "http://127.0.0.1:8080/v1"
     let st = new_tui_state(cfg, "/home/dev/agent-harness", false, Size { cols: 80u64, rows: 24u64 })
-    let home = render_frame(st, Size { cols: 80u64, rows: 24u64 })
-    assert home.contains("Agent Harness")
-    assert home.contains("Home")
-    assert home.contains("INSERT")
-    assert home.contains("ornith-q4")
-    assert home.contains("persona:developer")
-
-    let _ = apply_command(mut st, "/mode workspace-write")
-    assert st.cfg.permission_mode == .WorkspaceWrite
-    let _ = apply_command(mut st, "/persona reviewer")
-    assert st.session.persona == "reviewer"
-    let _ = apply_command(mut st, "/limit 999")
-    assert st.max_tool_calls == 500u64
-
-    let _ = apply_command(mut st, "/demo")
-    assert st.view == .Chat
-    assert st.transcript.len() >= 3u64
-    let chat = render_frame(st, Size { cols: 60u64, rows: 20u64 })
-    assert chat.contains("Chat")
-    assert chat.contains("package.blood")
+    let sizes: Vec<Size> = Vec.new()
+    sizes.push(Size { cols: 40u64, rows: 15u64 })
+    sizes.push(Size { cols: 80u64, rows: 24u64 })
+    sizes.push(Size { cols: 120u64, rows: 30u64 })
+    for sz in sizes {
+        let frame = render_frame(st, sz)
+        let lines = frame.split("\r\n")
+        assert lines.len() == sz.rows
+        for ln in lines {
+            let clean = if ln.starts_with("\x1b[H") { ln[3..ln.len()].clone() } else { ln.clone() }
+            assert visible_width(clean) <= sz.cols
+        }
+    }
 }
 
-test "apply_command clear and quit" {
+test "all 20 themes resolve and cycle" {
+    let names = theme_names()
+    assert names.len() == 20u64
+    assert names[0u64] == "default"
+    for n in names {
+        assert lookup_theme(n, true).is_some()
+    }
+    assert next_theme_name("default") != "default"
+}
+
+test "demo populates Chat transcript and Logs audit events" {
     let cfg = agent_harness.config.default_config()
     let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 24u64 })
     let _ = apply_command(mut st, "/demo")
+    assert st.view == .Chat
+    assert !st.transcript.is_empty()
+    assert st.audit_log.len() == 4u64
     let _ = apply_command(mut st, "/clear")
     assert st.transcript.is_empty()
     let _ = apply_command(mut st, "/quit")

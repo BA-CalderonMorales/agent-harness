@@ -1,0 +1,134 @@
+namespace agent_harness.tui
+
+// Quiet 4-beat loop track matching docs/guides/journey.md: Ask -> Plan -> Review -> Try.
+pub fn render_loop_track(beat: LoopBeat, palette: Palette) -> str {
+    let beats: Vec<LoopBeat> = Vec.new()
+    beats.push(.Ask)
+    beats.push(.Plan)
+    beats.push(.Review)
+    beats.push(.Try)
+    let parts: Vec<str> = Vec.new()
+    for b in beats {
+        let lbl = b.as_str()
+        if b == beat {
+            parts.push(paint(palette, .BoldAccent, "● ${lbl}"))
+        } else {
+            parts.push(paint(palette, .Dim, "· ${lbl}"))
+        }
+    }
+    std.text.join(parts, paint(palette, .Border, " → "))
+}
+
+pub fn render_chat_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
+    let p = state.palette
+    let out: Vec<str> = Vec.new()
+    // Reserve: 1 beat row + 1 composer rule + 1 prompt row (+ optional dropdown)
+    let dropdown = if state.mode == .Insert && state.editor.text.starts_with("/") {
+        let matches = agent_harness.commands.filter_commands(state.editor.text)
+        let cap: u64 = if height > 9u64 { 5u64 } else { 2u64 }
+        let slice: Vec<agent_harness.commands.CommandDef> = Vec.new()
+        let i: u64 = 0u64
+        loop {
+            if i >= matches.len() || i >= cap { break }
+            slice.push(matches[i].clone())
+            i = i + 1u64
+        }
+        slice
+    } else {
+        Vec.new()
+    }
+    let reserved = 3u64 + dropdown.len()
+    let body_h = if height > reserved { height - reserved } else { 1u64 }
+
+    // Beat track row
+    let track = render_loop_track(state.beat, p)
+    let wait_note = if state.beat == .Review {
+        paint(p, .Warning, "  waits here until you approve")
+    } else {
+        ""
+    }
+    out.push(clip_to_width("  ${track}${wait_note}", width))
+
+    // Build transcript lines
+    let tlines: Vec<str> = Vec.new()
+    if state.transcript.is_empty() {
+        tlines.push("")
+        tlines.push("  ${paint(p, .Dim, "No messages yet. Type a prompt below, /demo for an offline tool walkthrough, or /help.")}")
+    } else {
+        for item in state.transcript {
+            if item.is_tool {
+                if state.tools_collapsed {
+                    let badge = if item.is_error { paint(p, .Error, "✗") } else { paint(p, .Success, "✓") }
+                    tlines.push("  ${paint(p, .Warning, "[tool: ${item.tool_name}]")} ${badge} ${paint(p, .Dim, clip_ellipsis(item.tool_summary, if width > 24u64 { width - 24u64 } else { 10u64 }))}")
+                } else {
+                    tlines.push("  ${paint(p, .Warning, "tool · ${item.tool_name}")}")
+                    for ln in item.text.lines() {
+                        tlines.push("    ${clip_ellipsis(ln, if width > 6u64 { width - 6u64 } else { width })}")
+                    }
+                }
+                continue
+            }
+            let header = match item.who {
+                "you" => paint(p, .BoldAccent, "you"),
+                "assistant" => paint(p, .Success, "assistant"),
+                _ => paint(p, .Dim, item.who),
+            }
+            tlines.push("  ${header}")
+            if !item.reasoning.is_empty() {
+                tlines.push("    ${paint(p, .Dim, "thinking: ${clip_ellipsis(item.reasoning, if width > 16u64 { width - 16u64 } else { 10u64 })}")}")
+            }
+            for ln in item.text.lines() {
+                tlines.push("    ${clip_ellipsis(ln, if width > 6u64 { width - 6u64 } else { width })}")
+            }
+            tlines.push("")
+        }
+    }
+    let avail = if body_h > 1u64 { body_h - 1u64 } else { 1u64 }
+    let start = if tlines.len() > avail {
+        let max_off = tlines.len() - avail
+        let off = if state.scroll > max_off { max_off } else { state.scroll }
+        max_off - off
+    } else {
+        0u64
+    }
+    let drawn: u64 = 0u64
+    let ti = start
+    loop {
+        if ti >= tlines.len() || drawn >= avail { break }
+        out.push(clip_to_width(tlines[ti], width))
+        ti = ti + 1u64
+        drawn = drawn + 1u64
+    }
+    loop {
+        if drawn >= avail { break }
+        out.push("")
+        drawn = drawn + 1u64
+    }
+
+    // Inline slash command dropdown
+    let di: u64 = 0u64
+    loop {
+        if di >= dropdown.len() { break }
+        let d = dropdown[di]
+        let sel = di == (state.suggestions_idx % dropdown.len())
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let nm = if sel { paint(p, .BoldAccent, d.name) } else { paint(p, .Info, d.name) }
+        out.push(clip_to_width("${lead}${nm}  ${paint(p, .Dim, d.description)}", width))
+        di = di + 1u64
+    }
+
+    // Composer rule with agent mode chip + model + effort
+    let mode_chip = match state.mode {
+        .Insert => paint(p, .Accent, "INSERT"),
+        .Normal => paint(p, .Warning, "NORMAL"),
+    }
+    let agent_chip = paint(p, .Info, "[${state.agent_mode.as_str()}]")
+    let eff = if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }
+    let right_chip = paint(p, .Dim, "${clip_ellipsis(state.cfg.model, 22u64)} · ${eff}")
+    out.push(titled_rule("${mode_chip} ${agent_chip}", right_chip, width, p))
+
+    // Prompt row
+    let prompt_mark = if state.mode == .Insert { paint(p, .Accent, "›") } else { paint(p, .Dim, "›") }
+    out.push(clip_to_width("  ${prompt_mark} ${state.editor.text}", width))
+    out
+}

@@ -1,0 +1,136 @@
+namespace agent_harness.tui
+
+pub fn render_help_overlay(scroll: u64, size: Size, p: Palette) -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("  ${paint(p, .BoldPrimary, "Keyboard Shortcuts")}")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Views (Normal mode)")}")
+    lines.push("    1 / 2 / 3 / 4 / 5   Home · Chat · Sessions · Logs · Settings")
+    lines.push("    Tab / Shift+Tab     Cycle views")
+    lines.push("    ?                   Toggle this help")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Global")}")
+    lines.push("    Ctrl+P / :          Open command palette")
+    lines.push("    Ctrl+R              Cycle reasoning effort (low/medium/high)")
+    lines.push("    Ctrl+C              Clear input (press again to quit)")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Chat")}")
+    lines.push("    i / /               Enter insert mode / slash command")
+    lines.push("    Shift+Tab (Insert)  Cycle agent mode (manual → auto → plan → chat)")
+    lines.push("    Tab / Ctrl+N / P    Navigate & complete slash suggestions")
+    lines.push("    t (Normal)          Collapse / expand tool run outputs")
+    lines.push("    j / k / g / G       Scroll transcript")
+    lines.push("    Esc                 Stop / return to normal mode")
+    lines.push("")
+    lines.push("  ${paint(p, .BoldText, "Approval Dialog (Review beat)")}")
+    lines.push("    1 / a   Approve     2 / A   Approve All")
+    lines.push("    3 / r   Reject      4 / R   Reject + Suggest")
+    lines.push("    j / k   Scroll cmd  Esc     Reject")
+    let out = slice_with_footer(lines, scroll, size.inner_height(), "  ${paint(p, .Dim, "j/k scroll · esc / q / ? close")}")
+    wrap_frame(out, size, p)
+}
+
+pub fn render_palette_overlay(st: PaletteState, size: Size, p: Palette) -> str {
+    let matches = agent_harness.commands.filter_commands(st.query)
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, "Command Palette")}")
+    out.push("  ${paint(p, .Accent, "›")} ${st.query}")
+    out.push(titled_rule("", "${matches.len()} commands", size.inner_width(), p))
+    let max_rows = if size.inner_height() > 5u64 { size.inner_height() - 5u64 } else { 1u64 }
+    let i: u64 = 0u64
+    loop {
+        if i >= matches.len() || i >= max_rows { break }
+        let c = matches[i]
+        let sel = i == (if matches.is_empty() { 0u64 } else { st.selected % matches.len() })
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let nm = if sel { paint(p, .BoldAccent, c.name) } else { paint(p, .Info, c.name) }
+        out.push(clip_to_width("${lead}${nm}  ${paint(p, .Dim, c.description)}", size.inner_width()))
+        i = i + 1u64
+    }
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "type to filter · up/down move · enter run · esc close")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
+    let out: Vec<str> = Vec.new()
+    out.push("  ${paint(p, .BoldPrimary, st.title)}")
+    out.push("")
+    let i: u64 = 0u64
+    loop {
+        if i >= st.items.len() { break }
+        let sel = i == st.selected
+        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+        let lbl = if sel { paint(p, .BoldAccent, st.items[i]) } else { st.items[i].clone() }
+        out.push(clip_to_width("${lead}${lbl}", size.inner_width()))
+        i = i + 1u64
+    }
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "j/k move · enter select · esc cancel")}")
+    wrap_frame(final_rows, size, p)
+}
+
+pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) -> str {
+    let iw = size.inner_width()
+    let out: Vec<str> = Vec.new()
+    let warn = if st.cmd.is_destructive { paint(p, .Error, " [destructive]") } else { "" }
+    out.push("  ${paint(p, .BoldAccent, "Review beat")}  ${paint(p, .Warning, "· waits here until you approve")}${warn}")
+    out.push(titled_rule(paint(p, .Info, st.cmd.tool_name), "", iw, p))
+
+    let detail_lines: Vec<str> = Vec.new()
+    if !st.cmd.description.is_empty() {
+        detail_lines.push("  ${paint(p, .Dim, st.cmd.description)}")
+    }
+    for ln in st.cmd.command.lines() {
+        detail_lines.push("  ${ln}")
+    }
+    let detail_max = if size.inner_height() > 9u64 { size.inner_height() - 9u64 } else { 2u64 }
+    let d_i = if st.scroll < detail_lines.len() { st.scroll } else { 0u64 }
+    let shown: u64 = 0u64
+    loop {
+        if d_i >= detail_lines.len() || shown >= detail_max { break }
+        out.push(clip_to_width(detail_lines[d_i], iw))
+        d_i = d_i + 1u64
+        shown = shown + 1u64
+    }
+    loop {
+        if out.len() + 6u64 >= size.inner_height() { break }
+        out.push("")
+    }
+    out.push(titled_rule("", "", iw, p))
+    if st.suggest_mode {
+        out.push("  ${paint(p, .BoldAccent, "Tell the agent what to do instead:")}")
+        out.push("  ${paint(p, .Accent, "›")} ${st.suggest_buf}")
+        let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "enter send suggestion · esc back")}")
+        return wrap_frame(final_rows, size, p)
+    }
+    push_opt(mut out, p, st.selected == 0u64, "1 [a]", "Approve", "Run this command", false)
+    push_opt(mut out, p, st.selected == 1u64, "2 [A]", "Approve All", "Always run similar commands", false)
+    push_opt(mut out, p, st.selected == 2u64, "3 [r]", "Reject", "Skip this command", true)
+    push_opt(mut out, p, st.selected == 3u64, "4 [R]", "Reject + Suggest", "Tell the agent what to do instead", true)
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "1-4 or a/A/r/R · up/down + enter · j/k scroll · esc reject")}")
+    wrap_frame(final_rows, size, p)
+}
+
+priv fn push_opt(mut out: Vec<str>, p: Palette, sel: bool, key: str, label: str, desc: str, danger: bool) {
+    let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+    let lr = if danger { Role.Error } else { Role.Success }
+    let lbl = if sel { paint(p, lr, label) } else { label.clone() }
+    out.push("${lead}${paint(p, .Info, key)}  ${lbl}  ${paint(p, .Dim, desc)}")
+}
+
+priv fn slice_with_footer(lines: Vec<str>, scroll: u64, ih: u64, footer: str) -> Vec<str> {
+    if ih <= 1u64 { return lines.clone() }
+    let max_body = ih - 1u64
+    let res: Vec<str> = Vec.new()
+    let i = if scroll < lines.len() { scroll } else { 0u64 }
+    loop {
+        if i >= lines.len() || res.len() >= max_body { break }
+        res.push(lines[i].clone())
+        i = i + 1u64
+    }
+    loop {
+        if res.len() >= max_body { break }
+        res.push("")
+    }
+    res.push(footer.clone())
+    res
+}
