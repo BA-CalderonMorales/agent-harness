@@ -40,28 +40,46 @@ func main() {
 }
 
 func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "serve" {
-		return runServe(os.Args[2:])
+	gf, restArgs, err := parseGlobalFlags(os.Args[1:])
+	if err != nil {
+		return err
 	}
-	if len(os.Args) > 1 && (os.Args[1] == "setup" || os.Args[1] == "ask") {
+	if gf.cwd != "" {
+		if err := os.Chdir(gf.cwd); err != nil {
+			return fmt.Errorf("change directory to %s: %w", gf.cwd, err)
+		}
+	}
+	if len(restArgs) > 0 && restArgs[0] == "serve" {
+		return runServe(restArgs[1:])
+	}
+	if len(restArgs) > 0 && (restArgs[0] == "setup" || restArgs[0] == "ask" || restArgs[0] == "run" || restArgs[0] == "sessions" || restArgs[0] == "projects") {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if os.Args[1] == "setup" {
-			return cli.Setup(ctx, cwd, os.Args[2:], os.Stdout)
+		switch restArgs[0] {
+		case "setup":
+			return cli.Setup(ctx, cwd, restArgs[1:], os.Stdout)
+		case "ask":
+			return ask(ctx, cwd, restArgs[1:], os.Stdin, os.Stdout)
+		case "run":
+			return runHeadlessAgent(ctx, cwd, gf, restArgs[1:], os.Stdin, os.Stdout, os.Stderr)
+		case "sessions":
+			return runSessionsCLI(cwd, restArgs[1:], os.Stdout)
+		case "projects":
+			return runProjectsCLI(restArgs[1:], os.Stdout)
 		}
-		return ask(ctx, cwd, os.Args[2:], os.Stdin, os.Stdout)
 	}
-	if rest, ok := cli.SettingsArgs(os.Args[1:]); ok {
+	if rest, ok := cli.SettingsArgs(restArgs); ok {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
 		return cli.Settings(rest, cwd, os.Stdout)
 	}
+	os.Args = append([]string{os.Args[0]}, restArgs...)
 	var showVersion, showHelp bool
 	flag.BoolVar(&showVersion, "version", false, "Show version")
 	flag.BoolVar(&showVersion, "v", false, "Show version (shorthand)")
@@ -73,7 +91,7 @@ func run() error {
 	flag.BoolVar(&showDiagnose, "d", false, "Diagnose configuration issues (shorthand)")
 
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: agent-harness [options]\n       agent-harness serve [--addr host:port] [--token value] [--workspace dir]  Start the localhost mobile API\n       agent-harness setup [--models | --test] [--json]  List status or test one local reply\n       agent-harness ask <prompt|->   Send one prompt without tools or session history\n       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--labs] [--json]\n\n")
+		fmt.Fprintf(os.Stderr, "Usage: agent-harness [-C dir] [-m model] [--provider name] [options]\n       agent-harness serve [--addr host:port] [--token value] [--workspace dir]  Start the localhost mobile API\n       agent-harness setup [--models | --test] [--json]  List status or test one local reply\n       agent-harness ask <prompt...|->   Send one prompt without tools or session history\n       agent-harness run [--plan | --yes | -y] [--max-turns N] [--json] <prompt...|->  Run headless agent loop\n       agent-harness sessions [list] [--json]  List saved sessions\n       agent-harness projects [list] [--json]  List saved projects\n       agent-harness settings [list|get <key>|set <key> <value>|reset <key>] [--labs] [--json]\n\n")
 		fmt.Fprintf(os.Stderr, "Agent Harness - AI-powered coding assistant\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		fmt.Fprintf(os.Stderr, "  -v, --version    Show version\n")

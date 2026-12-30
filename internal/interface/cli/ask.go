@@ -15,10 +15,10 @@ import (
 
 // Ask sends only the supplied prompt. No session, workspace context or tools.
 func Ask(ctx context.Context, load func() (*config.LayeredConfig, error), args []string, in io.Reader, out io.Writer) error {
-	if len(args) != 1 {
+	if len(args) < 1 {
 		return fmt.Errorf("usage: agent-harness ask 'prompt' | agent-harness ask -")
 	}
-	prompt := args[0]
+	prompt := strings.Join(args, " ")
 	const limit = 1 << 20
 	if prompt == "-" {
 		data, err := readPrompt(ctx, io.LimitReader(in, limit+1))
