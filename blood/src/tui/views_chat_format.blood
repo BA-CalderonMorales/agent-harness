@@ -6,6 +6,9 @@ pub fn chrome_inset(width: u64) -> u64 {
 }
 
 pub fn fmt_elapsed_ms(ms: u64) -> str {
+    if ms > 0u64 && ms < 100u64 {
+        return "${ms}ms"
+    }
     if ms < 60_000u64 {
         let secs = ms / 1000u64
         let tenths = (ms % 1000u64) / 100u64
@@ -20,14 +23,8 @@ pub fn fmt_elapsed_ms(ms: u64) -> str {
 pub fn working_spinner_glyph(tick: u64, reduced_motion: bool) -> str {
     if reduced_motion { return "•" }
     match tick % 8u64 {
-        0u64 => "⣾",
-        1u64 => "⣽",
-        2u64 => "⣻",
-        3u64 => "⢿",
-        4u64 => "⡿",
-        5u64 => "⣟",
-        6u64 => "⣯",
-        _ => "⣷",
+        0u64 => "⣾", 1u64 => "⣽", 2u64 => "⣻", 3u64 => "⢿",
+        4u64 => "⡿", 5u64 => "⣟", 6u64 => "⣯", _ => "⣷",
     }
 }
 
@@ -343,16 +340,24 @@ pub fn render_chat_mode_line(state: TuiState, width: u64) -> str {
     } else {
         "i type · t tools · e expand · ? help"
     }
+    let model_s = short_model_name(state.cfg.model)
+    let core_w = visible_width(mode_lbl) + 3u64 + visible_width(model_s) + 3u64 + visible_width(approval_s)
+    let eff_w = visible_width(eff_s)
     let fields: Vec<str> = Vec.new()
     fields.push(mode_styled)
-    fields.push(short_model_name(state.cfg.model))
+    fields.push(model_s)
     fields.push("${kind}: ${state.cfg.provider}")
     fields.push(approval_s)
     fields.push(eff_s)
 
+    // Degrade the right-hand hint first so approval mode and model stay visible.
     let active_hint = hint
     let hw = visible_width(active_hint)
-    if hw + 2u64 + visible_width(mode_lbl) + 38u64 > width && !state.turn_active {
+    if !state.turn_active && hw + 2u64 + core_w + 3u64 + eff_w > width {
+        active_hint = if state.mode == .Insert { "Esc nav · Shift+Tab mode" } else { "i type · t tools · ? help" }
+        hw = visible_width(active_hint)
+    }
+    if !state.turn_active && hw + 2u64 + core_w > width {
         active_hint = if state.mode == .Insert { "Esc nav" } else { "i type" }
         hw = visible_width(active_hint)
     }
@@ -364,7 +369,7 @@ pub fn render_chat_mode_line(state: TuiState, width: u64) -> str {
     let keep: Vec<bool> = Vec.new()
     keep.push(true); keep.push(true); keep.push(true); keep.push(true); keep.push(true)
     let drop_order: Vec<u64> = Vec.new()
-    drop_order.push(2u64); drop_order.push(3u64); drop_order.push(1u64); drop_order.push(4u64)
+    drop_order.push(2u64); drop_order.push(4u64); drop_order.push(1u64); drop_order.push(3u64)
     let left = join_kept(fields, keep)
     for idx in drop_order {
         if visible_width(left) <= avail { break }

@@ -130,6 +130,11 @@ pub fn run_query(
         let resp = match llm_res {
             .Ok(r) => r,
             .Err(err_msg) => {
+                if err_msg == "cancelled" || agent_harness.contracts.CancelToken.is_cancelled() {
+                    let term = agent_harness.contracts.Terminal { reason: .UserInterrupt, message: .None, error: .Some("cancelled") }
+                    emit_terminal(term)
+                    return QueryResult { messages: state.messages, terminal: term, usage: state.usage, turns: state.turn_count, tool_calls: state.tool_call_count }
+                }
                 agent_harness.contracts.EventSink.emit(.Error { message: err_msg.clone() })
                 let term = agent_harness.contracts.Terminal { reason: .Error, message: .None, error: .Some(err_msg) }
                 emit_terminal(term)

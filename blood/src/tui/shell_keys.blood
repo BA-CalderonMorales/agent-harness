@@ -3,6 +3,7 @@ namespace agent_harness.tui
 // Pure key dispatcher powering both the real TTY loop and deterministic journey tests.
 // Returns .Some(action) when a key triggers a host effect (LLM call, fs, git, probe).
 pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
+    if key != .Resized && key != .Dead { clear_flash(mut state) }
     // Active overlay owns all keys.
     match state.overlay {
         .Help { scroll } => {

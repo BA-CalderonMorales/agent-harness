@@ -87,6 +87,9 @@ priv fn build_tab_line(state: TuiState, tier: TabTier) -> str {
 // right: priority-dropped telemetry (ctx pct, ? help)
 pub fn render_status_bar(state: TuiState, width: u64) -> str {
     let p = state.palette
+    let inset = chrome_inset(width)
+    let pad = spaces(inset)
+    let iw = if width > inset * 2u64 { width - inset * 2u64 } else { 1u64 }
     if !state.status_flash.is_empty() {
         let role = match state.status_kind {
             "success" => Role.Success,
@@ -94,7 +97,7 @@ pub fn render_status_bar(state: TuiState, width: u64) -> str {
             "warning" => Role.Warning,
             _ => Role.Info,
         }
-        return clip_ellipsis(paint(p, role, state.status_flash), width)
+        return clip_to_width("${pad}${clip_ellipsis(paint(p, role, state.status_flash), iw)}", width)
     }
     let badge = match state.provider_health {
         "ready" => paint(p, .Success, "[ready]"),
@@ -121,10 +124,10 @@ pub fn render_status_bar(state: TuiState, width: u64) -> str {
         if segs.is_empty() { break }
         let cand = paint(p, .Dim, std.text.join(segs, " · "))
         let cw = visible_width(cand)
-        if bw + 3u64 + cw + 8u64 <= width {
+        if bw + 3u64 + cw + 8u64 <= iw {
             right = cand
             rw = cw
-            let avail = width - bw - 3u64 - cw
+            let avail = iw - bw - 3u64 - cw
             path_max = if avail > 48u64 { 48u64 } else { avail }
             break
         }
@@ -133,8 +136,8 @@ pub fn render_status_bar(state: TuiState, width: u64) -> str {
     let path = fit_path(state.cwd, path_max)
     let left = "${badge} ${paint(p, .Dim, path)}"
     let lw = visible_width(left)
-    let gap = if width > lw + rw { width - lw - rw } else { 1u64 }
-    clip_to_width("${left}${spaces(gap)}${right}", width)
+    let gap = if iw > lw + rw { iw - lw - rw } else { 1u64 }
+    clip_to_width("${pad}${left}${spaces(gap)}${right}", width)
 }
 
 pub fn fit_path(path: str, max_cols: u64) -> str {

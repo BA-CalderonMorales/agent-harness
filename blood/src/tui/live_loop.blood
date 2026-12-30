@@ -225,6 +225,7 @@ layer InteractiveApprovalGate(
 }
 
 pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
+    clear_flash(mut state)
     switch_view(mut state, .Chat)
     state.expanded_item_idx = .None
     state.beat = .Ask
@@ -244,9 +245,9 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
 
     let tools = if state.agent_mode == .Chat { Vec.new() } else { agent_harness.tools.builtin_tool_specs() }
     let sys_prompt = if state.agent_mode == .Plan {
-        "You are a careful coding assistant in PLAN mode. Outline steps before proposing changes."
+        "You are a concise, accurate coding assistant in PLAN (read-only) mode in workspace ${state.cwd}. File edits, writes, deletions, and shell commands are disabled in Plan mode — use read, ls, glob, and grep to inspect, then present your plan without attempting blocked tools."
     } else {
-        "You are a concise, accurate coding assistant."
+        "You are a concise, accurate coding assistant working in workspace ${state.cwd}. Use tools directly when inspecting or modifying files."
     }
     let params = agent_harness.loop.QueryParams {
         messages: state.session.messages.clone(),
@@ -316,7 +317,10 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
             state.provider_health = "ready"
             flash(mut state, "done · ${res.turns} turn(s) · ${res.tool_calls} tool(s)", "success")
         },
-        .UserInterrupt => flash(mut state, "cancelled", "warning"),
+        .UserInterrupt => {
+            state.transcript.push(TranscriptItem { who: "system", text: "Turn cancelled." })
+            flash(mut state, "cancelled", "warning")
+        },
         .Error => {
             let err_s = res.terminal.error ?? "request failed"
             state.transcript.push(TranscriptItem { who: "system", text: "error: ${err_s} (try /demo for offline walkthrough)" })

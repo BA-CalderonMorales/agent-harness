@@ -400,3 +400,21 @@ test "read-only tool executes without prompting in default manual mode" {
     }
     assert saw_start && saw_done
 }
+
+layer CancelledStreamLlm: agent_harness.contracts.LlmProvider {
+    fn stream(_req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
+        fail .Transport { detail: "cancelled" }
+    }
+    fn list_models() -> Vec<str> fails { agent_harness.contracts.LlmError } { Vec.new() }
+}
+
+test "mid-stream cancelled transport error returns UserInterrupt" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    provide { std.sys.Clock.Test, MemoryScripted(log), CancelledStreamLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        let res = run_query(base_params("hi"), default_loop_config(), perm, mut appr)
+        assert res.terminal.reason == .UserInterrupt
+    }
+    std.sync.Shared.release_mutex(move log)
+}
