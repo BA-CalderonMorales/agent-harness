@@ -94,5 +94,5 @@ Configuration and data directories:
 
 ## Legacy Go Builds
 
-The final Go implementation (`v0.4.7`, including the historical Android/Termux
-code) is preserved in git history at tag `v0.4.7`.
+The final Go implementation (`v0.4.8`, including the historical Android/Termux
+code) is preserved in git history at tag `v0.4.8`.

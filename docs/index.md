@@ -52,5 +52,5 @@ algebraic effects, and live agent loop fit together.
 | [Demo](guides/demo.md) | Recording, mock server, making new demos |
 | [Release notes](releases/v0.1.1.md) | Historical release ledger |
 
-The final Go implementation (`v0.4.7`) remains preserved in git history at tag
-`v0.4.7`.
+The final Go implementation (`v0.4.8`) remains preserved in git history at tag
+`v0.4.8`.

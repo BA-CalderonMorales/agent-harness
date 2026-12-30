@@ -232,7 +232,7 @@ Blood. Here is the reasoning behind the switch:
    Yes — and part of this choice is intentional exploration as a builder,
    testing what an effect-typed systems language brings to an agent harness.
 4. **Still want it in Go (or another language)?** The final Go codebase stays
-   preserved in git history at tag `v0.4.7`. If you prefer Go (or Rust, Python,
+   preserved in git history at tag `v0.4.8`. If you prefer Go (or Rust, Python,
    TypeScript, etc.), point your coding agent at this repository and ask it to
    rewrite the clean domain tree in whichever language you want.
 5. **Measured before porting.** Before making the switch official, both

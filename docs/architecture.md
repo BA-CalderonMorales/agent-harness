@@ -2,7 +2,7 @@
 
 Starting with `v0.5.0`, Agent Harness is a std-only Blood package defined in
 root `package.blood` (`src: "src"`, zero external dependencies). The final Go
-implementation stays preserved in git history at tag `v0.4.7`.
+implementation stays preserved in git history at tag `v0.4.8`.
 
 ## A turn through the application
 

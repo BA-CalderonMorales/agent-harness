@@ -22,7 +22,7 @@
 - Zero loose `.blood` files are allowed directly under `src/`. Every non-test
   `.blood` source file must be 400 lines or fewer, enforced strictly by
   `scripts/verify/verify-structure.sh --strict`.
-- The final Go implementation is preserved in git history at tag `v0.4.7`.
+- The final Go implementation is preserved in git history at tag `v0.4.8`.
   Experimental rewrite history remains on separate feature branches.
 
 ## Run
