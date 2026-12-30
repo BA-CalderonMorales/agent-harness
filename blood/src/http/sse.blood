@@ -1,0 +1,181 @@
+namespace agent_harness.http
+
+@derive(Eq, Show)
+struct SseToolCall {
+    index: u64,
+    id: str,
+    name: str,
+    args: str,
+}
+
+// Decodes an OpenAI-compatible SSE stream body into a full LlmTurnResponse plus
+// collected text & reasoning deltas (matching Go sse.go: supports both
+// delta.reasoning and delta.reasoning_content, indexed tool_calls, usage, and errors).
+pub fn decode_sse_body(
+    raw: str,
+) -> (agent_harness.contracts.LlmTurnResponse, Vec<str>, Vec<str>) fails { agent_harness.contracts.LlmError } {
+    let text_buf = std.bytes.Bytes.new()
+    let text_deltas: Vec<str> = Vec.new()
+    let reasoning_deltas: Vec<str> = Vec.new()
+    let calls: Vec<SseToolCall> = Vec.new()
+    let msg_id = ""
+    let model = ""
+    let finish_reason = ""
+    let usage = agent_harness.contracts.TokenUsage.zero()
+
+    for raw_line in raw.lines() {
+        let line = raw_line.trim()
+        if !line.starts_with("data:") { continue }
+        let payload = line[5..line.len()].trim()
+        if payload.is_empty() { continue }
+        if payload == "[DONE]" { break }
+        try {
+            let cur = std.json.Cursor.new(std.bytes.of_str(payload).view_of())
+            if cur.opt_field("error")? is .Some(err_cur) {
+                let raw_b = err_cur.raw()?
+                let err_raw = try { std.text.from_utf8_slice(raw_b)? } catch { std.Malformed { .. } => "stream error" }
+                fail classify_http_error(500u64, err_raw)
+            }
+            let cid = cur.str_or("id", "")?
+            if !cid.is_empty() { msg_id = cid }
+            let cm = cur.str_or("model", "")?
+            if !cm.is_empty() { model = cm }
+            if cur.opt_field("usage")? is .Some(uc) {
+                if uc.kind()? == .Object {
+                    usage.input_tokens = uc.u64_or("prompt_tokens", usage.input_tokens)?
+                    usage.output_tokens = uc.u64_or("completion_tokens", usage.output_tokens)?
+                }
+            }
+            if cur.opt_field("choices")? is .Some(choices) {
+                if choices.kind()? == .Array {
+                    let c_arr = choices
+                    if c_arr.next_elem()? is .Some(ch) {
+                        let fr = ch.str_or("finish_reason", "")?
+                        if !fr.is_empty() { finish_reason = fr }
+                        if ch.opt_field("delta")? is .Some(delta) {
+                            let content = delta.str_or("content", "")?
+                            if !content.is_empty() {
+                                text_buf.push_str(content)
+                                text_deltas.push(content)
+                            }
+                            let r1 = delta.str_or("reasoning", "")?
+                            if !r1.is_empty() { reasoning_deltas.push(r1) }
+                            let r2 = delta.str_or("reasoning_content", "")?
+                            if !r2.is_empty() { reasoning_deltas.push(r2) }
+                            if delta.opt_field("tool_calls")? is .Some(tcs) {
+                                if tcs.kind()? == .Array {
+                                    accumulate_tool_call_deltas(tcs, mut calls)?
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch {
+            std.json.Bad { .. } => fail .Provider { detail: "invalid SSE JSON chunk" },
+            agent_harness.contracts.LlmError.PromptTooLong { detail } => fail .PromptTooLong { detail },
+            agent_harness.contracts.LlmError.MaxOutputTokens { detail } => fail .MaxOutputTokens { detail },
+            agent_harness.contracts.LlmError.Transport { detail } => fail .Transport { detail },
+            agent_harness.contracts.LlmError.Provider { detail } => fail .Provider { detail },
+        }
+    }
+
+    let full_text = try { text_buf.to_str()? } catch { std.Malformed { .. } => "" }
+    let tool_uses: Vec<agent_harness.contracts.ToolCall> = Vec.new()
+    let blocks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    if !reasoning_deltas.is_empty() {
+        blocks.push(.Thinking { thinking: std.text.join(reasoning_deltas, ""), signature: "" })
+    }
+    if !full_text.is_empty() {
+        blocks.push(.Text { text: full_text })
+    }
+    for c in calls {
+        let args = if c.args.trim().is_empty() { "{}" } else { c.args.clone() }
+        tool_uses.push(agent_harness.contracts.ToolCall {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            input_json: args.clone(),
+        })
+        blocks.push(.ToolUse { id: c.id.clone(), name: c.name.clone(), input_json: args })
+    }
+    let fr_final = if finish_reason.is_empty() { "stop" } else { finish_reason }
+    let msg = agent_harness.contracts.Message {
+        uuid: msg_id,
+        role: .Assistant,
+        content: blocks,
+        timestamp: "",
+        stop_reason: fr_final.clone(),
+        model,
+    }
+    let resp = agent_harness.contracts.LlmTurnResponse {
+        message: msg,
+        tool_uses,
+        usage,
+        stop_reason: fr_final,
+    }
+    (resp, text_deltas, reasoning_deltas)
+}
+
+priv fn accumulate_tool_call_deltas(arr: std.json.Cursor, mut calls: Vec<SseToolCall>) fails { std.json.Bad } {
+    let c = arr
+    loop {
+        if c.next_elem()? is .Some(tc) {
+            let idx = tc.u64_or("index", calls.len())?
+            let slot = ensure_call_slot(mut calls, idx)
+            let id = tc.str_or("id", "")?
+            if !id.is_empty() { calls[slot].id = id }
+            if tc.opt_field("function")? is .Some(fc) {
+                let name = fc.str_or("name", "")?
+                if !name.is_empty() { calls[slot].name = "${calls[slot].name}${name}" }
+                let args = fc.str_or("arguments", "")?
+                if !args.is_empty() { calls[slot].args = "${calls[slot].args}${args}" }
+            }
+        } else {
+            break
+        }
+    }
+}
+
+priv fn ensure_call_slot(mut calls: Vec<SseToolCall>, index: u64) -> u64 {
+    let i: u64 = 0u64
+    loop {
+        if i >= calls.len() { break }
+        if calls[i].index == index { return i }
+        i = i + 1u64
+    }
+    calls.push(SseToolCall { index, id: "", name: "", args: "" })
+    calls.len() - 1u64
+}
+
+pub fn chat_completion_streaming(
+    base_url: str,
+    api_key: str,
+    req: agent_harness.contracts.LlmRequest,
+    timeout_secs: u64,
+) -> agent_harness.contracts.LlmTurnResponse needs { std.sys.Net, std.sys.Dns, std.sys.Process, agent_harness.contracts.EventSink } fails { agent_harness.contracts.LlmError } {
+    let body = encode_chat_request_with_stream(req, true)
+    let resp = try {
+        http_request("POST", base_url, "/chat/completions", api_key, body, timeout_secs)?
+    } catch {
+        agent_harness.contracts.HarnessError { message } => fail .Transport { detail: message },
+    }
+    if resp.status < 200u64 || resp.status >= 300u64 {
+        fail classify_http_error(resp.status, resp.body)
+    }
+    if resp.body.trim().starts_with("{") {
+        let parsed = decode_chat_response(resp.body)?
+        let txt = parsed.message.first_text()
+        if !txt.is_empty() {
+            agent_harness.contracts.EventSink.emit(.TextDelta { delta: txt })
+        }
+        return parsed
+    }
+    let (parsed, text_deltas, reasoning_deltas) = decode_sse_body(resp.body)?
+    for rd in reasoning_deltas {
+        agent_harness.contracts.EventSink.emit(.ThinkingDelta { delta: rd.clone() })
+    }
+    for td in text_deltas {
+        agent_harness.contracts.EventSink.emit(.TextDelta { delta: td.clone() })
+    }
+    parsed
+}

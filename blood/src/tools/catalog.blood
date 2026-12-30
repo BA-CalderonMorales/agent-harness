@@ -1,0 +1,61 @@
+namespace agent_harness.tools
+
+pub fn builtin_tool_specs() -> Vec<agent_harness.contracts.ToolSpec> {
+    let out: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+    out.push(spec("read", Vec.new(), "Read a file with line numbers (supports file_path, offset, limit)", true, false, false))
+    let ls_aliases: Vec<str> = Vec.new(); ls_aliases.push("list_directory")
+    out.push(spec("ls", ls_aliases, "List entries in a directory (supports path)", true, false, false))
+    out.push(spec("glob", Vec.new(), "Find files matching a glob pattern (supports pattern, path)", true, false, false))
+    out.push(spec("grep", Vec.new(), "Search text across files (supports pattern, path)", true, false, false))
+    out.push(spec("write", Vec.new(), "Create or overwrite a file (supports file_path, content)", false, true, false))
+    out.push(spec("edit", Vec.new(), "Replace text in a file (supports file_path, old_string, new_string, replace_all)", false, true, false))
+    let bash_aliases: Vec<str> = Vec.new(); bash_aliases.push("BashTool")
+    out.push(spec("bash", bash_aliases, "Execute a shell command in the workspace (supports command)", false, true, false))
+    out.push(spec("todo_write", Vec.new(), "Replace the session task checklist (supports todos)", false, false, true))
+    out
+}
+
+priv fn spec(
+    name: str,
+    aliases: Vec<str>,
+    description: str,
+    is_read_only: bool,
+    is_destructive: bool,
+    is_state_only: bool,
+) -> agent_harness.contracts.ToolSpec {
+    agent_harness.contracts.ToolSpec {
+        name: name.clone(),
+        aliases: aliases.clone(),
+        description: description.clone(),
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only, is_destructive, is_state_only },
+        max_result_size_chars: 16000u64,
+    }
+}
+
+pub fn tool_schema_json(name: str) -> str {
+    match name {
+        "read" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"file_path\"]}",
+        "ls" => "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}",
+        "glob" => "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}",
+        "grep" => "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}",
+        "write" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"file_path\",\"content\"]}",
+        "edit" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"},\"old_string\":{\"type\":\"string\"},\"new_string\":{\"type\":\"string\"},\"replace_all\":{\"type\":\"boolean\"}},\"required\":[\"file_path\",\"old_string\",\"new_string\"]}",
+        "bash" => "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
+        "todo_write" => "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"text\",\"status\"]}}},\"required\":[\"todos\"]}",
+        _ => "{\"type\":\"object\",\"properties\":{}}",
+    }
+}
+
+pub fn resolve_workspace_path(cwd: str, raw: str) -> str fails { agent_harness.contracts.ToolError } {
+    let target = if raw.trim().is_empty() { "." } else { raw.trim() }
+    let full = if target.starts_with("/") {
+        std.path.normalize(target)
+    } else {
+        std.path.normalize(std.path.join(cwd, target))
+    }
+    let root = std.path.normalize(cwd)
+    if root != "/" && full != root && !full.starts_with("${root}/") {
+        fail agent_harness.contracts.ToolError { message: "path escapes workspace: ${raw}" }
+    }
+    full
+}

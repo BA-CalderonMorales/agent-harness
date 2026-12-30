@@ -47,3 +47,50 @@ test "classify_http_error detects prompt_too_long" {
     let e2 = classify_http_error(500u64, "server boom")
     assert e2 is .Provider { .. }
 }
+
+test "encode_chat_request emits tool schemas and role tool messages" {
+    let msgs: Vec<agent_harness.contracts.Message> = Vec.new()
+    msgs.push(agent_harness.contracts.Message.text_msg(.User, "read a.go"))
+    let use_blks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    use_blks.push(.ToolUse { id: "call_1", name: "read", input_json: "{\"file_path\":\"a.go\"}" })
+    msgs.push(agent_harness.contracts.Message { uuid: "a1", role: .Assistant, content: use_blks, timestamp: "", stop_reason: "tool_use", model: "" })
+    let res_blks: Vec<agent_harness.contracts.ContentBlock> = Vec.new()
+    res_blks.push(.ToolResult { tool_use_id: "call_1", content: "package main", is_error: false })
+    msgs.push(agent_harness.contracts.Message { uuid: "u2", role: .User, content: res_blks, timestamp: "", stop_reason: "", model: "" })
+
+    let req = agent_harness.contracts.LlmRequest {
+        messages: msgs,
+        system_prompt: "sys",
+        tools: agent_harness.tools.builtin_tool_specs(),
+        model: "m",
+        max_tokens: 256u64,
+        temperature: 0.0,
+        temperature_set: true,
+        reasoning_effort: "low",
+    }
+    let body = encode_chat_request_with_stream(req, true)
+    assert body.contains("\"stream\":true")
+    assert body.contains("\"tools\":[")
+    assert body.contains("\"tool_calls\":[")
+    assert body.contains("\"role\":\"tool\"")
+    assert body.contains("\"tool_call_id\":\"call_1\"")
+}
+
+test "decode_sse_body accumulates reasoning, content, and indexed tool calls" {
+    let lines: Vec<str> = Vec.new()
+    lines.push("data: {\"id\":\"c1\",\"model\":\"m1\",\"choices\":[{\"delta\":{\"reasoning_content\":\"plan \"}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"file_path\\\":\"}}]}}]}")
+    lines.push("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"x.go\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":4}}")
+    lines.push("data: [DONE]")
+    let raw = "${std.text.join(lines, "\n")}\n"
+    let (resp, tds, rds) = decode_sse_body(raw)?
+    assert rds.len() == 1u64
+    assert tds.len() == 1u64
+    assert resp.message.first_text() == "hi "
+    assert resp.tool_uses.len() == 1u64
+    assert resp.tool_uses[0u64].name == "read"
+    assert resp.tool_uses[0u64].input_json == "{\"file_path\":\"x.go\"}"
+    assert resp.usage.input_tokens == 9u64
+    assert resp.usage.output_tokens == 4u64
+}

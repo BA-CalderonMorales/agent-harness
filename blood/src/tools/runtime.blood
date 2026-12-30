@@ -1,0 +1,21 @@
+namespace agent_harness.tools
+
+layer WorkspaceTools(cwd: str, todos: std.sync.Shared<std.sync.Mutex<Vec<TodoItem>>>): agent_harness.contracts.ToolRuntime needs { std.sys.Fs, std.sys.Process } {
+    fn execute(call: agent_harness.contracts.ToolCall) -> agent_harness.contracts.ToolOutcome fails { agent_harness.contracts.ToolError } {
+        match call.name {
+            "read" => tool_read(cwd, call.input_json)?,
+            "write" => tool_write(cwd, call.input_json)?,
+            "edit" => tool_edit(cwd, call.input_json)?,
+            "ls" | "list_directory" => tool_ls(cwd, call.input_json)?,
+            "glob" => tool_glob(cwd, call.input_json)?,
+            "grep" => tool_grep(cwd, call.input_json)?,
+            "bash" | "BashTool" => tool_bash(cwd, call.input_json)?,
+            "todo_write" => {
+                todos.with_mutex { mut list =>
+                    tool_todo_write(mut list, call.input_json)?
+                }
+            },
+            _ => fail agent_harness.contracts.ToolError { message: "unknown tool: ${call.name}" },
+        }
+    }
+}
