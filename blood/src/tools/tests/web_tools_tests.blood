@@ -107,4 +107,5 @@ test "builtin catalog exposes read-only web_search and web_fetch with UI labels"
     assert agent_harness.tui.tool_display_name("web_fetch") == "Web Fetch"
     assert agent_harness.tui.extract_tool_detail("web_search", "{\"query\":\"omaha weather\"}") == "\"omaha weather\""
     assert agent_harness.tui.extract_tool_detail("web_fetch", "{\"url\":\"https://wttr.in/Omaha\"}") == "https://wttr.in/Omaha"
+    assert !agent_harness.tui.extract_tool_detail("web_fetch", "{\"url\":\"https://a.com\\n<bad>\"}").contains("\n")
 }

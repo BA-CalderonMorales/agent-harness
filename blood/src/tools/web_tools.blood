@@ -276,7 +276,9 @@ pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome n
         fail agent_harness.contracts.ToolError { message: "web search returned HTTP ${resp.status}" }
     }
     if is_bot_challenge_html(resp.body) {
-        fail agent_harness.contracts.ToolError { message: "web search encountered a bot check; configure AGENT_HARNESS_SEARCH_ENDPOINT (SearXNG) or fetch a known URL with web_fetch" }
+        fail agent_harness.contracts.ToolError {
+            message: "web search unavailable (search engine returned a bot check). Configure AGENT_HARNESS_SEARCH_ENDPOINT with a SearXNG JSON endpoint, or use web_fetch on a direct public URL (e.g. https://wttr.in/<City>?format=3 for weather).",
+        }
     }
     let results = parse_ddg_lite_results(resp.body, max_res)
     if results.is_empty() {

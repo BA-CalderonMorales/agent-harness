@@ -95,7 +95,7 @@ pub fn extract_tool_detail(name: str, input_json: str) -> str {
     } catch {
         std.json.Bad { .. } => .Err(trimmed),
     }
-    match parsed { .Ok(s) => s, .Err(s) => s }
+    match parsed { .Ok(s) => s.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim(), .Err(s) => s.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim() }
 }
 
 pub fn render_todo_checklist_rows(input_json: str, p: Palette, width: u64) -> Vec<str> {
