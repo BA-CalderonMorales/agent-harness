@@ -1,4 +1,4 @@
-.PHONY: help build run check lint test eval-gate eval-live eval-ab verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
+.PHONY: help build run check lint test eval-gate eval-live eval-ab eval-ratchet verify-structure verify bench map ask agent setup diagnose install clean release release-dry-run
 
 BLOOD ?= $(shell command -v blood 2>/dev/null || echo $(HOME)/.blood/bin/blood)
 BINARY_NAME := agent-harness
@@ -19,6 +19,7 @@ help:
 	@printf '  make eval-gate        Deterministic black-box PTY eval gate (Linux bwrap)\n'
 	@printf '  make eval-live        Live unattended evals (CASE=..., MODEL=..., TIMEOUT=...)\n'
 	@printf '  make eval-ab          Paired binary A/B gate (BASELINE=..., CANDIDATE=...)\n'
+	@printf '  make eval-ratchet     Bounded recursive self-improvement ratchet\n'
 	@printf '  make verify-structure Check <= 400-line cap and domain layout (strict)\n'
 	@printf '  make verify           Run verify-structure, check, and test\n'
 	@printf '  make bench            Run release micro-benchmarks\n'
@@ -96,6 +97,9 @@ eval-ab:
 		exit 1; \
 	fi
 	@python3 evals/runners/campaign.py --baseline "$(BASELINE)" --candidate "$(CANDIDATE)" $(RUN_ARGS)
+
+eval-ratchet: build
+	@python3 evals/runners/ratchet.py --model "$(or $(MODEL),auto)" --families $(or $(FAMILIES),bugfix edit_target paths) $(RUN_ARGS)
 
 verify-structure:
 	@printf '==> Checking file structure (<= 400 lines, clean domain folders)\n'
