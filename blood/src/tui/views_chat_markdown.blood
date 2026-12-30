@@ -223,3 +223,17 @@ pub fn push_chat_mention_rows(
         out.push(clip_to_width("${pad}  ${paint(p, .Muted, "… +${men_extra} more files (keep typing to narrow)")}", width))
     }
 }
+
+pub fn composer_vpad(height: u64) -> u64 {
+    if height >= 10u64 { 1u64 } else { 0u64 }
+}
+
+pub fn chat_composer_placeholder(state: TuiState) -> str {
+    if state.turn_active {
+        "Type to steer mid-turn · Enter to redirect · Esc to stop…"
+    } else if state.mode == .Insert {
+        "Ask anything, / for commands, @ for files, Alt+Enter for newline…"
+    } else {
+        "Press i to type, / for commands, ? for help"
+    }
+}

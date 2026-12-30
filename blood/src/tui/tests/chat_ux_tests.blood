@@ -270,13 +270,13 @@ test "@file mention picker ranks, completes, and guards path traversal" {
 
 test "Unicode Markdown tables, lists, blockquotes, diff colors, and [/] stepper" {
     let cfg = agent_harness.config.default_config()
-    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 30u64 })
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 90u64, rows: 34u64 })
     switch_view(mut st, .Chat)
     let md = "| File | Purpose |\n|---|---|\n| `calc.py` | Math **ops** |\n\n> quoted note\n- first item\n1. step one\n---"
     st.transcript.push(TranscriptItem { who: "you", text: "summarize" })
     st.transcript.push(TranscriptItem { who: "assistant", text: md })
     st.transcript.push(TranscriptItem { who: "diff", text: "```diff\n@@ -1,1 +1,1 @@\n-return a - b\n+return a + b\n```" })
-    let f = render_frame(st, Size { cols: 90u64, rows: 30u64 })
+    let f = render_frame(st, Size { cols: 90u64, rows: 34u64 })
     assert f.contains("┌─")
     assert f.contains("┬")
     assert f.contains("├")
@@ -304,4 +304,41 @@ test "Unicode Markdown tables, lists, blockquotes, diff colors, and [/] stepper"
     st.session.id = "chat-active-1"
     let _ = step_key(mut st, .Char { text: "m" })
     assert st.overlay is .ProjectPicker { .. }
+}
+
+test "composer adds 1 blank line above and 1 below typing area with synced cursor parking" {
+    let cfg = agent_harness.config.default_config()
+    let sz = Size { cols: 80u64, rows: 24u64 }
+    let st = new_tui_state(cfg, "/repo", false, sz)
+    switch_view(mut st, .Chat)
+    let _ = step_key(mut st, .Paste { text: "hello" })
+    let frame = render_frame(st, sz)
+    let rows = frame.split("\r\n")
+    // Row indices (0-based): 23=bottom border, 22=status, 21=blank, 20=mode line,
+    // 19=bottom vpad, 18=typing line ("hello"), 17=top vpad, 16=top rule.
+    assert rows.len() == 24u64
+    assert rows[16u64].contains("─")
+    assert rows[17u64].replace("│", "").trim().is_empty()
+    assert rows[18u64].contains("hello")
+    assert rows[19u64].replace("│", "").trim().is_empty()
+    assert rows[20u64].contains("insert")
+
+    // 1-based ANSI cursor row = 19 (line 18 zero-based + 1) even while turn_active!
+    st.turn_active = true
+    let (parked, _) = render_parked(frame, sz, st, .Some(sz))
+    assert parked.contains("\x1b[19;")
+    assert parked.contains("\x1b[?25h")
+
+    // 2-line draft keeps bottom padding intact and parks on row 19.
+    let _ = step_key(mut st, .AltEnter)
+    let _ = step_key(mut st, .Paste { text: "two" })
+    let frame2 = render_frame(st, sz)
+    let (parked2, _) = render_parked(frame2, sz, st, .Some(sz))
+    assert parked2.contains("\x1b[19;")
+
+    // Tiny terminal degrades vpad to 0 without overflowing.
+    assert composer_vpad(6u64) == 0u64
+    let tiny = Size { cols: 40u64, rows: 12u64 }
+    let tiny_frame = render_frame(st, tiny)
+    assert tiny_frame.split("\r\n").len() == 12u64
 }

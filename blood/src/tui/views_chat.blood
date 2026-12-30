@@ -45,8 +45,9 @@ pub fn render_chat_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
     let show_header = height >= 12u64
     let header_rows: u64 = if show_header { 2u64 } else { 0u64 }
     let beat_rows: u64 = if state.turn_active { 1u64 } else { 0u64 }
-    // Reserved below transcript: beat_rows + top rule + input_lines + drop_rows + mode line.
-    let reserved = header_rows + beat_rows + 1u64 + input_lines.len() + drop_rows + 1u64
+    let vpad = composer_vpad(height)
+    // Reserved below transcript: beat_rows + top rule + vpad + input_lines + vpad + drop_rows + mode line.
+    let reserved = header_rows + beat_rows + 1u64 + (vpad * 2u64) + input_lines.len() + drop_rows + 1u64
     let body_h = if height > reserved { height - reserved } else { 1u64 }
 
     if show_header {
@@ -88,22 +89,20 @@ pub fn render_chat_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
         out.push(clip_to_width("${pad}${track}${wait_note}", width))
     }
 
-    // Full-width top rule closing the transcript (with scroll badge when scrolled up).
+    // Full-width top rule closing the transcript (with scroll/steer badge when active).
     out.push(clip_to_width(render_chat_top_rule(state, width), width))
 
-    // Inset typing surface — no noisy prompt glyph (Go chat_input.go design).
+    // Inset typing surface with 1 blank line above and 1 below for breathing room.
+    if vpad > 0u64 { out.push("") }
     if state.editor.text.is_empty() {
-        let ph = if state.mode == .Insert {
-            "Ask anything, / for commands, @ for files, Alt+Enter for newline…"
-        } else {
-            "Press i to type, / for commands, ? for help"
-        }
+        let ph = chat_composer_placeholder(state)
         out.push(clip_to_width("${pad}${paint(p, .Muted, clip_ellipsis(ph, inner_w))}", width))
     } else {
         for ln in input_lines {
             out.push(clip_to_width("${pad}${ln}", width))
         }
     }
+    if vpad > 0u64 { out.push("") }
 
     // Inline slash command or @file mention suggestions tucked directly under the input.
     if !dropdown.is_empty() {
