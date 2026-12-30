@@ -10,16 +10,16 @@ PROMPT ?=
 RELEASE_ARGS ?=
 
 help:
-	@printf 'Agent Harness (Blood std-only) make targets\n\n'
+	@printf 'Agent Harness make targets\n\n'
 	@printf '  make run              Build (if stale) and launch the 6-tab TUI\n'
 	@printf '  make build            Compile release binary to %s\n' "$(BINARY)"
-	@printf '  make check            Typecheck and ownership-check with blood check\n'
-	@printf '  make lint             Run blood lint across src/\n'
-	@printf '  make test             Run the Blood test suite\n'
+	@printf '  make check            Typecheck and ownership-check the package\n'
+	@printf '  make lint             Run lint checks across src/\n'
+	@printf '  make test             Run the test suite\n'
 	@printf '  make verify-structure Check <= 400-line cap and domain layout (strict)\n'
-	@printf '  make verify           Run verify-structure, blood check, and blood test\n'
+	@printf '  make verify           Run verify-structure, check, and test\n'
 	@printf '  make bench            Run release micro-benchmarks\n'
-	@printf '  make map              Print Blood package tree and module map\n'
+	@printf '  make map              Print package tree and module map\n'
 	@printf '  make ask              Stream one answer: make ask PROMPT="..."\n'
 	@printf '  make agent            Run headless agent loop: make agent PROMPT="..."\n'
 	@printf '  make setup            Probe server and rank models by hardware\n'
@@ -31,10 +31,10 @@ help:
 
 build:
 	@mkdir -p "$(BUILD_DIR)"
-	@printf '==> Building %s (Blood release)\n' "$(BINARY_NAME)"
+	@printf '==> Building %s\n' "$(BINARY_NAME)"
 	@"$(BLOOD)" build --release -o "$(BINARY)" || { \
 		status=$$?; \
-		printf '\n[fail] Blood build failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Build failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
 	@printf '[ok] Binary ready: %s\n' "$(BINARY)"
@@ -48,31 +48,31 @@ run: build
 	}
 
 check:
-	@printf '==> Checking Blood package\n'
+	@printf '==> Checking package\n'
 	@"$(BLOOD)" check || { \
 		status=$$?; \
-		printf '\n[fail] Blood check failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Check failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
-	@printf '[ok] Blood check passed\n'
+	@printf '[ok] Check passed\n'
 
 lint:
-	@printf '==> Linting Blood package\n'
+	@printf '==> Linting package\n'
 	@"$(BLOOD)" lint || { \
 		status=$$?; \
-		printf '\n[fail] Blood lint failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Lint failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
-	@printf '[ok] Blood lint passed\n'
+	@printf '[ok] Lint passed\n'
 
 test:
-	@printf '==> Running Blood tests\n'
+	@printf '==> Running tests\n'
 	@"$(BLOOD)" test || { \
 		status=$$?; \
-		printf '\n[fail] Blood tests failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Tests failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
-	@printf '[ok] Blood tests passed\n'
+	@printf '[ok] Tests passed\n'
 
 verify-structure:
 	@printf '==> Checking file structure (<= 400 lines, clean domain folders)\n'
@@ -82,10 +82,10 @@ verify: verify-structure check test
 	@printf '[ok] All checks passed\n'
 
 bench:
-	@printf '==> Running Blood release micro-benchmarks\n'
+	@printf '==> Running release micro-benchmarks\n'
 	@"$(BLOOD)" run agent_harness.bench.main --release || { \
 		status=$$?; \
-		printf '\n[fail] Blood benchmark failed with exit status %s.\n' "$$status"; \
+		printf '\n[fail] Benchmark failed with exit status %s.\n' "$$status"; \
 		exit $$status; \
 	}
 
