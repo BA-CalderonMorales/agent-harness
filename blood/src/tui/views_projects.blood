@@ -18,7 +18,7 @@ pub fn render_projects_view(state: TuiState, width: u64, height: u64) -> Vec<str
         out.push("${pad}${paint(p, .Dim, "No projects yet.")}")
         out.push("")
         out.push("${pad}${paint(p, .Info, "n")}  ${paint(p, .Dim, "Create your first project (e.g. \"Auth Refactor\")")}")
-        out.push("${pad}${paint(p, .Info, "m")}  ${paint(p, .Dim, "In Sessions or Home, press m on any chat to store it in a project")}")
+        out.push("${pad}${paint(p, .Info, "m")}  ${paint(p, .Dim, "In Chat, Sessions, or Home, press m to store a chat in a project")}")
         out.push("${pad}${paint(p, .Info, "/")}  ${paint(p, .Dim, "Or run /project new <name> / /project add <name> in Chat")}")
         pad_projects_footer(mut out, height, "${pad}${paint(p, .Dim, "n new project · 1-6 tabs · ? help")}", width)
         return out
@@ -27,12 +27,12 @@ pub fn render_projects_view(state: TuiState, width: u64, height: u64) -> Vec<str
     let sel_p_idx = if state.projects_cursor < proj_n { state.projects_cursor } else { 0u64 }
     let sel_proj = state.projects.projects[sel_p_idx]
 
-    let left_lines = build_project_list_lines(state, sel_p_idx, if iw >= 72u64 { iw / 2u64 - 2u64 } else { iw })
-    let right_lines = build_project_chat_lines(state, sel_proj, if iw >= 72u64 { iw - iw / 2u64 - 2u64 } else { iw })
+    let left_w = if iw >= 72u64 { iw / 2u64 - 2u64 } else { iw }
+    let right_w = if iw >= 72u64 { iw - left_w - 3u64 } else { iw }
+    let left_lines = build_project_list_lines(state, sel_p_idx, left_w, body_h)
+    let right_lines = build_project_chat_lines(state, sel_proj, right_w, body_h)
 
     if iw >= 72u64 {
-        let left_w = iw / 2u64 - 2u64
-        let right_w = iw - left_w - 3u64
         let div = paint(p, .Border, "│")
         let row: u64 = 0u64
         loop {
@@ -55,18 +55,27 @@ pub fn render_projects_view(state: TuiState, width: u64, height: u64) -> Vec<str
             out.push(clip_to_width("${pad}${rl}", width))
         }
     }
-    pad_projects_footer(mut out, height, "${pad}${paint(p, .Dim, "j/k move · h/l pane · enter open · n new · r rename · a add active · x remove · d del")}", width)
+    let hint = if state.projects_delete_confirm.is_some() {
+        "y confirm delete (keeps sessions) · esc cancel"
+    } else {
+        "j/k move · h/l pane · enter open · c new chat · n new · r rename · e desc · a add · x rm · d del"
+    }
+    pad_projects_footer(mut out, height, "${pad}${paint(p, .Dim, hint)}", width)
     out
 }
 
-priv fn build_project_list_lines(state: TuiState, sel_idx: u64, max_w: u64) -> Vec<str> {
+priv fn build_project_list_lines(state: TuiState, sel_idx: u64, max_w: u64, body_h: u64) -> Vec<str> {
     let p = state.palette
     let out: Vec<str> = Vec.new()
     let hdr = if !state.projects_focus_chats { paint(p, .BoldAccent, "▸ Projects") } else { paint(p, .Dim, "  Projects") }
     out.push(hdr)
-    let i: u64 = 0u64
+    let cap = if body_h > 1u64 { body_h - 1u64 } else { 1u64 }
+    let n = state.projects.projects.len()
+    let start = if n > cap && sel_idx >= cap { sel_idx + 1u64 - cap } else { 0u64 }
+    let i = start
+    let shown: u64 = 0u64
     loop {
-        if i >= state.projects.projects.len() { break }
+        if i >= n || shown >= cap { break }
         let proj = state.projects.projects[i]
         let sel = i == sel_idx
         let lead = if sel && !state.projects_focus_chats {
@@ -81,35 +90,55 @@ priv fn build_project_list_lines(state: TuiState, sel_idx: u64, max_w: u64) -> V
         let del = if state.projects_delete_confirm == .Some(i) { paint(p, .Error, " [delete? y/n]") } else { "" }
         out.push(clip_to_width("${lead}${nm} ${cnt}${del}", max_w))
         i = i + 1u64
+        shown = shown + 1u64
     }
     out
 }
 
-priv fn build_project_chat_lines(state: TuiState, proj: agent_harness.projects.Project, max_w: u64) -> Vec<str> {
+priv fn build_project_chat_lines(state: TuiState, proj: agent_harness.projects.Project, max_w: u64, body_h: u64) -> Vec<str> {
     let p = state.palette
     let out: Vec<str> = Vec.new()
     let hdr_txt = "Chats in ${clip_ellipsis(proj.name, if max_w > 14u64 { max_w - 14u64 } else { 8u64 })}"
     out.push(if state.projects_focus_chats { paint(p, .BoldAccent, "▸ ${hdr_txt}") } else { paint(p, .Dim, "  ${hdr_txt}") })
+    let desc_line = if proj.description.is_empty() {
+        paint(p, .Muted, "  No description (press e to add)")
+    } else {
+        paint(p, .Dim, "  ${clip_ellipsis(proj.description, if max_w > 2u64 { max_w - 2u64 } else { 8u64 })}")
+    }
+    out.push(desc_line)
     if proj.session_ids.is_empty() {
-        out.push(paint(p, .Dim, "No chats stored here yet."))
-        out.push(paint(p, .Dim, "Press a to store active chat, or m in Sessions."))
+        out.push("")
+        out.push(paint(p, .Dim, "  No chats stored here yet."))
+        out.push(paint(p, .Dim, "  Press c for a new chat in this project, or a to add active."))
         return out
     }
-    let i: u64 = 0u64
-    let sel_preview = ""
+    let reserve_card: u64 = if body_h > 8u64 { 4u64 } else { 0u64 }
+    let list_cap = if body_h > 2u64 + reserve_card { body_h - 2u64 - reserve_card } else { 2u64 }
+    let n = proj.session_ids.len()
+    let cur = if state.project_chats_cursor < n { state.project_chats_cursor } else { 0u64 }
+    let start = if n > list_cap && cur >= list_cap { cur + 1u64 - list_cap } else { 0u64 }
+    let i = start
+    let shown: u64 = 0u64
+    let sel_sid = proj.session_ids[cur]
     loop {
-        if i >= proj.session_ids.len() { break }
+        if i >= n || shown >= list_cap { break }
         let sid = proj.session_ids[i]
-        let sel = state.projects_focus_chats && i == state.project_chats_cursor
+        let sel = state.projects_focus_chats && i == cur
         let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
-        let info = resolve_project_chat_label(state, sid, max_w)
-        out.push(clip_to_width("${lead}${info}", max_w))
-        if sel { sel_preview = resolve_project_chat_preview(state, sid) }
+        out.push(clip_to_width("${lead}${resolve_project_chat_label(state, sid, max_w)}", max_w))
         i = i + 1u64
+        shown = shown + 1u64
     }
-    if state.projects_focus_chats && !sel_preview.is_empty() {
-        out.push("")
-        out.push(paint(p, .Muted, "Preview: ${clip_ellipsis(sel_preview, if max_w > 10u64 { max_w - 10u64 } else { 8u64 })}"))
+    if reserve_card > 0u64 {
+        out.push(paint(p, .Border, repeat_char("─", if max_w > 2u64 { max_w - 2u64 } else { 6u64 })))
+        let meta = resolve_project_chat_meta(state, sel_sid)
+        if !meta.is_empty() {
+            out.push(clip_to_width(paint(p, .Dim, meta), max_w))
+        }
+        let prev = resolve_project_chat_preview(state, sel_sid)
+        if !prev.is_empty() {
+            out.push(clip_to_width(paint(p, .Muted, clip_ellipsis(prev, max_w)), max_w))
+        }
     }
     out
 }
@@ -128,6 +157,18 @@ pub fn resolve_project_chat_label(state: TuiState, sid: str, max_w: u64) -> str 
         return "${clip_ellipsis(extract_session_title(state.session), t_budget)}  ${paint(p, .Dim, "${state.session.messages.len()}m")}${active_tag}"
     }
     "${clip_ellipsis(sid, t_budget)}  ${paint(p, .Muted, "(not in workspace)")}"
+}
+
+priv fn resolve_project_chat_meta(state: TuiState, sid: str) -> str {
+    for s in state.saved_sessions {
+        if s.id == sid {
+            return "${s.model} · ${s.msg_count} msgs · ${s.turns} turns"
+        }
+    }
+    if sid == state.session.id {
+        return "${state.cfg.model} · ${state.session.messages.len()} msgs [active]"
+    }
+    ""
 }
 
 priv fn resolve_project_chat_preview(state: TuiState, sid: str) -> str {

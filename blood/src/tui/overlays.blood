@@ -202,12 +202,14 @@ pub fn render_project_picker_overlay(
 }
 
 pub fn render_project_input_overlay(mode: str, buf: str, size: Size, p: Palette) -> str {
-    let title = if mode == "rename" { "Rename Project" } else { "New Project" }
+    let title = if mode == "rename" { "Rename Project" } else if mode == "describe" { "Edit Project Description" } else { "New Project" }
+    let label = if mode == "describe" { "Description:" } else { "Name:" }
+    let hint = if mode == "describe" { "enter save (empty clears) · esc cancel" } else { "enter save · esc cancel" }
     let out: Vec<str> = Vec.new()
     out.push("  ${paint(p, .BoldPrimary, title)}")
     out.push("")
-    out.push("  ${paint(p, .Dim, "Name:")} ${buf}${paint(p, .Primary, "▍")}")
-    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "enter save · esc cancel")}")
+    out.push("  ${paint(p, .Dim, label)} ${buf}${paint(p, .Primary, "▍")}")
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, hint)}")
     wrap_frame(final_rows, size, p)
 }
 

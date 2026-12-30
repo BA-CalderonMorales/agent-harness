@@ -257,6 +257,9 @@ pub struct TuiState {
     pub home_delete_confirm: Option<u64>,
     pub sessions_cursor: u64,
     pub sessions_delete_confirm: Option<u64>,
+    pub sessions_filter: str = "",
+    pub sessions_filter_active: bool = false,
+    pub sessions_project_filter: str = "",
     pub logs_cursor: u64,
     pub logs_filter: u64 = 0u64,
     pub logs_detail_open: bool,
@@ -318,5 +321,6 @@ pub enum HostAction {
     ExportSession,
     SaveProjects,
     AssignActiveChat { project_id: str },
+    NewChatInProject { project_id: str },
     OpenModelPicker,
 }

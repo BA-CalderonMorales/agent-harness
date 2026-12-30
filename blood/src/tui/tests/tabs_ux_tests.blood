@@ -1,0 +1,71 @@
+namespace agent_harness.tui
+
+test "Home dashboard shows Pick model, git dirty badge, speed, and wide Projects column" {
+    let cfg = agent_harness.config.default_config()
+    cfg.model = "qwen3.5-dflash2-4b-FLM"
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 110u64, rows: 26u64 })
+    st.git_branch = "feat/ux"
+    st.git_dirty_count = 3u64
+    st.last_tps_x10 = 224u64
+    let _ = agent_harness.projects.create_project(mut st.projects, "Core", "Refactor loop", "now")
+    let f = render_frame(st, Size { cols: 110u64, rows: 26u64 })
+    assert f.contains("Pick model")
+    assert f.contains("3 changed")
+    assert f.contains("22.4 tok/s")
+    assert f.contains("Core")
+    assert f.contains("Refactor loop")
+
+    // Pressing M opens live ModelPicker; Enter on cursor 1 also does.
+    assert step_key(mut st, .Char { text: "M" }) == .Some(.OpenModelPicker)
+    st.home_cursor = 1u64
+    assert step_key(mut st, .Enter) == .Some(.OpenModelPicker)
+}
+
+test "Projects supports description edit and NewChatInProject action" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 100u64, rows: 26u64 })
+    let _ = agent_harness.projects.create_project(mut st.projects, "Alpha", "", "now")
+    switch_view(mut st, .Projects)
+    let _ = step_key(mut st, .Char { text: "e" })
+    assert st.overlay is .ProjectInput { mode: "describe", .. }
+    let _ = step_key(mut st, .Char { text: "A" })
+    let _ = step_key(mut st, .Char { text: "P" })
+    let _ = step_key(mut st, .Char { text: "I" })
+    assert step_key(mut st, .Enter) == .Some(.SaveProjects)
+    assert st.projects.projects[0u64].description == "API"
+    let f = render_frame(st, Size { cols: 100u64, rows: 26u64 })
+    assert f.contains("API")
+
+    assert step_key(mut st, .Char { text: "c" }) == .Some(.NewChatInProject { project_id: "alpha" })
+}
+
+test "Sessions supports live / search and p project filter cycling" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 100u64, rows: 24u64 })
+    let _ = agent_harness.projects.create_project(mut st.projects, "Auth", "", "now")
+    let _ = agent_harness.projects.assign_session(mut st.projects, "auth", "s1", "now")
+    st.saved_sessions.push(SessionListItem { id: "s1", path: "/p1", model: "dflash", turns: 2u64, msg_count: 4u64, updated_at: "2026-12-30", title: "OAuth login bug", last_preview: "Fixed callback" })
+    st.saved_sessions.push(SessionListItem { id: "s2", path: "/p2", model: "dflash", turns: 1u64, msg_count: 2u64, updated_at: "2026-12-30", title: "CSS tweak", last_preview: "Aligned button" })
+    switch_view(mut st, .Sessions)
+
+    // Filter by project -> Auth -> unfiled -> all.
+    let _ = step_key(mut st, .Char { text: "p" })
+    assert filtered_sessions(st).len() == 1u64
+    assert filtered_sessions(st)[0u64].id == "s1"
+    let _ = step_key(mut st, .Char { text: "p" })
+    assert filtered_sessions(st).len() == 1u64
+    assert filtered_sessions(st)[0u64].id == "s2"
+    let _ = step_key(mut st, .Char { text: "p" })
+    assert filtered_sessions(st).len() == 2u64
+
+    // Live / search filters across title & preview.
+    let _ = step_key(mut st, .Char { text: "/" })
+    let _ = step_key(mut st, .Char { text: "c" })
+    let _ = step_key(mut st, .Char { text: "s" })
+    let _ = step_key(mut st, .Char { text: "s" })
+    let f = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert f.contains("Search: css")
+    let _ = step_key(mut st, .Enter)
+    assert filtered_sessions(st).len() == 1u64
+    assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/p2" })
+}

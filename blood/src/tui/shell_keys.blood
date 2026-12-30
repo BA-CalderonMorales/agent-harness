@@ -116,6 +116,10 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
     if state.view == .Chat && state.mode == .Insert {
         return step_chat_insert_key(mut state, key)
     }
+    if state.view == .Sessions && state.sessions_filter_active {
+        step_sessions_filter_key(mut state, key)
+        return .None
+    }
 
     // Normal mode across all 6 tabs.
     match key {
@@ -159,7 +163,13 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             "?" => { state.overlay = .Help { scroll: 0u64 } },
             ":" => { state.overlay = .Palette { state: PaletteState {} } },
             "i" => { switch_view(mut state, .Chat) },
-            "/" => { switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64 },
+            "/" => {
+                if state.view == .Sessions {
+                    state.sessions_filter_active = true
+                } else {
+                    switch_view(mut state, .Chat); state.editor.text = "/"; state.editor.cursor = 1u64
+                }
+            },
             "f" => {
                 if state.view == .Logs {
                     state.logs_filter = (state.logs_filter + 1u64) % 3u64
@@ -177,15 +187,18 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                 }
             },
             "d" => {
-                if state.view == .Home && state.home_cursor >= 3u64 {
-                    let idx = state.home_cursor - 3u64
+                if state.view == .Home && state.home_cursor >= 4u64 {
+                    let idx = state.home_cursor - 4u64
                     if idx < state.saved_sessions.len() {
                         if state.saved_sessions[idx].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
                         else { state.home_delete_confirm = .Some(idx) }
                     }
-                } else if state.view == .Sessions && state.sessions_cursor < state.saved_sessions.len() {
-                    if state.saved_sessions[state.sessions_cursor].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
-                    else { state.sessions_delete_confirm = .Some(state.sessions_cursor) }
+                } else if state.view == .Sessions {
+                    let vis = filtered_sessions(state)
+                    if state.sessions_cursor < vis.len() {
+                        if vis[state.sessions_cursor].id == state.session.id { flash(mut state, "cannot delete active session", "warning") }
+                        else { state.sessions_delete_confirm = .Some(state.sessions_cursor) }
+                    }
                 }
             },
             "y" => {
@@ -194,7 +207,8 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                     if idx < state.saved_sessions.len() { return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() }) }
                 } else if state.view == .Sessions && state.sessions_delete_confirm is .Some(idx) {
                     state.sessions_delete_confirm = .None
-                    if idx < state.saved_sessions.len() { return .Some(.DeleteSession { path: state.saved_sessions[idx].path.clone() }) }
+                    let vis = filtered_sessions(state)
+                    if idx < vis.len() { return .Some(.DeleteSession { path: vis[idx].path.clone() }) }
                 }
             },
             "m" => {
@@ -204,9 +218,12 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             },
             "[" => { if state.view == .Chat { cycle_expandable_item(mut state, false) } },
             "]" => { if state.view == .Chat { cycle_expandable_item(mut state, true) } },
+            "M" => { if state.view == .Home { return .Some(.OpenModelPicker) } },
             "p" => {
                 if state.view == .Home {
                     state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
+                } else if state.view == .Sessions {
+                    cycle_sessions_project_filter(mut state)
                 }
             },
             "n" => {
@@ -287,12 +304,12 @@ priv fn cycle_expandable_item(mut state: TuiState, forward: bool) {
 priv fn handle_normal_move(mut state: TuiState, down: bool) {
     match state.view {
         .Home => {
-            let max_i = 2u64 + state.saved_sessions.len()
+            let max_i = 3u64 + state.saved_sessions.len()
             if down { if state.home_cursor < max_i { state.home_cursor = state.home_cursor + 1u64 } }
             else { if state.home_cursor > 0u64 { state.home_cursor = state.home_cursor - 1u64 } }
         },
         .Sessions => {
-            let n = state.saved_sessions.len()
+            let n = filtered_sessions(state).len()
             if n == 0u64 { return }
             if down { if state.sessions_cursor + 1u64 < n { state.sessions_cursor = state.sessions_cursor + 1u64 } }
             else { if state.sessions_cursor > 0u64 { state.sessions_cursor = state.sessions_cursor - 1u64 } }
@@ -323,19 +340,22 @@ priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
                 let _ = apply_command(mut state, "/clear")
                 switch_view(mut state, .Chat)
             } else if state.home_cursor == 1u64 {
-                return .Some(.ExportSession)
+                return .Some(.OpenModelPicker)
             } else if state.home_cursor == 2u64 {
+                return .Some(.ExportSession)
+            } else if state.home_cursor == 3u64 {
                 state.overlay = .ProviderPicker { state: PickerState { title: "Select Provider", items: agent_harness.config.valid_providers(), selected: 0u64 } }
             } else {
-                let idx = state.home_cursor - 3u64
+                let idx = state.home_cursor - 4u64
                 if idx < state.saved_sessions.len() {
                     return .Some(.LoadSession { path: state.saved_sessions[idx].path.clone() })
                 }
             }
         },
         .Sessions => {
-            if state.sessions_cursor < state.saved_sessions.len() {
-                return .Some(.LoadSession { path: state.saved_sessions[state.sessions_cursor].path.clone() })
+            let vis = filtered_sessions(state)
+            if state.sessions_cursor < vis.len() {
+                return .Some(.LoadSession { path: vis[state.sessions_cursor].path.clone() })
             }
         },
         .Logs => {

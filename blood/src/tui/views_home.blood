@@ -8,15 +8,22 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
     let out: Vec<str> = Vec.new()
 
     out.push(clip_to_width("${pad}${paint(p, .BoldPrimary, "Agent-Harness")}  ${paint(p, .Dim, agent_harness.config.VERSION)}  ${paint(p, .Dim, state.cfg.tagline)}", width))
-    let br = if state.git_branch.is_empty() { "" } else { " · ${paint(p, .Info, state.git_branch)}" }
-    out.push(clip_to_width("${pad}${paint(p, .Muted, fit_path(state.cwd, 34u64))}${br} · ${paint(p, .Accent, state.cfg.provider)} / ${clip_ellipsis(state.cfg.model, 28u64)}", width))
+    let br = if state.git_branch.is_empty() {
+        ""
+    } else if state.git_dirty_count > 0u64 {
+        " · ${paint(p, .Info, state.git_branch)} ${paint(p, .Warning, "(${state.git_dirty_count} changed)")}"
+    } else {
+        " · ${paint(p, .Info, state.git_branch)} ${paint(p, .Success, "(clean)")}"
+    }
+    out.push(clip_to_width("${pad}${paint(p, .Muted, fit_path(state.cwd, 32u64))}${br} · ${paint(p, .Accent, state.cfg.provider)} / ${clip_ellipsis(state.cfg.model, 26u64)}", width))
     out.push("")
 
     let qa_lines: Vec<str> = Vec.new()
     qa_lines.push(paint(p, .BoldText, "Quick Actions"))
     qa_lines.push(action_row(p, state.home_cursor == 0u64, "n", "New chat", "Start a fresh chat"))
-    qa_lines.push(action_row(p, state.home_cursor == 1u64, "e", "Export session", "Redacted transcript"))
-    qa_lines.push(action_row(p, state.home_cursor == 2u64, "p", "Switch provider", "Local or hosted LLM"))
+    qa_lines.push(action_row(p, state.home_cursor == 1u64, "M", "Pick model", "Hardware-ranked list"))
+    qa_lines.push(action_row(p, state.home_cursor == 2u64, "e", "Export session", "Redacted transcript"))
+    qa_lines.push(action_row(p, state.home_cursor == 3u64, "p", "Switch provider", "Local or hosted LLM"))
 
     let proj_n = state.projects.projects.len()
     let stored_n = agent_harness.projects.total_organized_chats(state.projects)
@@ -30,6 +37,11 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
         ws_lines.push("${paint(p, .Dim, "fit      ")} ${paint(p, fit_role, fit.badge)}  ${paint(p, .Muted, state.hardware.short_summary())}")
     } else {
         ws_lines.push("${paint(p, .Dim, "approval ")} ${state.approval_state.mode.as_str()}  ${paint(p, .Dim, "theme")} ${state.theme_name}")
+    }
+    if state.last_tps_x10 > 0u64 {
+        ws_lines.push("${paint(p, .Dim, "speed    ")} ${paint(p, .Success, fmt_tps_x10(state.last_tps_x10))}  ${paint(p, .Dim, "theme")} ${state.theme_name}")
+    } else {
+        ws_lines.push("${paint(p, .Dim, "theme    ")} ${state.theme_name}  ${paint(p, .Dim, "approval")} ${state.approval_state.mode.as_str()}")
     }
 
     if iw >= 86u64 {
@@ -50,28 +62,69 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
     }
     out.push("")
 
-    out.push("${pad}${paint(p, .BoldText, "Recent Sessions")}")
-    if state.saved_sessions.is_empty() {
-        out.push("${pad}  ${paint(p, .Dim, "No saved sessions yet. Press 2 or n to begin.")}")
-    } else {
-        let i: u64 = 0u64
+    let sess_lines = build_home_sessions(state, p, if iw >= 86u64 { iw / 2u64 - 1u64 } else { iw })
+    if iw >= 86u64 {
+        let left_w = iw / 2u64 - 1u64
+        let right_w = iw - left_w - 2u64
+        let proj_lines = build_home_projects(state, p, right_w)
+        let r: u64 = 0u64
         loop {
-            if i >= state.saved_sessions.len() || i >= 8u64 { break }
-            let s = state.saved_sessions[i]
-            let sel = state.home_cursor == 3u64 + i
-            let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
-            let title = if !s.title.is_empty() { s.title } else { s.id }
-            let del_note = if state.home_delete_confirm == .Some(i) { paint(p, .Error, "  [delete? y/n]") } else { "" }
-            let pbadge = match agent_harness.projects.project_for_session(state.projects, s.id) {
-                .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
-                .None => "",
-            }
-            let row = "${lead}${clip_ellipsis(title, 34u64)}  ${paint(p, .Dim, "${s.msg_count} msgs · ${s.turns}t")}${pbadge}${del_note}"
-            out.push(clip_to_width("${pad}${row}", width))
-            i = i + 1u64
+            if r >= sess_lines.len() && r >= proj_lines.len() { break }
+            let l = if r < sess_lines.len() { sess_lines[r].clone() } else { "" }
+            let rt = if r < proj_lines.len() { proj_lines[r].clone() } else { "" }
+            out.push(clip_to_width("${pad}${pad_cells(clip_to_width(l, left_w), left_w)}  ${clip_to_width(rt, right_w)}", width))
+            r = r + 1u64
         }
+    } else {
+        for ln in sess_lines { out.push(clip_to_width("${pad}${ln}", width)) }
     }
-    pad_to_height(mut out, height, "${pad}${paint(p, .Dim, "1-6 tabs · j/k move · enter open · m project · p provider · q quit")}", width)
+    pad_to_height(mut out, height, "${pad}${paint(p, .Dim, "1-6 tabs · j/k move · enter open · M model · m project · p provider · q quit")}", width)
+    out
+}
+
+priv fn build_home_sessions(state: TuiState, p: Palette, max_w: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .BoldText, "Recent Sessions"))
+    if state.saved_sessions.is_empty() {
+        out.push("  ${paint(p, .Dim, "No saved sessions yet. Press 2 or n to begin.")}")
+        return out
+    }
+    let i: u64 = 0u64
+    loop {
+        if i >= state.saved_sessions.len() || i >= 7u64 { break }
+        let s = state.saved_sessions[i]
+        let sel = state.home_cursor == 4u64 + i
+        let lead = if sel { paint(p, .Accent, "▸ ") } else { "  " }
+        let title = if !s.title.is_empty() { s.title } else { s.id }
+        let del_note = if state.home_delete_confirm == .Some(i) { paint(p, .Error, " [del? y/n]") } else { "" }
+        let pbadge = match agent_harness.projects.project_for_session(state.projects, s.id) {
+            .Some(pr) => " ${paint(p, .Info, "[${pr.name}]")}",
+            .None => "",
+        }
+        let meta = "  ${paint(p, .Dim, "${s.msg_count}m·${s.turns}t")}${pbadge}${del_note}"
+        let t_w = if max_w > visible_width(meta) + 4u64 { max_w - visible_width(meta) - 4u64 } else { 10u64 }
+        out.push("${lead}${clip_ellipsis(title, t_w)}${meta}")
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn build_home_projects(state: TuiState, p: Palette, max_w: u64) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(paint(p, .BoldText, "Projects"))
+    if state.projects.projects.is_empty() {
+        out.push("  ${paint(p, .Dim, "Press 3 to organize chats into Projects.")}")
+        return out
+    }
+    let i: u64 = 0u64
+    loop {
+        if i >= state.projects.projects.len() || i >= 6u64 { break }
+        let pr = state.projects.projects[i]
+        let desc = if pr.description.is_empty() { "" } else { " — ${pr.description}" }
+        let line = "  ${paint(p, .Info, pr.name)} ${paint(p, .Dim, "(${pr.session_ids.len()})")}${paint(p, .Muted, desc)}"
+        out.push(clip_ellipsis(line, max_w))
+        i = i + 1u64
+    }
     out
 }
 

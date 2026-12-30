@@ -149,6 +149,27 @@ pub fn rename_project(
     .Err("project not found")
 }
 
+pub fn update_project_description(
+    mut store: ProjectStore,
+    project_id: str,
+    raw_desc: str,
+    now: str,
+) -> Result<(), str> {
+    let i: u64 = 0u64
+    loop {
+        if i >= store.projects.len() { break }
+        if store.projects[i].id == project_id {
+            let p = store.projects[i].clone()
+            p.description = raw_desc.trim()
+            p.updated_at = now.clone()
+            let _ = try { std.Vec.replace(mut store.projects, i, p)?; () } catch { std.NotFound => () }
+            return .Ok(())
+        }
+        i = i + 1u64
+    }
+    .Err("project not found")
+}
+
 pub fn delete_project(mut store: ProjectStore, project_id: str) -> bool {
     let kept: Vec<Project> = Vec.new()
     let removed = false

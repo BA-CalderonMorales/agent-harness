@@ -14,6 +14,16 @@ pub fn run_host_action(mut state: TuiState, action: HostAction) needs { std.sys.
             persist_projects(mut state)
             refresh_saved_sessions(mut state)
         },
+        .NewChatInProject { project_id } => {
+            let _ = apply_command(mut state, "/clear")
+            state.session.id = generate_session_id()
+            let _ = agent_harness.projects.assign_session(mut state.projects, project_id.clone(), state.session.id, "now")
+            persist_projects(mut state)
+            refresh_saved_sessions(mut state)
+            switch_view(mut state, .Chat)
+            let pname = match agent_harness.projects.project_for_session(state.projects, state.session.id) { .Some(pr) => pr.name, .None => project_id }
+            flash(mut state, "new chat in project '${pname}'", "success")
+        },
         .OpenModelPicker => open_live_model_picker(mut state),
     }
 }
@@ -89,8 +99,8 @@ pub fn handle_delete_session(mut state: TuiState, path: str) needs { std.sys.Fs,
             if state.sessions_cursor >= state.saved_sessions.len() && state.sessions_cursor > 0u64 {
                 state.sessions_cursor = state.saved_sessions.len() - 1u64
             }
-            if state.home_cursor > 2u64 + state.saved_sessions.len() {
-                state.home_cursor = 2u64 + state.saved_sessions.len()
+            if state.home_cursor > 3u64 + state.saved_sessions.len() {
+                state.home_cursor = 3u64 + state.saved_sessions.len()
             }
             flash(mut state, "deleted session", "success")
         },

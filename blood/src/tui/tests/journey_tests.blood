@@ -169,7 +169,7 @@ test "Home and Sessions load, export, delete confirm/cancel, and refuse active" 
 
     // Home export & load
     assert step_key(mut st, .Char { text: "e" }) == .Some(.ExportSession)
-    st.home_cursor = 4u64
+    st.home_cursor = 5u64
     assert step_key(mut st, .Enter) == .Some(.LoadSession { path: "/s/old.jsonl" })
 
     // Sessions tab: refuse deleting active, cancel delete on 'n', confirm on 'y'
