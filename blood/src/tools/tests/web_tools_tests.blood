@@ -124,6 +124,29 @@ test "query_wants_news and merge_dedup_results route and deduplicate cleanly" {
     assert m[1u64].title == "Second"
 }
 
+test "filter_relevant_results drops geo-default and single-keyword misses; parse_hn_algolia_results parses hits" {
+    let items: Vec<WebSearchResult> = Vec.new()
+    items.push(WebSearchResult { title: "10-Day Weather Forecast for Seattle - The Weather Channel", url: "https://weather.com/us/washington/city/seattle/tenday", snippet: "Forecast from The Weather Channel" })
+    items.push(WebSearchResult { title: "Omaha, NE Weather", url: "https://weather.gov/oax", snippet: "Sunny, 32F" })
+    let kept = filter_relevant_results("weather in Omaha NE", items)
+    assert kept.len() == 1u64
+    assert kept[0u64].title == "Omaha, NE Weather"
+
+    let rust_items: Vec<WebSearchResult> = Vec.new()
+    rust_items.push(WebSearchResult { title: "Rust - Explore, Build and Survive", url: "https://rust.facepunch.com/", snippet: "Survive the island" })
+    rust_items.push(WebSearchResult { title: "Rust Async Trait Stabilized", url: "https://github.com/rust-lang/rust/issues/91611", snippet: "2023-12-28" })
+    let rkept = filter_relevant_results("Rust async trait documentation", rust_items)
+    assert rkept.len() == 1u64
+    assert rkept[0u64].title == "Rust Async Trait Stabilized"
+
+    let hn = "{\"hits\":[{\"title\":\"Rust Async Trait Stabilized\",\"url\":\"https://github.com/rust-lang/rust/issues/91611\",\"created_at\":\"2023-12-28T10:00:00Z\",\"points\":412,\"objectID\":\"38790000\"},{\"title\":\"Ask HN\",\"objectID\":\"12345\",\"points\":10}]}"
+    let hr = parse_hn_algolia_results(hn, 4u64)?
+    assert hr.len() == 2u64
+    assert hr[0u64].url == "https://github.com/rust-lang/rust/issues/91611"
+    assert hr[0u64].snippet == "[2023-12-28 · 412 pts on Hacker News]"
+    assert hr[1u64].url == "https://news.ycombinator.com/item?id=12345"
+}
+
 test "parse_searxng_results and parse_ddg_lite_results extract safe public URLs" {
     let sx = "{\"results\":[{\"title\":\"Omaha Weather\",\"url\":\"https://wttr.in/Omaha,NE\",\"content\":\"<b>32F</b> sunny\"},{\"title\":\"Bad\",\"url\":\"file:///etc/passwd\",\"content\":\"nope\"}]}"
     let sr = parse_searxng_results(sx, 5u64)?

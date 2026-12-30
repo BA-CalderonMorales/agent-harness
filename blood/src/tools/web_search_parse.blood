@@ -240,3 +240,83 @@ pub fn merge_dedup_results(primary: Vec<WebSearchResult>, secondary: Vec<WebSear
     }
     out
 }
+
+priv fn is_stop_word(tok: str) -> bool {
+    match tok {
+        "the" | "and" | "for" | "with" | "from" | "that" | "this" | "into" | "about"
+        | "what" | "when" | "where" | "which" | "how" | "who" | "why" | "are" | "was"
+        | "were" | "has" | "have" | "had" | "been" | "can" | "could" | "will" | "would"
+        | "search" | "find" | "web" | "info" | "information" | "details" | "latest"
+        | "news" | "current" | "docs" | "documentation" | "getting" | "took" | "place"
+        | "there" | "their" | "them" | "then" | "than" | "in" | "on" | "of" | "to"
+        | "at" | "by" | "is" | "it" | "or" | "an" | "as" => true,
+        _ => tok.len() < 2u64,
+    }
+}
+
+pub fn meaningful_query_tokens(query: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for tok in split_query_tokens(query) {
+        if !is_stop_word(tok) && !out.contains(tok) {
+            out.push(tok.clone())
+        }
+    }
+    out
+}
+
+// Filters out generic single-keyword/geo-default misses (e.g. Seattle for "weather in Omaha NE",
+// or Facepunch's game for "Rust async trait docs") when a query has 2+ meaningful terms.
+pub fn filter_relevant_results(query: str, results: Vec<WebSearchResult>) -> Vec<WebSearchResult> {
+    let terms = meaningful_query_tokens(query)
+    if terms.len() < 2u64 { return results.clone() }
+    let needed: u64 = 2u64
+    let out: Vec<WebSearchResult> = Vec.new()
+    for r in results {
+        let hay_tokens = split_query_tokens("${r.title} ${r.url} ${r.snippet}")
+        let hits: u64 = 0u64
+        for t in terms {
+            if hay_tokens.contains(t) { hits = hits + 1u64 }
+        }
+        if hits >= needed {
+            out.push(r.clone())
+        }
+    }
+    out
+}
+
+pub fn parse_hn_algolia_results(body: str, max_results: u64) -> Vec<WebSearchResult> fails { agent_harness.contracts.ToolError } {
+    let out: Vec<WebSearchResult> = Vec.new()
+    try {
+        let cur = std.json.Cursor.new(std.bytes.of_str(body.trim()).view_of())
+        if cur.opt_field("hits")? is .Some(arr) && arr.kind()? == .Array {
+            let c = arr
+            loop {
+                if out.len() >= max_results { break }
+                if c.next_elem()? is .Some(item) {
+                    if item.kind()? == .Object {
+                        let title = strip_inline_tags(item.str_or("title", "")?)
+                        let u = item.str_or("url", "")?.trim()
+                        let oid = item.str_or("objectID", "")?.trim()
+                        let target = if !u.is_empty() { u } else if !oid.is_empty() { "https://news.ycombinator.com/item?id=${oid}" } else { "" }
+                        let created = item.str_or("created_at", "")?.trim()
+                        let date_s = if created.len() >= 10u64 { created[0..10u64].clone() } else { "" }
+                        let pts = item.u64_or("points", 0u64)?
+                        let sn = if !date_s.is_empty() && pts > 0u64 {
+                            "[${date_s} · ${pts} pts on Hacker News]"
+                        } else if !date_s.is_empty() {
+                            "[${date_s} · Hacker News]"
+                        } else {
+                            "Hacker News discussion"
+                        }
+                        if !title.is_empty() && !target.is_empty() && (try validate_fetch_url(target)).is_ok() {
+                            out.push(WebSearchResult { title, url: target, snippet: sn })
+                        }
+                    }
+                } else { break }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => fail agent_harness.contracts.ToolError { message: "invalid HN Algolia JSON response" },
+    }
+}

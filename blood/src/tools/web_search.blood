@@ -29,6 +29,20 @@ priv fn try_fetch_wiki(query: str, max_res: u64) -> Result<Vec<WebSearchResult>,
     }
 }
 
+priv fn try_fetch_hn(query: str, max_res: u64) -> Result<Vec<WebSearchResult>, str> needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
+    let cap = if max_res < 4u64 { max_res } else { 4u64 }
+    let url = "https://hn.algolia.com/api/v1/search?query=${url_encode(query)}&hitsPerPage=${cap}"
+    try {
+        let resp = guarded_web_get(url)?
+        if resp.status < 200u64 || resp.status >= 300u64 {
+            return .Err("HTTP ${resp.status}")
+        }
+        .Ok(parse_hn_algolia_results(resp.body, cap)?)
+    } catch {
+        agent_harness.contracts.ToolError { message } => .Err(message),
+    }
+}
+
 priv fn env_nonempty(name: str) -> Option<str> needs { std.sys.Env } {
     if std.sys.Env.var(name) is .Some(v) && !v.trim().is_empty() {
         return .Some(v.trim())
@@ -46,7 +60,7 @@ pub fn active_search_provider_ro() -> str needs { agent_harness.contracts.ReadOn
     if agent_harness.contracts.ReadOnlyHost.env_var("TAVILY_API_KEY") is .Some(v) && !v.trim().is_empty() {
         return "Tavily Search API"
     }
-    "public RSS cascade (Bing Web/News RSS, Google News RSS, Wikipedia)"
+    "public RSS/API cascade (Bing Web/News RSS, Google News RSS, HN Algolia, Wikipedia)"
 }
 
 priv fn search_outcome_or_empty(query: str, source: str, results: Vec<WebSearchResult>) -> agent_harness.contracts.ToolOutcome {
@@ -58,6 +72,7 @@ priv fn search_outcome_or_empty(query: str, source: str, results: Vec<WebSearchR
 
 priv fn run_rss_step(
     label: str,
+    query: str,
     url: str,
     max_res: u64,
     mut combined: Vec<WebSearchResult>,
@@ -65,10 +80,35 @@ priv fn run_rss_step(
     mut errs: Vec<str>,
 ) needs { std.sys.Dns, std.sys.Env, std.sys.Process } {
     match try_fetch_rss(url, max_res) {
-        .Ok(r) => if !r.is_empty() {
-            let before = combined.len()
-            combined = merge_dedup_results(combined, r, max_res)
-            if combined.len() > before { sources.push(label.clone()) }
+        .Ok(raw) => {
+            let r = filter_relevant_results(query, raw)
+            if !r.is_empty() {
+                let before = combined.len()
+                combined = merge_dedup_results(combined, r, max_res)
+                if combined.len() > before { sources.push(label.clone()) }
+            }
+        },
+        .Err(e) => errs.push("${label}: ${e}"),
+    }
+}
+
+priv fn run_api_step(
+    label: str,
+    query: str,
+    res: Result<Vec<WebSearchResult>, str>,
+    max_res: u64,
+    mut combined: Vec<WebSearchResult>,
+    mut sources: Vec<str>,
+    mut errs: Vec<str>,
+) {
+    match res {
+        .Ok(raw) => {
+            let r = filter_relevant_results(query, raw)
+            if !r.is_empty() {
+                let before = combined.len()
+                combined = merge_dedup_results(combined, r, max_res)
+                if combined.len() > before { sources.push(label.clone()) }
+            }
         },
         .Err(e) => errs.push("${label}: ${e}"),
     }
@@ -131,26 +171,26 @@ pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome n
     let errs: Vec<str> = Vec.new()
 
     if query_wants_news(query, topic) {
-        run_rss_step("Bing News RSS", bing_news, max_res, mut combined, mut sources, mut errs)
+        run_rss_step("Bing News RSS", query, bing_news, max_res, mut combined, mut sources, mut errs)
         if combined.len() < max_res {
-            run_rss_step("Bing Web RSS", bing_web, max_res, mut combined, mut sources, mut errs)
+            run_rss_step("Bing Web RSS", query, bing_web, max_res, mut combined, mut sources, mut errs)
         }
-        if combined.is_empty() {
-            run_rss_step("Google News RSS", google_news, max_res, mut combined, mut sources, mut errs)
+        if combined.len() < 2u64 {
+            run_rss_step("Google News RSS", query, google_news, max_res, mut combined, mut sources, mut errs)
         }
     } else {
-        run_rss_step("Bing Web RSS", bing_web, max_res, mut combined, mut sources, mut errs)
+        run_rss_step("Bing Web RSS", query, bing_web, max_res, mut combined, mut sources, mut errs)
         if combined.len() < 2u64 {
-            run_rss_step("Bing News RSS", bing_news, max_res, mut combined, mut sources, mut errs)
+            run_rss_step("Bing News RSS", query, bing_news, max_res, mut combined, mut sources, mut errs)
+        }
+        if combined.len() < 2u64 {
+            run_rss_step("Google News RSS", query, google_news, max_res, mut combined, mut sources, mut errs)
         }
         if combined.len() < 2u64 && topic.lower().trim() != "web" {
-            match try_fetch_wiki(query, max_res) {
-                .Ok(r) => if !r.is_empty() {
-                    let before = combined.len()
-                    combined = merge_dedup_results(combined, r, max_res)
-                    if combined.len() > before { sources.push("Wikipedia") }
-                },
-                .Err(e) => errs.push("Wikipedia: ${e}"),
+            let wiki_q = std.text.join(meaningful_query_tokens(query), " ")
+            run_api_step("HN Algolia", query, try_fetch_hn(if wiki_q.is_empty() { query } else { wiki_q }, max_res), max_res, mut combined, mut sources, mut errs)
+            if combined.len() < max_res {
+                run_api_step("Wikipedia", query, try_fetch_wiki(if wiki_q.is_empty() { query } else { wiki_q }, max_res), max_res, mut combined, mut sources, mut errs)
             }
         }
     }
