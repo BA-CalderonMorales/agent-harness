@@ -9,6 +9,7 @@ import (
 
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config"
 	"github.com/BA-CalderonMorales/agent-harness/internal/core/config/secure"
+	"github.com/BA-CalderonMorales/agent-harness/internal/runtime/tools/builtin/web"
 	"golang.org/x/term"
 )
 
@@ -53,6 +54,10 @@ func runDiagnose() error {
 		{"OPENAI_API_KEY", "OPENAI_API_KEY (legacy)"},
 		{"ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY (legacy)"},
 		{"OLLAMA_HOST", "OLLAMA_HOST"},
+		{"AGENT_HARNESS_SEARCH_ENDPOINT", "AGENT_HARNESS_SEARCH_ENDPOINT"},
+		{"BRAVE_API_KEY", "BRAVE_API_KEY"},
+		{"TAVILY_API_KEY", "TAVILY_API_KEY"},
+		{"AGENT_HARNESS_ALLOW_PRIVATE_FETCH", "AGENT_HARNESS_ALLOW_PRIVATE_FETCH"},
 	}
 
 	anyEnvSet := false
@@ -169,6 +174,7 @@ func runDiagnose() error {
 			fmt.Printf("  API Key: %s %s\n", cliDimStyle.Render("(not set)"), cliWarningStyle.Render("- will trigger interactive setup"))
 		}
 		fmt.Printf("  Permission Mode: %s\n", layeredConfig.PermissionMode.String())
+		fmt.Printf("  Web Search: %s\n", web.ActiveSearchProvider())
 	}
 	fmt.Println()
 

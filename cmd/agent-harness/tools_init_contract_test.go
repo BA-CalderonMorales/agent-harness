@@ -15,12 +15,14 @@ func TestProductionRegistryIncludesAgentTool(t *testing.T) {
 	}
 }
 
-func TestProductionRegistryOmitsUnavailableSearch(t *testing.T) {
+func TestProductionRegistryIncludesEnabledWebSearch(t *testing.T) {
+	t.Setenv("AGENT_HARNESS_SEARCH_ENDPOINT", "")
 	app := &App{config: &config.LayeredConfig{}}
 	app.initTools()
 	for _, tool := range app.toolRegistry.FilterEnabled() {
 		if tool.Name == builtin.WebSearchTool.Name {
-			t.Fatal("production model request advertises placeholder search")
+			return
 		}
 	}
+	t.Fatal("production registry should advertise multi-provider web_search by default")
 }

@@ -78,8 +78,8 @@ func TestSearchGuidanceUsesEnabledTools(t *testing.T) {
 				advertised = true
 			}
 		}
-		if advertised != (endpoint != "") || strings.Contains(system, "Built-in web search is disabled") == advertised {
-			t.Fatal("search guidance disagreed with tools", endpoint)
+		if !advertised || strings.Contains(system, "Built-in web search is disabled") {
+			t.Fatal("search guidance disagreed with enabled multi-provider web_search", endpoint)
 		}
 	}
 }
