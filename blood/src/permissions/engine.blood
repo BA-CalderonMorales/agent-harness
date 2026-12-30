@@ -284,10 +284,24 @@ pub fn check_approval(mut state: ApprovalState, cmd: agent_harness.contracts.Com
             ApprovalOutcome { decision: .Approve, error: .None }
         },
         .RejectAll => {
+            let note = agent_harness.contracts.ApprovalGate.last_note()
+            let err_msg = if note.is_empty() {
+                "command rejected by user"
+            } else {
+                "user rejected with suggestion: ${note}"
+            }
             let _ = state.rejected_patterns.insert(cmd.command.clone())
-            ApprovalOutcome { decision: .Reject, error: .Some("command rejected by user") }
+            ApprovalOutcome { decision: .Reject, error: .Some(err_msg) }
         },
-        .Reject => ApprovalOutcome { decision: .Reject, error: .Some("command rejected by user") },
+        .Reject => {
+            let note = agent_harness.contracts.ApprovalGate.last_note()
+            let err_msg = if note.is_empty() {
+                "command rejected by user"
+            } else {
+                "user rejected with suggestion: ${note}"
+            }
+            ApprovalOutcome { decision: .Reject, error: .Some(err_msg) }
+        },
         .Approve => ApprovalOutcome { decision: .Approve, error: .None },
         .Pending => ApprovalOutcome { decision: .Reject, error: .Some("approval remained pending") },
     }

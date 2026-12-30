@@ -29,6 +29,19 @@ test "read, write, edit, ls, glob, grep on MemFs" {
 
         let esc = try tool_read("/ws", "{\"file_path\":\"../../etc/passwd\"}")
         assert esc.is_err()
+
+        let w2 = tool_write("/ws", "{\"path\":\"tmp_del.txt\",\"content\":\"bye\"}")?
+        assert w2.content.contains("tmp_del.txt")
+        let e2 = tool_edit("/ws", "{\"path\":\"tmp_del.txt\",\"old_text\":\"bye\",\"new_text\":\"gone\"}")?
+        assert e2.content.contains("1 replacement")
+        let d_ok = tool_delete("/ws", "{\"file_path\":\"tmp_del.txt\"}")?
+        assert d_ok.content.contains("deleted tmp_del.txt")
+        let d_miss = try tool_delete("/ws", "{\"file_path\":\"tmp_del.txt\"}")
+        assert d_miss.is_err()
+        let d_root = try tool_delete("/ws", "{\"file_path\":\".\"}")
+        assert d_root.is_err()
+        let d_esc = try tool_delete("/ws", "{\"file_path\":\"../../etc/passwd\"}")
+        assert d_esc.is_err()
     }
 }
 

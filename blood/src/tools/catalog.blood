@@ -9,6 +9,8 @@ pub fn builtin_tool_specs() -> Vec<agent_harness.contracts.ToolSpec> {
     out.push(spec("grep", Vec.new(), "Search text across files (supports pattern, path)", true, false, false))
     out.push(spec("write", Vec.new(), "Create or overwrite a file (supports file_path, content)", false, true, false))
     out.push(spec("edit", Vec.new(), "Replace text in a file (supports file_path, old_string, new_string, replace_all)", false, true, false))
+    let del_aliases: Vec<str> = Vec.new(); del_aliases.push("rm"); del_aliases.push("delete_file")
+    out.push(spec("delete", del_aliases, "Delete a file inside the workspace (supports file_path)", false, true, false))
     let bash_aliases: Vec<str> = Vec.new(); bash_aliases.push("BashTool")
     out.push(spec("bash", bash_aliases, "Execute a shell command in the workspace (supports command)", false, true, false))
     out.push(spec("todo_write", Vec.new(), "Replace the session task checklist (supports todos)", false, false, true))
@@ -40,6 +42,7 @@ pub fn tool_schema_json(name: str) -> str {
         "grep" => "{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"pattern\"]}",
         "write" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"file_path\",\"content\"]}",
         "edit" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"},\"old_string\":{\"type\":\"string\"},\"new_string\":{\"type\":\"string\"},\"replace_all\":{\"type\":\"boolean\"}},\"required\":[\"file_path\",\"old_string\",\"new_string\"]}",
+        "delete" => "{\"type\":\"object\",\"properties\":{\"file_path\":{\"type\":\"string\"}},\"required\":[\"file_path\"]}",
         "bash" => "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}",
         "todo_write" => "{\"type\":\"object\",\"properties\":{\"todos\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"status\":{\"type\":\"string\"}},\"required\":[\"text\",\"status\"]}}},\"required\":[\"todos\"]}",
         _ => "{\"type\":\"object\",\"properties\":{}}",

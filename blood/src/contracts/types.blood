@@ -112,8 +112,11 @@ pub struct Terminal {
 @derive(Eq, Show)
 pub enum StreamEvent {
     RequestStart,
+    Tick,
     TextDelta { delta: str },
     ThinkingDelta { delta: str },
+    ToolStart { id: str, name: str, input_json: str },
+    ToolDone { id: str, name: str, content: str, is_error: bool, duration_ms: u64 },
     Message { message: Message },
     ContextCompacted { messages: Vec<Message>, removed_count: u64, notice: str },
     Error { message: str },

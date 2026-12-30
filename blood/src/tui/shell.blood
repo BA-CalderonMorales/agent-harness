@@ -15,6 +15,7 @@ layer DemoCancel: agent_harness.contracts.CancelToken { fn is_cancelled() -> boo
 layer DemoAutoApprove: agent_harness.contracts.ApprovalGate {
     fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
 }
 layer NoopEvents: agent_harness.contracts.EventSink { fn emit(_ev: agent_harness.contracts.StreamEvent) {} }
 layer DemoAudit(log: std.sync.Shared<std.sync.Mutex<Vec<agent_harness.contracts.AuditEntry>>>): agent_harness.contracts.AuditLog {
@@ -311,7 +312,7 @@ pub fn run_demo_turn(mut state: TuiState) {
     perm.mode = .DontAsk
     let counter = std.sync.Shared.new_mutex(DemoCounter {})
     let audit_buf = std.sync.Shared.new_mutex(Vec.new())
-    let res = provide { DemoStepMem(counter), DemoLlm, DemoTools, DemoAutoApprove, DemoCancel, NoopEvents, DemoAudit(audit_buf) } {
+    let res = provide { std.sys.Clock.Test, DemoStepMem(counter), DemoLlm, DemoTools, DemoAutoApprove, DemoCancel, NoopEvents, DemoAudit(audit_buf) } {
         agent_harness.loop.run_query(params, agent_harness.loop.default_loop_config(), perm, mut state.approval_state)
     }
     let entries = audit_buf.with_mutex { mut v => v.clone() }

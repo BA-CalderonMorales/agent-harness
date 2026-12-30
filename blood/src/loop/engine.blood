@@ -52,6 +52,7 @@ pub fn run_query(
     agent_harness.contracts.CancelToken,
     agent_harness.contracts.EventSink,
     agent_harness.contracts.AuditLog,
+    std.sys.Clock,
 } {
     let state = new_loop_state(params)
     let max_turns = if params.max_turns > 0u64 { params.max_turns } else { cfg.default_max_turns }

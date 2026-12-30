@@ -2,12 +2,14 @@ namespace agent_harness.permissions
 
 // Live tool policy mirrors Go internal/runtime/permissions/tool_policy.go.
 pub fn is_read_only_tool(name: str) -> bool {
-    name == "read" || name == "glob" || name == "grep" || name == "search"
+    name == "read" || name == "ls" || name == "list_directory"
+        || name == "glob" || name == "grep" || name == "search"
         || name == "web_fetch" || name == "web_search"
 }
 
 pub fn is_dangerous_tool(name: str) -> bool {
-    name == "bash" || name == "write" || name == "edit"
+    name == "bash" || name == "BashTool" || name == "write" || name == "edit"
+        || name == "delete" || name == "rm" || name == "delete_file"
 }
 
 pub fn is_state_only_tool(name: str) -> bool {
@@ -16,8 +18,9 @@ pub fn is_state_only_tool(name: str) -> bool {
 
 // Mirrors Go internal/interface/approval/types.go:RequiresApproval.
 pub fn requires_approval(tool_name: str) -> bool {
-    tool_name == "bash" || tool_name == "shell" || tool_name == "write"
-        || tool_name == "edit" || tool_name == "delete" || tool_name == "rm"
+    tool_name == "bash" || tool_name == "BashTool" || tool_name == "shell"
+        || tool_name == "write" || tool_name == "edit"
+        || tool_name == "delete" || tool_name == "rm" || tool_name == "delete_file"
 }
 
 pub fn format_command_for_display(tool_name: str, command: str) -> str {
@@ -42,7 +45,8 @@ pub fn classify_action(tool_name: str) -> ClassifierResult {
     if is_always_safe_tool(tool_name) {
         return ClassifierResult { safe: true, reason: "always-safe tool" }
     }
-    if tool_name == "read" || tool_name == "glob" || tool_name == "grep"
+    if tool_name == "read" || tool_name == "ls" || tool_name == "list_directory"
+        || tool_name == "glob" || tool_name == "grep"
         || tool_name == "web_fetch" || tool_name == "web_search" {
         return ClassifierResult { safe: true, reason: "read-only operation" }
     }

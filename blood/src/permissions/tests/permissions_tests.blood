@@ -85,6 +85,7 @@ layer ApproveAllGate: agent_harness.contracts.ApprovalGate {
         .ApproveAll
     }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
 }
 
 layer RejectAllGate: agent_harness.contracts.ApprovalGate {
@@ -92,6 +93,7 @@ layer RejectAllGate: agent_harness.contracts.ApprovalGate {
         .RejectAll
     }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
 }
 
 test "approval state caches ApproveAll and RejectAll patterns" {

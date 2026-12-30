@@ -89,7 +89,7 @@ priv fn http1_plain(
     parse_http_response(text)?
 }
 
-priv fn resolve_socket_addr(host: str, port: u16) -> std.sys.SocketAddr needs { std.sys.Dns } fails { agent_harness.contracts.HarnessError } {
+pub fn resolve_socket_addr(host: str, port: u16) -> std.sys.SocketAddr needs { std.sys.Dns } fails { agent_harness.contracts.HarnessError } {
     if host == "localhost" {
         return std.sys.SocketAddr.localhost(port)
     }
@@ -149,7 +149,7 @@ pub fn parse_http_response(raw: str) -> HttpResponse fails { agent_harness.contr
     HttpResponse { status, body }
 }
 
-priv fn parse_status_code(line: str) -> u64 fails { agent_harness.contracts.HarnessError } {
+pub fn parse_status_code(line: str) -> u64 fails { agent_harness.contracts.HarnessError } {
     let parts = line.split(" ")
     if parts.len() < 2u64 {
         fail agent_harness.contracts.harness_err("malformed HTTP status line: ${line}")
@@ -161,7 +161,7 @@ priv fn parse_status_code(line: str) -> u64 fails { agent_harness.contracts.Harn
     }
 }
 
-priv fn eq_ascii_prefix_ci(line: str, lower_prefix: str) -> bool {
+pub fn eq_ascii_prefix_ci(line: str, lower_prefix: str) -> bool {
     if line.len() < lower_prefix.len() { return false }
     let i: u64 = 0u64
     loop {
@@ -210,7 +210,7 @@ pub fn decode_chunked(raw: str) -> str fails { agent_harness.contracts.HarnessEr
     }
 }
 
-priv fn parse_hex_u64(s: str) -> u64 fails { agent_harness.contracts.HarnessError } {
+pub fn parse_hex_u64(s: str) -> u64 fails { agent_harness.contracts.HarnessError } {
     if s.is_empty() { fail agent_harness.contracts.harness_err("empty chunk size") }
     let acc: u64 = 0u64
     let i: u64 = 0u64

@@ -1,0 +1,74 @@
+namespace agent_harness.http
+
+// Incremental HTTP/1.1 chunked-transfer decoder that emits decoded body slices
+// as soon as each chunk arrives rather than waiting for EOF.
+pub struct ChunkedDecoder {
+    buf: str = "",
+    need: Option<u64> = .None,
+    expect_crlf: bool = false,
+    pub done: bool = false,
+}
+
+pub fn new_chunked_decoder() -> ChunkedDecoder {
+    ChunkedDecoder { buf: "", need: .None, expect_crlf: false, done: false }
+}
+
+pub fn ChunkedDecoder.push(mut d: ChunkedDecoder, data: str) -> str fails { agent_harness.contracts.HarnessError } {
+    if d.done { return "" }
+    d.buf = "${d.buf}${data}"
+    let out = std.bytes.Bytes.new()
+    loop {
+        if d.done { break }
+        if d.expect_crlf {
+            if d.buf.len() < 2u64 { break }
+            if d.buf.byte(0u64) == 13u8 && d.buf.byte(1u64) == 10u8 {
+                d.buf = d.buf[2..d.buf.len()].clone()
+                d.expect_crlf = false
+                continue
+            }
+            if d.buf.byte(0u64) == 10u8 {
+                d.buf = d.buf[1..d.buf.len()].clone()
+                d.expect_crlf = false
+                continue
+            }
+            fail agent_harness.contracts.harness_err("malformed chunk terminator")
+        }
+        match d.need {
+            .None => {
+                let crlf_opt: Option<u64> = try { .Some(d.buf.find("\r\n")?) } catch { std.NotFound => .None }
+                let crlf = match crlf_opt {
+                    .Some(i) => i,
+                    .None => break,
+                }
+                let size_line = d.buf[0..crlf].trim()
+                d.buf = d.buf[(crlf + 2u64)..d.buf.len()].clone()
+                let semi: Option<u64> = try { .Some(size_line.find(";")?) } catch { std.NotFound => .None }
+                let hex = match semi {
+                    .Some(si) => size_line[0..si].trim(),
+                    .None => size_line,
+                }
+                let chunk_len = parse_hex_u64(hex)?
+                if chunk_len == 0u64 {
+                    d.done = true
+                    break
+                }
+                d.need = .Some(chunk_len)
+            },
+            .Some(rem) => {
+                if d.buf.is_empty() { break }
+                if d.buf.len() >= rem {
+                    out.push_str(d.buf[0..rem].clone())
+                    d.buf = d.buf[rem..d.buf.len()].clone()
+                    d.need = .None
+                    d.expect_crlf = true
+                } else {
+                    out.push_str(d.buf.clone())
+                    d.need = .Some(rem - d.buf.len())
+                    d.buf = ""
+                    break
+                }
+            },
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => fail agent_harness.contracts.harness_err("chunked body not valid UTF-8") }
+}

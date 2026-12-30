@@ -8,7 +8,7 @@ pub fn step_approval_key(
 ) -> Option<(agent_harness.contracts.ApprovalDecision, str)> {
     if st.suggest_mode {
         match key {
-            .Enter => return .Some((.RejectAll, st.suggest_buf.trim())),
+            .Enter => return .Some((.Reject, st.suggest_buf.trim())),
             .Esc => { st.suggest_mode = false; st.suggest_buf = ""; return .None },
             .Backspace => {
                 if !st.suggest_buf.is_empty() {
@@ -55,6 +55,15 @@ pub fn build_live_permission_context(state: TuiState) -> agent_harness.permissio
         pctx.always_deny_rules.push(agent_harness.permissions.PermissionRule {
             tool_name: pat.clone(), rule_content: "", behavior: .Deny, source: .ProjectSettings,
         })
+    }
+    if state.agent_mode == .Plan || state.cfg.permission_mode == .ReadOnly {
+        let blocked: Vec<str> = Vec.new()
+        blocked.push("write"); blocked.push("edit"); blocked.push("delete"); blocked.push("bash")
+        for b in blocked {
+            pctx.always_deny_rules.push(agent_harness.permissions.PermissionRule {
+                tool_name: b.clone(), rule_content: "", behavior: .Deny, source: .Session,
+            })
+        }
     }
     match state.agent_mode {
         .Auto => { pctx.mode = .DontAsk },
@@ -169,7 +178,7 @@ pub fn persist_setting(state: TuiState, key: str, val: str) needs { std.sys.Fs }
 }
 
 // Live effect layers connecting agent_harness.loop directly to the TUI!
-layer LiveOpenAiStream(base_url: str, api_key: str, timeout_secs: u64): agent_harness.contracts.LlmProvider needs { std.sys.Net, std.sys.Dns, std.sys.Process, agent_harness.contracts.EventSink } {
+layer LiveOpenAiStream(base_url: str, api_key: str, timeout_secs: u64): agent_harness.contracts.LlmProvider needs { std.sys.Net, std.sys.Dns, std.sys.Process, std.sys.Poll, std.sys.Clock, agent_harness.contracts.EventSink, agent_harness.contracts.CancelToken } {
     fn stream(req: agent_harness.contracts.LlmRequest) -> agent_harness.contracts.LlmTurnResponse fails { agent_harness.contracts.LlmError } {
         agent_harness.http.chat_completion_streaming(base_url, api_key, req, timeout_secs)?
     }
@@ -212,8 +221,9 @@ layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveRenderSnap>>): agen
 
 // Synchronous algebraic-effect ApprovalGate: zero goroutines, zero channels,
 // zero overlapping approval dialogs!
-layer InteractiveApprovalGate(sz: Size, pal: Palette): agent_harness.contracts.ApprovalGate needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll } {
+layer InteractiveApprovalGate(sz: Size, pal: Palette, note_buf: std.sync.Shared<std.sync.Mutex<str>>): agent_harness.contracts.ApprovalGate needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Poll } {
     fn request_approval(cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision {
+        note_buf.with_mutex { mut s => s = "" }
         let dialog = ApprovalDialogState { cmd: cmd.clone(), selected: 0u64, scroll: 0u64, suggest_mode: false, suggest_buf: "" }
         loop {
             let cur_sz = term_size()
@@ -221,12 +231,16 @@ layer InteractiveApprovalGate(sz: Size, pal: Palette): agent_harness.contracts.A
             write_out("\x1b[2J${frame}\x1b[?25l")
             let key = read_key_polled(cur_sz)
             if key == .CtrlC || key == .Dead { return .Reject }
-            if step_approval_key(mut dialog, key) is .Some((dec, _)) {
+            if step_approval_key(mut dialog, key) is .Some((dec, note)) {
+                note_buf.with_mutex { mut s => s = note.clone() }
                 return dec
             }
         }
     }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str {
+        note_buf.with_mutex { mut s => s.clone() }
+    }
 }
 
 pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
@@ -265,6 +279,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     let todo_shared = std.sync.Shared.new_mutex(todos)
     let audit_buf = std.sync.Shared.new_mutex(Vec.new())
     let snap = std.sync.Shared.new_mutex(LiveRenderSnap {})
+    let note_buf = std.sync.Shared.new_mutex("")
     let base_url = state.cfg.endpoint_url.clone()
     let api_key = state.cfg.api_key.clone()
     let timeout = state.cfg.http_timeout_secs
@@ -276,7 +291,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
         TuiLiveEvents(snap),
         LiveOpenAiStream(base_url, api_key, timeout),
         agent_harness.tools.WorkspaceTools(cwd, todo_shared),
-        InteractiveApprovalGate(sz, pal),
+        InteractiveApprovalGate(sz, pal, note_buf),
         TuiCancel,
         TuiAudit(audit_buf),
     } {
@@ -285,6 +300,7 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
 
     let entries = audit_buf.with_mutex { mut v => v.clone() }
     let reasoning = snap.with_mutex { mut s => s.thinking_buf.clone() }
+    std.sync.Shared.release_mutex(move note_buf)
     std.sync.Shared.release_mutex(move snap)
     std.sync.Shared.release_mutex(move audit_buf)
     std.sync.Shared.release_mutex(move todo_shared)

@@ -50,6 +50,7 @@ layer BTools: agent_harness.contracts.ToolRuntime {
 layer BApprove: agent_harness.contracts.ApprovalGate {
     fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
 }
 
 layer BCancel: agent_harness.contracts.CancelToken { fn is_cancelled() -> bool { false } }
@@ -109,7 +110,7 @@ pub fn main() -> u8 {
             if !b2.step() { break }
             let c = std.sync.Shared.new_mutex(BenchCounter {})
             let appr = agent_harness.permissions.new_approval_state(.Yolo)
-            let res = provide { BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
+            let res = provide { std.sys.Clock.Test, BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
                 agent_harness.loop.run_query(params, loop_cfg, pctx, mut appr)
             }
             std.sync.Shared.release_mutex(move c)
@@ -159,7 +160,7 @@ pub fn main() -> u8 {
             if i >= 100u64 { break }
             let c = std.sync.Shared.new_mutex(BenchCounter {})
             let appr = agent_harness.permissions.new_approval_state(.Yolo)
-            let res = provide { BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
+            let res = provide { std.sys.Clock.Test, BStepMem(c), BLlm, BTools, BApprove, BCancel, BEvents, BAudit } {
                 agent_harness.loop.run_query(params, loop_cfg, pctx, mut appr)
             }
             std.sync.Shared.release_mutex(move c)

@@ -131,7 +131,7 @@ test "approval dialog supports Approve, ApproveAll, Reject, and Reject+Suggest" 
     let _ = step_approval_key(mut a4, .Char { text: "u" })
     let _ = step_approval_key(mut a4, .Char { text: "s" })
     let _ = step_approval_key(mut a4, .Char { text: "e" })
-    assert step_approval_key(mut a4, .Enter) == .Some((.RejectAll, "use"))
+    assert step_approval_key(mut a4, .Enter) == .Some((.Reject, "use"))
 }
 
 test "reduced motion renders identical consecutive frames" {

@@ -99,6 +99,7 @@ layer AlwaysCancel: agent_harness.contracts.CancelToken {
 layer AutoApprove: agent_harness.contracts.ApprovalGate {
     fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Approve }
     fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "" }
 }
 
 layer MockTools: agent_harness.contracts.ToolRuntime {
@@ -190,7 +191,7 @@ test "multi-turn tool dispatch accumulates usage and audits all 4 phases" {
     let log = std.sync.Shared.new_mutex(SharedLog {})
     let perm = agent_harness.permissions.empty_context()
     let appr = agent_harness.permissions.new_approval_state(.Interactive)
-    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
         let res = run_query(base_params("check main.go"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .Complete
         assert res.turns == 2u64
@@ -207,7 +208,7 @@ test "max_output_tokens recovery doubles limit and retries" {
     let log = std.sync.Shared.new_mutex(SharedLog {})
     let perm = agent_harness.permissions.empty_context()
     let appr = agent_harness.permissions.new_approval_state(.Interactive)
-    provide { MemoryScripted(log), MaxTokensRecoverLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), MaxTokensRecoverLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
         let res = run_query(base_params("write essay"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .Complete
         if res.terminal.message is .Some(m) {
@@ -224,7 +225,7 @@ test "repeated failed read-only tool gets one corrective recovery turn" {
     let perm = agent_harness.permissions.empty_context()
     perm.mode = .DontAsk
     let appr = agent_harness.permissions.new_approval_state(.Interactive)
-    provide { MemoryScripted(log), RepeatedReadFailLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), RepeatedReadFailLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
         let res = run_query(base_params("read missing"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .Complete
         assert res.turns == 3u64
@@ -236,7 +237,7 @@ test "repetition guard hard-stops duplicate write tool and settles call" {
     let log = std.sync.Shared.new_mutex(SharedLog {})
     let perm = agent_harness.permissions.empty_context()
     let appr = agent_harness.permissions.new_approval_state(.Yolo)
-    provide { MemoryScripted(log), InfiniteSameToolLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), InfiniteSameToolLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
         let res = run_query(base_params("loop"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .BlockingLimit
         assert res.turns == 2u64
@@ -248,7 +249,7 @@ test "cancellation stops query immediately with UserInterrupt" {
     let log = std.sync.Shared.new_mutex(SharedLog {})
     let perm = agent_harness.permissions.empty_context()
     let appr = agent_harness.permissions.new_approval_state(.Interactive)
-    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, AlwaysCancel, CaptureEvents, MemoryAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, AlwaysCancel, CaptureEvents, MemoryAudit } {
         let res = run_query(base_params("hi"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .UserInterrupt
     }
@@ -259,7 +260,7 @@ test "fail-closed audit blocks tool execution" {
     let log = std.sync.Shared.new_mutex(SharedLog {})
     let perm = agent_harness.permissions.empty_context()
     let appr = agent_harness.permissions.new_approval_state(.Yolo)
-    provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, FailingAudit } {
+    provide { std.sys.Clock.Test, MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, FailingAudit } {
         let res = run_query(base_params("hi"), default_loop_config(), perm, mut appr)
         assert res.terminal.reason == .Complete
         let saw_blocked = false
@@ -317,7 +318,7 @@ test "determinism: 20 repeated multi-turn runs produce identical traces" {
         let log = std.sync.Shared.new_mutex(SharedLog {})
         let perm = agent_harness.permissions.empty_context()
         let appr = agent_harness.permissions.new_approval_state(.Interactive)
-        provide { MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
+        provide { std.sys.Clock.Test, MemoryScripted(log), OneToolThenDoneLlm, MockTools, AutoApprove, NeverCancel, CaptureEvents, MemoryAudit } {
             let _ = run_query(base_params("check main.go"), default_loop_config(), perm, mut appr)
         }
         let evs = log.with_mutex { mut s => s.events.clone() }
@@ -329,4 +330,73 @@ test "determinism: 20 repeated multi-turn runs produce identical traces" {
         }
         run = run + 1u64
     }
+}
+
+layer RejectWithNoteGate: agent_harness.contracts.ApprovalGate {
+    fn request_approval(_cmd: agent_harness.contracts.CommandInfo) -> agent_harness.contracts.ApprovalDecision { .Reject }
+    fn show_command(_cmd: agent_harness.contracts.CommandInfo) {}
+    fn last_note() -> str { "use rg instead of grep" }
+}
+
+test "executor emits ToolStart/ToolDone and propagates Reject+Suggest note" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    let bash_defs: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+    bash_defs.push(agent_harness.contracts.ToolSpec {
+        name: "bash", aliases: Vec.new(), description: "shell",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: false, is_destructive: true, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    })
+    let call = agent_harness.contracts.ToolCall { id: "b1", name: "bash", input_json: "{\"command\":\"grep foo .\"}" }
+    let msg = provide { std.sys.Clock.Test, MemoryScripted(log), MockTools, RejectWithNoteGate, NeverCancel, CaptureEvents, MemoryAudit } {
+        run_single_tool(call, bash_defs, perm, mut appr)
+    }
+    assert msg.content.len() == 1u64
+    if msg.content[0u64] is .ToolResult { content, is_error, .. } {
+        assert is_error
+        assert content.contains("use rg instead of grep")
+    } else {
+        assert false
+    }
+    let evs = log.with_mutex { mut s => s.events.clone() }
+    std.sync.Shared.release_mutex(move log)
+    let saw_done = false
+    for e in evs {
+        if e is .ToolDone { .. } { saw_done = true }
+    }
+    assert saw_done
+    // Pattern must NOT be permanently rejected after a single Reject+Suggest.
+    assert !appr.rejected_patterns.contains("{\"command\":\"grep foo .\"}")
+}
+
+test "read-only tool executes without prompting in default manual mode" {
+    let log = std.sync.Shared.new_mutex(SharedLog {})
+    let perm = agent_harness.permissions.empty_context()
+    let appr = agent_harness.permissions.new_approval_state(.Interactive)
+    let defs: Vec<agent_harness.contracts.ToolSpec> = Vec.new()
+    defs.push(agent_harness.contracts.ToolSpec {
+        name: "read", aliases: Vec.new(), description: "read",
+        capabilities: agent_harness.contracts.ToolCapabilities { is_read_only: true, is_destructive: false, is_state_only: false },
+        max_result_size_chars: 16000u64,
+    })
+    let call = agent_harness.contracts.ToolCall { id: "r1", name: "read", input_json: "{\"file_path\":\"a.txt\"}" }
+    let msg = provide { std.sys.Clock.Test, MemoryScripted(log), MockTools, RejectWithNoteGate, NeverCancel, CaptureEvents, MemoryAudit } {
+        run_single_tool(call, defs, perm, mut appr)
+    }
+    if msg.content[0u64] is .ToolResult { content, is_error, .. } {
+        assert !is_error
+        assert content == "ok:read"
+    } else {
+        assert false
+    }
+    let evs = log.with_mutex { mut s => s.events.clone() }
+    std.sync.Shared.release_mutex(move log)
+    let saw_start = false
+    let saw_done = false
+    for e in evs {
+        if e is .ToolStart { .. } { saw_start = true }
+        if e is .ToolDone { .. } { saw_done = true }
+    }
+    assert saw_start && saw_done
 }

@@ -12,6 +12,7 @@ pub service ToolRuntime {
 pub service ApprovalGate {
     fn request_approval(cmd: CommandInfo) -> ApprovalDecision
     fn show_command(cmd: CommandInfo)
+    fn last_note() -> str
 }
 
 pub service CancelToken {
