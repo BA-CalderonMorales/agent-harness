@@ -162,9 +162,8 @@ priv fn build_transcript_lines(state: TuiState, inner_w: u64, pad: str) -> Vec<s
                     out.push("${pad}${render_live_agent_header(state, p)}")
                     live_header_emitted = true
                 } else {
-                    let turn_ms = find_turn_duration_ms(state.transcript, i)
-                    let dur_s = if turn_ms > 0u64 { " ${paint(p, .Success, "(${fmt_elapsed_ms(turn_ms)})")}" } else { "" }
-                    out.push("${pad}${paint(p, .BoldPrimary, "Agent")}${dur_s}")
+                    let (turn_ms, turn_tps) = find_turn_metrics(state.transcript, i)
+                    out.push("${pad}${render_settled_agent_header(turn_ms, turn_tps, p)}")
                 }
                 in_agent_turn = true
             }
@@ -216,8 +215,7 @@ priv fn build_transcript_lines(state: TuiState, inner_w: u64, pad: str) -> Vec<s
             out.push("")
         } else if item.who == "assistant" {
             if !in_agent_turn {
-                let dur_s = if item.duration_ms > 0u64 { " ${paint(p, .Success, "(${fmt_elapsed_ms(item.duration_ms)})")}" } else { "" }
-                out.push("${pad}${paint(p, .BoldPrimary, "Agent")}${dur_s}")
+                out.push("${pad}${render_settled_agent_header(item.duration_ms, item.tps_x10, p)}")
                 in_agent_turn = true
             }
             let expanded = state.expanded_item_idx == .Some(i)
@@ -269,28 +267,51 @@ priv fn build_transcript_lines(state: TuiState, inner_w: u64, pad: str) -> Vec<s
     out
 }
 
+priv fn render_settled_agent_header(dur_ms: u64, tps_x10: u64, p: Palette) -> str {
+    let tps_s = fmt_tps_x10(tps_x10)
+    if dur_ms > 0u64 && !tps_s.is_empty() {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Success, "(${fmt_elapsed_ms(dur_ms)}")}${paint(p, .Muted, " · ${tps_s}")}${paint(p, .Success, ")")}"
+    }
+    if dur_ms > 0u64 {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Success, "(${fmt_elapsed_ms(dur_ms)})")}"
+    }
+    if !tps_s.is_empty() {
+        return "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Muted, "(${tps_s})")}"
+    }
+    paint(p, .BoldPrimary, "Agent")
+}
+
 priv fn render_live_agent_header(state: TuiState, p: Palette) -> str {
     let phase = if state.live_phase.is_empty() { "Thinking" } else { state.live_phase }
     let live_hdr = if state.beat == .Review {
         paint(p, .Warning, "Waiting for approval")
     } else {
         let spin = paint(p, .Info, working_spinner_glyph(state.live_tick, state.reduced_motion))
-        "${spin} ${paint(p, .Dim, phase)} ${paint(p, .Muted, "· ${fmt_elapsed_ms(state.turn_elapsed_ms)}")}"
+        let tps_s = if state.live_tps_x10 > 0u64 && (phase == "Writing" || phase == "Thinking") {
+            paint(p, .Muted, " · ${fmt_tps_x10(state.live_tps_x10)}")
+        } else {
+            ""
+        }
+        "${spin} ${paint(p, .Dim, phase)} ${paint(p, .Muted, "· ${fmt_elapsed_ms(state.turn_elapsed_ms)}")}${tps_s}"
     }
     "${paint(p, .BoldPrimary, "Agent")} ${paint(p, .Muted, "·")} ${live_hdr}"
 }
 
-priv fn find_turn_duration_ms(transcript: Vec<TranscriptItem>, start: u64) -> u64 {
+priv fn find_turn_metrics(transcript: Vec<TranscriptItem>, start: u64) -> (u64, u64) {
     let ms: u64 = 0u64
+    let tps: u64 = 0u64
     let i = start
     loop {
         if i >= transcript.len() { break }
         let it = transcript[i]
         if it.who == "you" || it.who == "system" { break }
-        if it.who == "assistant" && it.duration_ms > ms { ms = it.duration_ms }
+        if it.who == "assistant" {
+            if it.duration_ms > ms { ms = it.duration_ms }
+            if it.tps_x10 > 0u64 { tps = it.tps_x10 }
+        }
         i = i + 1u64
     }
-    ms
+    (ms, tps)
 }
 
 priv fn push_tool_item_lines(

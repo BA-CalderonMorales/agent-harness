@@ -213,6 +213,10 @@ pub fn decode_chat_response(body: str) -> agent_harness.contracts.LlmTurnRespons
             if uc.kind()? == .Object {
                 usage.input_tokens = uc.u64_or("prompt_tokens", 0u64)?
                 usage.output_tokens = uc.u64_or("completion_tokens", 0u64)?
+                let tps = uc.f64_or("decoding_speed_tps", 0.0)?
+                if tps > 0.0 {
+                    usage.decoding_tps_x10 = (tps * 10.0 + 0.5).to_u64()
+                }
             }
         }
         let choices = cur.opt_field("choices")? ?? fail .Provider { detail: "missing choices in response" }

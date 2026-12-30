@@ -207,3 +207,20 @@ test "session title extractor and filterable scrollable model picker" {
     let _ = step_key(mut st, .Enter)
     assert st.cfg.model == "qwen3.5-dflash2-4b-FLM"
 }
+
+test "Agent headers show natural settled and live tok/s" {
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 100u64, rows: 24u64 })
+    switch_view(mut st, .Chat)
+    st.transcript.push(TranscriptItem { who: "you", text: "hi" })
+    st.transcript.push(TranscriptItem { who: "assistant", text: "hey", duration_ms: 3600u64, tps_x10: 202u64 })
+    let settled = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert settled.contains("Agent (3.6s · 20.2 tok/s)")
+
+    st.turn_active = true
+    st.live_phase = "Writing"
+    st.turn_elapsed_ms = 1200u64
+    st.live_tps_x10 = 448u64
+    let live = render_frame(st, Size { cols: 100u64, rows: 24u64 })
+    assert live.contains("44.8 tok/s")
+}

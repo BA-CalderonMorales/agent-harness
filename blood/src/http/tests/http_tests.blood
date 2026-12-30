@@ -121,3 +121,13 @@ test "incremental sse accumulator emits deltas per line" {
     let resp = acc.finish()
     assert resp.message.first_text() == "hi"
 }
+
+test "sse parses FLM decoding_speed_tps and llama.cpp timings.predicted_per_second" {
+    let raw = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":6,\"decoding_speed_tps\":20.23}}\ndata: [DONE]\n"
+    let (r1, _, _) = decode_sse_body(raw)?
+    assert r1.usage.decoding_tps_x10 == 202u64
+
+    let raw2 = "data: {\"choices\":[],\"timings\":{\"predicted_per_second\":44.81}}\ndata: [DONE]\n"
+    let (r2, _, _) = decode_sse_body(raw2)?
+    assert r2.usage.decoding_tps_x10 == 448u64
+}

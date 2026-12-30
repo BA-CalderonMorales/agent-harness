@@ -20,6 +20,10 @@ pub fn fmt_elapsed_ms(ms: u64) -> str {
     "${mins}m${pad_s}s"
 }
 
+pub fn fmt_tps_x10(tps_x10: u64) -> str {
+    if tps_x10 == 0u64 { return "" }
+    "${tps_x10 / 10u64}.${tps_x10 % 10u64} tok/s"
+}
 pub fn working_spinner_glyph(tick: u64, reduced_motion: bool) -> str {
     if reduced_motion { return "•" }
     match tick % 8u64 {

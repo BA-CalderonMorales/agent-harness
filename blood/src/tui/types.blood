@@ -201,6 +201,7 @@ pub struct TranscriptItem {
     pub tool_status: str = "",
     pub tool_summary: str = "",
     pub duration_ms: u64 = 0u64,
+    pub tps_x10: u64 = 0u64,
     pub is_error: bool = false,
 }
 
@@ -234,6 +235,10 @@ pub struct TuiState {
     pub audit_log: Vec<agent_harness.contracts.AuditEntry>,
     pub cost_input_tokens: u64,
     pub cost_output_tokens: u64,
+    pub last_tps_x10: u64 = 0u64,
+    pub live_first_delta_ns: u64 = 0u64,
+    pub live_delta_chunks: u64 = 0u64,
+    pub live_tps_x10: u64 = 0u64,
     pub tools_collapsed: bool,
     pub reduced_motion: bool,
     pub scroll: u64,

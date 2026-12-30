@@ -104,6 +104,14 @@ priv fn paint_live_snap(mut s: LiveTurnSnap, force: bool) needs { std.sys.Env, s
     if s.state.turn_started_ns > 0u64 && now_ns >= s.state.turn_started_ns {
         s.state.turn_elapsed_ms = (now_ns - s.state.turn_started_ns) / 1_000_000u64
     }
+    if s.state.live_first_delta_ns > 0u64 && now_ns > s.state.live_first_delta_ns {
+        let dec_ms = (now_ns - s.state.live_first_delta_ns) / 1_000_000u64
+        if dec_ms >= 200u64 {
+            let char_toks = (s.state.live_text.len() + s.state.live_reasoning.len()) / 4u64
+            let est_toks = if s.state.live_delta_chunks > char_toks { s.state.live_delta_chunks } else { char_toks }
+            s.state.live_tps_x10 = (est_toks * 10_000u64) / dec_ms
+        }
+    }
     if !force && s.last_paint_ns > 0u64 && now_ns - s.last_paint_ns < 65_000_000u64 {
         return
     }
@@ -117,13 +125,14 @@ priv fn paint_live_snap(mut s: LiveTurnSnap, force: bool) needs { std.sys.Env, s
     write_out(settled)
 }
 
-priv fn flush_live_assistant(mut st: TuiState) {
+priv fn flush_live_assistant(mut st: TuiState, tps_x10: u64) {
     if st.live_text.is_empty() && st.live_reasoning.is_empty() { return }
     st.transcript.push(TranscriptItem {
         who: "assistant",
         text: st.live_text.clone(),
         reasoning: st.live_reasoning.clone(),
         duration_ms: st.turn_elapsed_ms,
+        tps_x10,
     })
     st.live_text = ""
     st.live_reasoning = ""
@@ -138,25 +147,32 @@ layer TuiLiveEvents(snap: std.sync.Shared<std.sync.Mutex<LiveTurnSnap>>): agent_
                     s.state.live_phase = "Thinking"
                     s.state.live_text = ""
                     s.state.live_reasoning = ""
+                    s.state.live_first_delta_ns = 0u64
+                    s.state.live_delta_chunks = 0u64
+                    s.state.live_tps_x10 = 0u64
                     paint_live_snap(mut s, true)
                 },
                 .Tick => {
                     paint_live_snap(mut s, false)
                 },
                 .ThinkingDelta { delta } => {
+                    if s.state.live_first_delta_ns == 0u64 { s.state.live_first_delta_ns = std.sys.Clock.now() }
+                    s.state.live_delta_chunks = s.state.live_delta_chunks + 1u64
                     s.state.beat = .Plan
                     s.state.live_phase = "Thinking"
                     s.state.live_reasoning = "${s.state.live_reasoning}${delta}"
                     paint_live_snap(mut s, false)
                 },
                 .TextDelta { delta } => {
+                    if s.state.live_first_delta_ns == 0u64 { s.state.live_first_delta_ns = std.sys.Clock.now() }
+                    s.state.live_delta_chunks = s.state.live_delta_chunks + 1u64
                     s.state.beat = .Try
                     s.state.live_phase = "Writing"
                     s.state.live_text = "${s.state.live_text}${delta}"
                     paint_live_snap(mut s, false)
                 },
                 .ToolStart { id, name, input_json } => {
-                    flush_live_assistant(mut s.state)
+                    flush_live_assistant(mut s.state, 0u64)
                     let det = extract_tool_detail(name, input_json)
                     s.state.transcript.push(TranscriptItem {
                         id: id.clone(),
@@ -235,6 +251,9 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     state.live_phase = "Thinking"
     state.live_text = ""
     state.live_reasoning = ""
+    state.live_first_delta_ns = 0u64
+    state.live_delta_chunks = 0u64
+    state.live_tps_x10 = 0u64
     let user_msg = agent_harness.contracts.Message.text_msg(.User, prompt)
     state.transcript.push(TranscriptItem { who: "you", text: prompt.clone() })
     state.session.add_message(move user_msg, "")
@@ -293,12 +312,20 @@ pub fn run_live_turn(mut state: TuiState, prompt: str) needs { std.sys.Host } {
     std.sync.Shared.release_mutex(move audit_buf)
     std.sync.Shared.release_mutex(move todo_shared)
 
+    let final_tps_x10 = if res.usage.decoding_tps_x10 > 0u64 {
+        res.usage.decoding_tps_x10
+    } else if res.usage.output_tokens > 0u64 && final_snap.turn_elapsed_ms > 0u64 {
+        (res.usage.output_tokens * 10_000u64) / final_snap.turn_elapsed_ms
+    } else {
+        final_snap.live_tps_x10
+    }
     state.transcript = final_snap.transcript
     state.live_text = final_snap.live_text
     state.live_reasoning = final_snap.live_reasoning
     state.turn_elapsed_ms = final_snap.turn_elapsed_ms
+    state.last_tps_x10 = final_tps_x10
     state.last_painted = final_snap.last_painted
-    flush_live_assistant(mut state)
+    flush_live_assistant(mut state, final_tps_x10)
 
     for e in entries { state.audit_log.push(e.clone()) }
     if !entries.is_empty() && state.tab_activity.len() > 4u64 {

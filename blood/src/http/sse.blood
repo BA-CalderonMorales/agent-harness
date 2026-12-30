@@ -61,6 +61,18 @@ pub fn SseAccumulator.feed_line(
             if uc.kind()? == .Object {
                 acc.usage.input_tokens = uc.u64_or("prompt_tokens", acc.usage.input_tokens)?
                 acc.usage.output_tokens = uc.u64_or("completion_tokens", acc.usage.output_tokens)?
+                let tps = uc.f64_or("decoding_speed_tps", 0.0)?
+                if tps > 0.0 {
+                    acc.usage.decoding_tps_x10 = (tps * 10.0 + 0.5).to_u64()
+                }
+            }
+        }
+        if cur.opt_field("timings")? is .Some(tc) {
+            if tc.kind()? == .Object {
+                let pps = tc.f64_or("predicted_per_second", 0.0)?
+                if pps > 0.0 {
+                    acc.usage.decoding_tps_x10 = (pps * 10.0 + 0.5).to_u64()
+                }
             }
         }
         if cur.opt_field("choices")? is .Some(choices) {

@@ -155,11 +155,13 @@ pub fn apply_command(mut state: TuiState, raw: str) -> bool {
     }
     if input == "/cost" {
         let total = state.cost_input_tokens + state.cost_output_tokens
-        flash(mut state, "tokens: ${state.cost_input_tokens} in + ${state.cost_output_tokens} out = ${total}", "info")
+        let tps_s = if state.last_tps_x10 > 0u64 { " · last ${fmt_tps_x10(state.last_tps_x10)}" } else { "" }
+        flash(mut state, "tokens: ${state.cost_input_tokens} in + ${state.cost_output_tokens} out = ${total}${tps_s}", "info")
         return false
     }
     if input == "/status" {
-        flash(mut state, "${state.session.messages.len()} msgs · ${state.session.turns} turns · mode=${state.agent_mode.as_str()} · ${state.cfg.model}", "info")
+        let tps_s = if state.last_tps_x10 > 0u64 { " · ${fmt_tps_x10(state.last_tps_x10)}" } else { "" }
+        flash(mut state, "${state.session.messages.len()} msgs · ${state.session.turns} turns · mode=${state.agent_mode.as_str()} · ${state.cfg.model}${tps_s}", "info")
         return false
     }
     if input == "/current-model" { flash(mut state, "model: ${state.cfg.model}", "info"); return false }

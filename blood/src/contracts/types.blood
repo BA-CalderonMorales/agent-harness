@@ -68,10 +68,11 @@ pub struct TokenUsage {
     pub output_tokens: u64 = 0u64,
     pub cache_creation_tokens: u64 = 0u64,
     pub cache_read_tokens: u64 = 0u64,
+    pub decoding_tps_x10: u64 = 0u64,
 }
 
 pub fn TokenUsage.zero() -> TokenUsage {
-    TokenUsage { input_tokens: 0u64, output_tokens: 0u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64 }
+    TokenUsage { input_tokens: 0u64, output_tokens: 0u64, cache_creation_tokens: 0u64, cache_read_tokens: 0u64, decoding_tps_x10: 0u64 }
 }
 
 pub fn TokenUsage.add(a: TokenUsage, b: TokenUsage) -> TokenUsage {
@@ -80,6 +81,7 @@ pub fn TokenUsage.add(a: TokenUsage, b: TokenUsage) -> TokenUsage {
         output_tokens: a.output_tokens + b.output_tokens,
         cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
         cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
+        decoding_tps_x10: if b.decoding_tps_x10 > 0u64 { b.decoding_tps_x10 } else { a.decoding_tps_x10 },
     }
 }
 
