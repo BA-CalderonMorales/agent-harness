@@ -6,8 +6,8 @@ release runbook in `.agent-harness/skills/release-workflow/SKILL.md`).
 
 ## What guards `main`
 
-- **CI on every PR to `main`.** `ci.yml` runs the build, quality, security,
-  secrets, SBOM, script, and sharded test jobs. A red PR does not merge.
+- **CI on every PR to `main`.** `ci.yml` runs the `build`, `test`, `quality`,
+  `commits`, `scripts`, and `secrets` jobs. A red PR does not merge.
 - **The release gate.** Cut release refuses to tag unless the latest CI
   run on `origin/main` passed, so a broken `main` cannot ship.
 - **GitHub branch protection on `main`** (Settings → Branches):
@@ -32,7 +32,8 @@ opt in once per clone:
 git config core.hooksPath .githooks
 ```
 
-- `pre-commit` blocks session artifacts and unformatted Go files.
+- `pre-commit` blocks session artifacts and runs `verify-structure.sh --strict`
+  when `.blood` files are staged.
 - `commit-msg` rejects subjects that are not conventional commits, which
   the release relies on to pick the next version. CI's `commits` job
   checks every commit in a PR the same way, and the `pr-title` workflow

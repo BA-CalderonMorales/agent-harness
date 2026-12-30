@@ -258,15 +258,15 @@ untested rather than inferring it from Bash or delegated-agent tests.
 
 ```bash
 PYTHONPATH=evals python -m unittest discover -s evals/tests -p 'test_*.py' -v
-go test ./cmd/agent-harness -run 'TestPermissionPresetRefreshes|TestEnabledShell|TestProductionRegistry'
-go test ./internal/runtime/tools/builtin -run TestUnavailableSearch
+make verify
 ```
 
 The Python tests reject empty implementations, modified test suites, and
 out-of-scope files, then cover selection validation, one build per batch, case
 isolation, continuation after failure, interruption, blocked preflight, and
-prepare-only. Ordinary Go tests continue covering tool validation, bounded
-repetition, permissions, and UI state; they are not replaced by live model evals.
+prepare-only. The built-in test suite (`make verify`) covers tool validation,
+bounded repetition, permissions, CLI flows, and 6-tab UI state; it is not
+replaced by live model evals.
 
 ## Feedback loop
 

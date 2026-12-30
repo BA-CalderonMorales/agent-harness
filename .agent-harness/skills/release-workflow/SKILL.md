@@ -8,10 +8,10 @@ description: Ship agent-harness. A release is a tag on origin/main, cut by the C
 > **Purpose:** ship what is on `main`, at any moment, from GitHub Actions.
 > **Trigger:** "ship it", "cut a release", "release vX.Y.Z".
 
-`main` is always releasable, and a release is a tag on `origin/main`. Nothing
-in the source holds a version, so there is no bump commit, no release branch,
-and no second PR. Releases are cut in GitHub Actions, not on a laptop. The user
-decides when to ship; do not start a release without being asked.
+`main` is always releasable, and a release is a tag on `origin/main`. Package
+metadata lives in `package.blood` and `src/config/constants/defaults.blood`.
+Releases are cut in GitHub Actions, not on a laptop. The user decides when to
+ship; do not start a release without being asked.
 
 ## The sequence
 
@@ -54,8 +54,9 @@ gh run watch <run_id>
 gh release view vX.Y.Z --json assets -q '.assets[].name'
 ```
 
-Expect six platform archives plus `checksums.txt`, and a container image tagged
-with the version and `latest`. Release notes are generated from the merged PRs.
+Expect Linux AMD64 and macOS ARM64 archives plus `checksums.txt`, and a
+container image tagged with the version and `latest`. Release notes are
+generated from the merged PRs.
 
 **5. Report what landed:** the tag, the release URL, and the PRs it carries.
 
@@ -83,4 +84,5 @@ with the version and `latest`. Release notes are generated from the merged PRs.
 | `scripts/release/next-version.sh` | Computes the next version from conventional commits |
 | `.github/workflows/release.yml` | Builds, checksums, and publishes the binaries for a tag |
 | `.github/workflows/container.yml` | Builds and publishes the container image for a tag |
-| `cmd/agent-harness/version.go` | How a binary resolves the version it reports |
+| `src/config/constants/defaults.blood` | Default `VERSION` string |
+| `src/cli/structs/args.blood` | `version_text()` reported by `--version` |
