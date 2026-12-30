@@ -59,69 +59,27 @@ pub fn new_tui_state(cfg: agent_harness.config.LayeredConfig, cwd: str, color: b
     } else {
         agent_harness.permissions.ExecutionMode.Interactive
     }
-    let am = if cfg.permission_mode == .ReadOnly {
-        AgentMode.Plan
-    } else if exec_mode == .Yolo {
-        AgentMode.Auto
-    } else {
-        AgentMode.Manual
-    }
+    let am = if cfg.permission_mode == .ReadOnly { AgentMode.Plan } else if exec_mode == .Yolo { AgentMode.Auto } else { AgentMode.Manual }
     let sess = agent_harness.state.new_session("tui-session", "2026-12-30T00:00:00Z", cfg.model)
     if !cfg.persona.is_empty() { sess.persona = cfg.persona.clone() }
     let tabs: Vec<bool> = Vec.new()
     tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false); tabs.push(false)
     TuiState {
-        theme_name: tname,
-        palette: pal,
-        color,
-        view: .Home,
-        tab_activity: tabs,
-        mode: .Normal,
-        agent_mode: am,
-        beat: .Idle,
-        overlay: .None,
-        editor: editor_new(),
-        cfg: cfg.clone(),
-        cfg_home: "",
-        data_home: "",
-        projects: agent_harness.projects.empty_store(),
-        cwd: cwd.clone(),
-        git_branch: "",
+        theme_name: tname, palette: pal, color, view: .Home, tab_activity: tabs,
+        mode: .Normal, agent_mode: am, beat: .Idle, overlay: .None, editor: editor_new(),
+        cfg: cfg.clone(), cfg_home: "", data_home: "", projects: agent_harness.projects.empty_store(),
+        cwd: cwd.clone(), git_branch: "",
         provider_health: if agent_harness.config.is_local_provider(cfg.provider) { "local" } else { "ready" },
-        session: sess,
-        saved_sessions: Vec.new(),
-        transcript: Vec.new(),
+        session: sess, saved_sessions: Vec.new(), transcript: Vec.new(),
         approval_state: agent_harness.permissions.new_approval_state(exec_mode),
-        audit_log: Vec.new(),
-        cost_input_tokens: 0u64,
-        cost_output_tokens: 0u64,
-        tools_collapsed: true,
-        reduced_motion: cfg.reduced_motion,
-        scroll: 0u64,
-        expanded_item_idx: .None,
-        turn_active: false,
-        turn_started_ns: 0u64,
-        turn_elapsed_ms: 0u64,
-        live_tick: 0u64,
-        live_phase: "",
-        live_text: "",
-        live_reasoning: "",
-        max_tool_calls: 100u64,
-        home_cursor: 0u64,
-        home_delete_confirm: .None,
-        sessions_cursor: 0u64,
-        sessions_delete_confirm: .None,
-        logs_cursor: 0u64,
-        logs_detail_open: false,
-        settings_cursor: 0u64,
-        input_history: Vec.new(),
-        history_idx: .None,
-        suggestions_idx: 0u64,
-        status_flash: "",
-        status_kind: "info",
-        last_size: sz,
-        last_painted: .None,
-        should_quit: false,
+        audit_log: Vec.new(), cost_input_tokens: 0u64, cost_output_tokens: 0u64,
+        tools_collapsed: true, reduced_motion: cfg.reduced_motion, scroll: 0u64,
+        expanded_item_idx: .None, turn_active: false, turn_started_ns: 0u64, turn_elapsed_ms: 0u64,
+        live_tick: 0u64, live_phase: "", live_text: "", live_reasoning: "",
+        max_tool_calls: 100u64, home_cursor: 0u64, home_delete_confirm: .None,
+        sessions_cursor: 0u64, sessions_delete_confirm: .None, logs_cursor: 0u64, logs_detail_open: false,
+        settings_cursor: 0u64, input_history: Vec.new(), history_idx: .None, suggestions_idx: 0u64,
+        status_flash: "", status_kind: "info", last_size: sz, last_painted: .None, should_quit: false,
     }
 }
 
@@ -206,11 +164,7 @@ pub fn apply_command(mut state: TuiState, raw: str) -> bool {
     }
     if input == "/current-model" { flash(mut state, "model: ${state.cfg.model}", "info"); return false }
     if input == "/model" {
-        let items: Vec<str> = Vec.new()
-        items.push(state.cfg.model.clone())
-        items.push(agent_harness.config.default_model_for_provider(state.cfg.provider))
-        state.overlay = .ModelPicker { state: PickerState { title: "Select Model", items, selected: 0u64 } }
-        return false
+        return true
     }
     if input.starts_with("/model ") {
         let m = input[7..input.len()].trim()
@@ -349,6 +303,7 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
     let state = new_tui_state(cfg, cwd, ansi_enabled(), sz)
     state.cfg_home = agent_harness.config.config_home()
     state.data_home = agent_harness.config.data_home()
+    state.session.id = generate_session_id()
     state.projects = agent_harness.projects.load_projects(state.data_home)
     state.git_branch = agent_harness.commands.git_branch(cwd) ?? ""
     if agent_harness.config.is_local_provider(cfg.provider) {
@@ -371,21 +326,34 @@ pub fn run_tui(cfg: agent_harness.config.LayeredConfig, cwd: str) -> u8 needs { 
         if key == .Resized { state.last_painted = .None; continue }
         let prev_view = state.view
         let prev_theme = state.theme_name.clone()
+        let prev_model = state.cfg.model.clone()
+        let prev_prov = state.cfg.provider.clone()
         let prev_perm = state.cfg.permission_mode
         let prev_exec = state.approval_state.mode
         let prev_eff = state.cfg.effort.clone()
         let prev_rm = state.reduced_motion
+        let prev_persona = state.session.persona.clone()
+        let prev_msgs = state.session.messages.len()
         if step_key(mut state, key) is .Some(action) {
             run_host_action(mut state, action)
+        }
+        if prev_msgs > 0u64 && state.session.messages.is_empty() {
+            state.session.id = generate_session_id()
         }
         if state.view != prev_view && (state.view == .Sessions || state.view == .Home || state.view == .Projects) {
             refresh_saved_sessions(mut state)
         }
         if state.theme_name != prev_theme { persist_setting(state, "theme", state.theme_name) }
+        if state.cfg.model != prev_model && !state.cfg.model.is_empty() { persist_setting(state, "model", state.cfg.model) }
+        if state.cfg.provider != prev_prov && !state.cfg.provider.is_empty() {
+            persist_setting(state, "provider", state.cfg.provider)
+            persist_setting(state, "endpoint_url", state.cfg.endpoint_url)
+        }
         if state.cfg.permission_mode != prev_perm { persist_setting(state, "permission_mode", state.cfg.permission_mode.as_str()) }
         if state.approval_state.mode != prev_exec { persist_setting(state, "execution_mode", state.approval_state.mode.as_str()) }
         if state.cfg.effort != prev_eff && !state.cfg.effort.is_empty() { persist_setting(state, "reasoning_effort", state.cfg.effort) }
         if state.reduced_motion != prev_rm { persist_setting(state, "reduced_motion", if state.reduced_motion { "on" } else { "off" }) }
+        if state.session.persona != prev_persona && !state.session.persona.is_empty() { persist_setting(state, "persona", state.session.persona) }
     }
     save_active_session(mut state, false)
     write_out("\x1b[?25h")

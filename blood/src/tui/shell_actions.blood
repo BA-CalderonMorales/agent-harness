@@ -14,7 +14,49 @@ pub fn run_host_action(mut state: TuiState, action: HostAction) needs { std.sys.
             persist_projects(mut state)
             refresh_saved_sessions(mut state)
         },
+        .OpenModelPicker => open_live_model_picker(mut state),
     }
+}
+
+pub fn open_live_model_picker(mut state: TuiState) needs { std.sys.Net, std.sys.Dns, std.sys.Process } {
+    let fetched: Option<Vec<str>> = try {
+        .Some(agent_harness.http.list_models(state.cfg.endpoint_url, state.cfg.api_key, 3u64)?)
+    } catch {
+        _ => .None,
+    }
+    let items: Vec<str> = Vec.new()
+    if fetched is .Some(models) && !models.is_empty() {
+        for m in models {
+            if !contains_str(items, m) { items.push(m.clone()) }
+        }
+    }
+    if items.is_empty() {
+        if !state.cfg.model.is_empty() { items.push(state.cfg.model.clone()) }
+        let def_m = agent_harness.config.default_model_for_provider(state.cfg.provider)
+        if !contains_str(items, def_m) { items.push(def_m) }
+    }
+    let sel: u64 = 0u64
+    let i: u64 = 0u64
+    loop {
+        if i >= items.len() { break }
+        if items[i] == state.cfg.model { sel = i; break }
+        i = i + 1u64
+    }
+    state.overlay = .ModelPicker {
+        state: PickerState {
+            title: "Select Model (${items.len()} available)",
+            items,
+            selected: sel,
+            filter: "",
+        },
+    }
+}
+
+priv fn contains_str(list: Vec<str>, target: str) -> bool {
+    for s in list {
+        if s == target { return true }
+    }
+    false
 }
 
 pub fn persist_projects(mut state: TuiState) needs { std.sys.Fs, std.sys.Env } {
@@ -202,6 +244,10 @@ priv fn handle_host_slash(mut state: TuiState, raw: str) needs { std.sys.Host } 
             .Ok(p) => load_saved_session(mut state, p),
             .Err(m) => flash(mut state, m, "error"),
         }
+        return
+    }
+    if input == "/model" {
+        open_live_model_picker(mut state)
         return
     }
     if input == "/project" || input.starts_with("/project ") {

@@ -59,20 +59,7 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
             }
             return .None
         },
-        .ModelPicker { state: mst_ro } => {
-            let mst = mst_ro.clone()
-            match key {
-                .Esc | .CtrlC => { state.overlay = .None },
-                .Down | .Char { text: "j" } => { mst.selected = if mst.items.is_empty() { 0u64 } else { (mst.selected + 1u64) % mst.items.len() }; state.overlay = .ModelPicker { state: mst } },
-                .Up | .Char { text: "k" } => { mst.selected = if mst.items.is_empty() { 0u64 } else if mst.selected == 0u64 { mst.items.len() - 1u64 } else { mst.selected - 1u64 }; state.overlay = .ModelPicker { state: mst } },
-                .Enter => {
-                    state.overlay = .None
-                    if !mst.items.is_empty() { let _ = apply_command(mut state, "/model ${mst.items[mst.selected % mst.items.len()]}") }
-                },
-                _ => {},
-            }
-            return .None
-        },
+        .ModelPicker { state: mst_ro } => return step_model_picker_key(mut state, mst_ro.clone(), key),
         .ProviderPicker { state: prst_ro } => {
             let prst = prst_ro.clone()
             match key {
@@ -219,16 +206,11 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
     if state.view == .Projects {
         if key is .Char { text } {
             match text {
-                "1" => { switch_view(mut state, .Home); return .None },
-                "2" => { switch_view(mut state, .Chat); return .None },
-                "3" => return .None,
-                "4" => { switch_view(mut state, .Sessions); return .None },
-                "5" => { switch_view(mut state, .Logs); return .None },
-                "6" => { switch_view(mut state, .Settings); return .None },
-                "?" => { state.overlay = .Help { scroll: 0u64 }; return .None },
-                ":" => { state.overlay = .Palette { state: PaletteState {} }; return .None },
-                "q" => { state.should_quit = true; return .None },
-                _ => {},
+                "1" => { switch_view(mut state, .Home); return .None }, "2" => { switch_view(mut state, .Chat); return .None },
+                "3" => return .None, "4" => { switch_view(mut state, .Sessions); return .None },
+                "5" => { switch_view(mut state, .Logs); return .None }, "6" => { switch_view(mut state, .Settings); return .None },
+                "?" => { state.overlay = .Help { scroll: 0u64 }; return .None }, ":" => { state.overlay = .Palette { state: PaletteState {} }; return .None },
+                "q" => { state.should_quit = true; return .None }, _ => {},
             }
         }
         return step_projects_view_key(mut state, key)
@@ -308,7 +290,15 @@ pub fn step_key(mut state: TuiState, key: Key) -> Option<HostAction> {
                 if state.view == .Logs && state.logs_detail_open { state.logs_detail_open = false }
                 else { state.should_quit = true }
             },
-            " " => { if state.view == .Settings { cycle_selected_setting(mut state) } },
+            " " => {
+                if state.view == .Settings {
+                    let entries = settings_entries(state)
+                    if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" {
+                        return .Some(.OpenModelPicker)
+                    }
+                    cycle_selected_setting(mut state)
+                }
+            },
             _ => {
                 if state.view == .Chat { flash(mut state, "Navigate mode — press i to type", "info") }
             },
@@ -393,7 +383,13 @@ priv fn handle_normal_enter(mut state: TuiState) -> Option<HostAction> {
         .Logs => {
             if !state.audit_log.is_empty() { state.logs_detail_open = !state.logs_detail_open }
         },
-        .Settings => cycle_selected_setting(mut state),
+        .Settings => {
+            let entries = settings_entries(state)
+            if state.settings_cursor < entries.len() && entries[state.settings_cursor].key == "model" {
+                return .Some(.OpenModelPicker)
+            }
+            cycle_selected_setting(mut state)
+        },
         _ => {},
     }
     .None

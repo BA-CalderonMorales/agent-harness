@@ -1,5 +1,42 @@
 namespace agent_harness.tui
 
+pub fn step_model_picker_key(mut state: TuiState, mst_ro: PickerState, key: Key) -> Option<HostAction> {
+    let mst = mst_ro.clone()
+    let visible = filtered_picker_items(mst)
+    match key {
+        .Esc | .CtrlC => { state.overlay = .None },
+        .Down | .CtrlN => {
+            mst.selected = if visible.is_empty() { 0u64 } else { (mst.selected + 1u64) % visible.len() }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Up | .CtrlP => {
+            mst.selected = if visible.is_empty() { 0u64 } else if mst.selected == 0u64 { visible.len() - 1u64 } else { mst.selected - 1u64 }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Backspace => {
+            if !mst.filter.is_empty() {
+                let cut = mst.filter.floor_char_boundary(mst.filter.len() - 1u64)
+                mst.filter = mst.filter[0..cut].clone()
+                mst.selected = 0u64
+            }
+            state.overlay = .ModelPicker { state: mst }
+        },
+        .Enter => {
+            state.overlay = .None
+            if !visible.is_empty() {
+                let _ = apply_command(mut state, "/model ${visible[mst.selected % visible.len()]}")
+            }
+        },
+        .Char { text } => {
+            mst.filter = "${mst.filter}${text}"
+            mst.selected = 0u64
+            state.overlay = .ModelPicker { state: mst }
+        },
+        _ => {},
+    }
+    .None
+}
+
 pub fn open_project_picker_for_current(mut state: TuiState) {
     if state.view == .Home {
         if state.home_cursor < 3u64 {

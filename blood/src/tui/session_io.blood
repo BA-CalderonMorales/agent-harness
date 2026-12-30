@@ -5,6 +5,47 @@ pub fn sessions_root(cfg: agent_harness.config.LayeredConfig) -> str needs { std
     agent_harness.config.data_sessions()
 }
 
+pub fn generate_session_id() -> str needs { std.sys.Clock } {
+    let sec = std.sys.Clock.wall().ns / 1_000_000_000i64
+    let mono = std.sys.Clock.now()
+    let suffix = mono % 65536u64
+    "chat-${sec}-${suffix}"
+}
+
+pub fn extract_session_title(sess: agent_harness.state.Session) -> str {
+    for m in sess.messages {
+        if m.role == .User {
+            for b in m.content {
+                if b is .Text { text } {
+                    let clean = std.text.join(text.lines(), " ").trim()
+                    if !clean.is_empty() {
+                        return clip_ellipsis(clean, 48u64)
+                    }
+                }
+            }
+        }
+    }
+    sess.id.clone()
+}
+
+pub fn extract_session_preview(sess: agent_harness.state.Session) -> str {
+    let i = sess.messages.len()
+    loop {
+        if i == 0u64 { break }
+        i = i - 1u64
+        let m = sess.messages[i]
+        for b in m.content {
+            if b is .Text { text } {
+                let clean = std.text.join(text.lines(), " ").trim()
+                if !clean.is_empty() {
+                    return clip_ellipsis(clean, 140u64)
+                }
+            }
+        }
+    }
+    ""
+}
+
 pub fn refresh_saved_sessions(mut state: TuiState) needs { std.sys.Fs, std.sys.Env } {
     let root = sessions_root(state.cfg)
     let paths_res: Result<Vec<str>, str> = try {
@@ -25,6 +66,8 @@ pub fn refresh_saved_sessions(mut state: TuiState) needs { std.sys.Fs, std.sys.E
                 agent_harness.contracts.HarnessError { message } => .Err(message),
             }
             if s_res is .Ok(s) {
+                let title = extract_session_title(s)
+                let last_preview = extract_session_preview(s)
                 items.push(SessionListItem {
                     id: s.id,
                     path: p.clone(),
@@ -32,6 +75,8 @@ pub fn refresh_saved_sessions(mut state: TuiState) needs { std.sys.Fs, std.sys.E
                     turns: s.turns,
                     msg_count: s.messages.len(),
                     updated_at: s.updated_at,
+                    title,
+                    last_preview,
                 })
             }
         }

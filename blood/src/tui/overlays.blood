@@ -52,20 +52,71 @@ pub fn render_palette_overlay(st: PaletteState, size: Size, p: Palette) -> str {
     wrap_frame(final_rows, size, p)
 }
 
-pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
+pub fn filtered_picker_items(st: PickerState) -> Vec<str> {
+    if st.filter.trim().is_empty() {
+        return st.items.clone()
+    }
+    let q = lower_ascii_str(st.filter.trim())
     let out: Vec<str> = Vec.new()
-    out.push("  ${paint(p, .BoldPrimary, st.title)}")
-    out.push("")
+    for item in st.items {
+        if lower_ascii_str(item).contains(q) {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+priv fn lower_ascii_str(s: str) -> str {
+    let out = std.bytes.Bytes.new()
     let i: u64 = 0u64
     loop {
-        if i >= st.items.len() { break }
-        let sel = i == st.selected
-        let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
-        let lbl = if sel { paint(p, .BoldAccent, st.items[i]) } else { st.items[i].clone() }
-        out.push(clip_to_width("${lead}${lbl}", size.inner_width()))
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
         i = i + 1u64
     }
-    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, "j/k move · enter select · esc cancel")}")
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn render_picker_overlay(st: PickerState, size: Size, p: Palette) -> str {
+    let out: Vec<str> = Vec.new()
+    let is_model = st.title.starts_with("Select Model")
+    out.push("  ${paint(p, .BoldPrimary, st.title)}")
+    if is_model {
+        out.push("  ${paint(p, .Dim, "Filter:")} ${st.filter}${paint(p, .Primary, "▍")}")
+    } else {
+        out.push("")
+    }
+    let visible = filtered_picker_items(st)
+    let hdr_rows: u64 = 3u64
+    let list_max = if size.inner_height() > hdr_rows + 1u64 { size.inner_height() - hdr_rows - 1u64 } else { 1u64 }
+    if visible.is_empty() {
+        out.push("    ${paint(p, .Dim, "No matching items.")}")
+    } else {
+        let sel_idx = st.selected % visible.len()
+        let start = if visible.len() > list_max && sel_idx >= list_max {
+            sel_idx + 1u64 - list_max
+        } else {
+            0u64
+        }
+        let i = start
+        let shown: u64 = 0u64
+        loop {
+            if i >= visible.len() || shown >= list_max { break }
+            let sel = i == sel_idx
+            let lead = if sel { paint(p, .Accent, "  ▸ ") } else { "    " }
+            let lbl = if sel { paint(p, .BoldAccent, visible[i]) } else { visible[i].clone() }
+            out.push(clip_to_width("${lead}${lbl}", size.inner_width()))
+            i = i + 1u64
+            shown = shown + 1u64
+        }
+    }
+    let hint = if is_model {
+        "type to filter · up/down move · enter select · esc cancel"
+    } else {
+        "j/k move · enter select · esc cancel"
+    }
+    let final_rows = slice_with_footer(out, 0u64, size.inner_height(), "  ${paint(p, .Dim, hint)}")
     wrap_frame(final_rows, size, p)
 }
 
@@ -118,11 +169,46 @@ pub fn render_approval_overlay(st: ApprovalDialogState, size: Size, p: Palette) 
     out.push(titled_rule(paint(p, .Info, st.cmd.tool_name), "", iw, p))
 
     let detail_lines: Vec<str> = Vec.new()
-    if !st.cmd.description.is_empty() {
-        detail_lines.push("  ${paint(p, .Dim, st.cmd.description)}")
+    let wrap_w = if iw > 6u64 { iw - 6u64 } else { 12u64 }
+    if !st.cmd.description.is_empty() && st.cmd.description != st.cmd.command {
+        for dl in wrap_plain_lines(st.cmd.description, wrap_w) {
+            detail_lines.push("  ${paint(p, .Dim, dl)}")
+        }
     }
-    for ln in st.cmd.command.lines() {
-        detail_lines.push("  ${ln}")
+    if !st.cmd.preview.is_empty() {
+        detail_lines.push("")
+        for raw_ln in st.cmd.preview.lines() {
+            for ln in wrap_plain_lines(raw_ln, wrap_w) {
+                let styled = if ln.starts_with("+ ") {
+                    paint(p, .Success, ln)
+                } else if ln.starts_with("- ") {
+                    paint(p, .Error, ln)
+                } else if ln.starts_with("$ ") {
+                    paint(p, .BoldAccent, ln)
+                } else if ln.starts_with("Delete file:") {
+                    paint(p, .Error, ln)
+                } else if ln.starts_with("Write ") || ln.starts_with("Edit ") {
+                    paint(p, .Info, ln)
+                } else {
+                    ln.clone()
+                }
+                detail_lines.push("  ${styled}")
+            }
+        }
+    } else {
+        for raw_ln in st.cmd.command.lines() {
+            for ln in wrap_plain_lines(raw_ln, wrap_w) {
+                detail_lines.push("  ${ln}")
+            }
+        }
+    }
+    if st.cmd.tool_name == "bash" || st.cmd.tool_name == "BashTool" || st.cmd.tool_name == "shell" {
+        let risk = assess_bash_risk(st.cmd.command)
+        if !risk.is_empty() {
+            detail_lines.push("")
+            let r_role = if risk.starts_with("HIGH") { Role.Error } else { Role.Warning }
+            detail_lines.push("  ${paint(p, r_role, risk)}")
+        }
     }
     let detail_max = if size.inner_height() > 9u64 { size.inner_height() - 9u64 } else { 2u64 }
     let d_i = if st.scroll < detail_lines.len() { st.scroll } else { 0u64 }
@@ -157,6 +243,21 @@ priv fn push_opt(mut out: Vec<str>, p: Palette, sel: bool, key: str, label: str,
     let lr = if danger { Role.Error } else { Role.Success }
     let lbl = if sel { paint(p, lr, label) } else { label.clone() }
     out.push("${lead}${paint(p, .Info, key)}  ${lbl}  ${paint(p, .Dim, desc)}")
+}
+
+pub fn assess_bash_risk(cmd: str) -> str {
+    let lower = lower_ascii_str(cmd)
+    if lower.contains("rm -rf") || lower.contains("sudo ") || lower.contains("git push --force")
+        || lower.contains("git reset --hard") || lower.contains("chmod 777")
+        || lower.contains("mkfs") || lower.contains("dd if=") {
+        return "HIGH RISK — destructive or privileged shell command"
+    }
+    if lower.contains("rm ") || lower.contains("mv ") || lower.contains("git checkout")
+        || lower.contains("git reset") || lower.contains("git commit")
+        || lower.contains("chmod ") || lower.contains("chown ") {
+        return "MEDIUM RISK — modifies workspace or git state"
+    }
+    ""
 }
 
 priv fn slice_with_footer(lines: Vec<str>, scroll: u64, ih: u64, footer: str) -> Vec<str> {

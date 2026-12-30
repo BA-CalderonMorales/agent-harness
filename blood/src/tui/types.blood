@@ -109,6 +109,7 @@ pub struct PickerState {
     pub title: str,
     pub items: Vec<str>,
     pub selected: u64 = 0u64,
+    pub filter: str = "",
 }
 
 @derive(Eq, Show)
@@ -183,6 +184,8 @@ pub struct SessionListItem {
     pub turns: u64,
     pub msg_count: u64,
     pub updated_at: str,
+    pub title: str = "",
+    pub last_preview: str = "",
 }
 
 @derive(Eq, Show)
@@ -297,4 +300,5 @@ pub enum HostAction {
     ExportSession,
     SaveProjects,
     AssignActiveChat { project_id: str },
+    OpenModelPicker,
 }

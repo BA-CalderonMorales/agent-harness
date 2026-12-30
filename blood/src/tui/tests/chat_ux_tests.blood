@@ -159,3 +159,51 @@ test "unified Agent header wraps tools and prose; status bar is inset and clears
     let _ = step_key(mut st, .Char { text: "x" })
     assert st.status_flash.is_empty()
 }
+
+test "approval dialog renders rich diff preview and bash risk badge" {
+    let cmd = agent_harness.contracts.CommandInfo {
+        id: "e1", tool_name: "edit", display_name: "edit",
+        command: "{\"file_path\":\"hello.txt\",\"old_string\":\"Hello\",\"new_string\":\"Howdy\"}",
+        description: "Replace text in a file",
+        preview: "Edit hello.txt\n- Hello\n+ Howdy",
+        is_destructive: true,
+    }
+    let st = ApprovalDialogState { cmd }
+    let frame = render_approval_overlay(st, Size { cols: 80u64, rows: 24u64 }, plain_palette())
+    assert frame.contains("Edit hello.txt")
+    assert frame.contains("- Hello")
+    assert frame.contains("+ Howdy")
+    assert !frame.contains("old_string")
+
+    assert assess_bash_risk("rm -rf /tmp/foo").starts_with("HIGH")
+    assert assess_bash_risk("git checkout main").starts_with("MEDIUM")
+    assert assess_bash_risk("ls -la").is_empty()
+}
+
+test "session title extractor and filterable scrollable model picker" {
+    let sess = agent_harness.state.new_session("s1", "2026-12-30", "m")
+    sess.add_message(move agent_harness.contracts.Message.text_msg(.User, "Summarize README.md\nplease"), "")
+    sess.add_message(move agent_harness.contracts.Message.text_msg(.Assistant, "Here is the summary."), "")
+    assert extract_session_title(sess) == "Summarize README.md please"
+    assert extract_session_preview(sess) == "Here is the summary."
+
+    let items: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= 24u64 { break }
+        items.push("model-${i}")
+        i = i + 1u64
+    }
+    items.push("qwen3.5-dflash2-4b-FLM")
+    let cfg = agent_harness.config.default_config()
+    let st = new_tui_state(cfg, "/repo", false, Size { cols: 80u64, rows: 20u64 })
+    st.overlay = .ModelPicker { state: PickerState { title: "Select Model (25 available)", items, selected: 0u64, filter: "" } }
+    let _ = step_key(mut st, .Char { text: "d" })
+    let _ = step_key(mut st, .Char { text: "f" })
+    let _ = step_key(mut st, .Char { text: "l" })
+    let f = render_frame(st, Size { cols: 80u64, rows: 20u64 })
+    assert f.contains("qwen3.5-dflash2-4b-FLM")
+    assert !f.contains("model-0")
+    let _ = step_key(mut st, .Enter)
+    assert st.cfg.model == "qwen3.5-dflash2-4b-FLM"
+}
