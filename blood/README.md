@@ -2,7 +2,7 @@
 
 Std-only Blood (`blood 0.0.26`) port of `agent-harness` on branch `feat/blood-rewrite` (`main` is untouched at `b7c4dc9`).
 
-Zero external Blood dependencies — `package.blood` uses only `std.*`. Every non-test `.blood` source file is within the 400-line house budget (54/54 files).
+Zero external Blood dependencies — `package.blood` uses only `std.*`. Every non-test `.blood` source file is within the 400-line house budget (63/63 files).
 
 ## Feature Parity Matrix
 
@@ -13,11 +13,12 @@ Zero external Blood dependencies — `package.blood` uses only `std.*`. Every no
 | Session JSONL store | `internal/core/state/` | `src/state/` | Append-only JSONL, atomic rewrite, prefix lookup, auto-save/resume, Go v1/v2/v3 record compatibility |
 | Permissions & approval | `internal/runtime/permissions/`, `internal/interface/approval/` | `src/permissions/` | 5-layer stack (`deny > allow > ask > mode > tool`), wildcards, `merge_permission_decisions`, 3-denial fallback, `Approve`/`ApproveAll`/`Reject`/`RejectAll` caching |
 | Core agent loop | `internal/agent/loop/` | `src/loop/` | Multi-turn dispatch, fail-closed `AuditLog`, `MaxOutputTokens` doubling recovery, `PromptTooLong` reactive compaction, stale read-tool clearing, repetition guard with one-shot failed-read recovery, `CancelToken` |
-| Builtin workspace tools | `internal/runtime/tools/builtin/` | `src/tools/` | 8 real tools: `read`, `ls`, `glob`, `grep`, `write`, `edit`, `bash`, `todo_write` with workspace escape protection |
-| OpenAI HTTP & SSE client | `internal/runtime/llm/` | `src/http/` | Std-only HTTP/1.1 (`std.sys.Net` + `std.sys.Dns`), `curl --config -` stdin HTTPS fallback, `tools` schema & `role: "tool"` encoding, SSE streaming (`reasoning` + `reasoning_content` + indexed `tool_calls`) |
-| Slash commands, export & git | `internal/interface/commands/`, `internal/pkg/git/` | `src/commands/` | 29-command registry powering autocomplete & palette, redacted `text`/`markdown`/`json` export, `git` branch/diff/commit |
+| Builtin workspace tools | `internal/runtime/tools/builtin/` | `src/tools/` | 9 real tools: `read`, `ls`, `glob`, `grep`, `write`, `edit`, `delete` (`rm`/`delete_file`), `bash`, `todo_write` with workspace escape protection and LLM param aliases |
+| OpenAI HTTP & SSE client | `internal/runtime/llm/` | `src/http/` | Std-only HTTP/1.1 (`std.sys.Net` + `std.sys.Dns` + `std.sys.Poll`), incremental chunked SSE streaming (`Tick`/`ThinkingDelta`/`TextDelta` emitted as chunks arrive), `stream_options.include_usage`, `curl -N -i --config -` HTTPS fallback, `tools` schema & `role: "tool"` encoding |
+| Projects organization | — (new in Blood port) | `src/projects/` | Persistent `projects.json` (atomic `.tmp`+rename): create, rename, delete (keeps session files), assign/reassign chats across projects, lookup badges |
+| Slash commands, export & git | `internal/interface/commands/`, `internal/pkg/git/` | `src/commands/` | 31-command registry (`/projects`, `/project [new\|add\|remove]`, etc.) powering autocomplete & palette, redacted `text`/`markdown`/`json` export, `git` branch/diff/commit |
 | Headless CLI | `cmd/agent-harness/`, `internal/interface/cli/` | `src/cli/` | `--version`, `--help`, `--diagnose` (`ReadOnlyHost`), `setup [--models \| --test] [--json]`, `ask <prompt\|->`, `settings [list\|get\|set\|reset] [--json]` |
-| 5-tab TUI & journeys | `internal/interface/tui/` | `src/tui/` | Bordered frame with ANSI-aware `clip_to_width`, 4-tier degrading 5-tab bar (`Home`, `Chat`, `Sessions`, `Logs`, `Settings`), 20 Go truecolor themes, adaptive status bar, 4-beat loop track (`Ask → Plan → Review → Try`), collapsible tool cards, inline `/` dropdown, `Shift+Tab` mode ring, `ApprovalDialog` (with `Reject + Suggest`), `CommandPalette`, `ModelPicker`, `ProviderPicker`, `Help`, `reduced_motion`, synchronous algebraic-effect `InteractiveApprovalGate` |
+| 6-tab TUI & journeys | `internal/interface/tui/` | `src/tui/` | Bordered frame with ANSI-aware `clip_to_width`, 4-tier degrading 6-tab bar (`Home`, `Chat`, `Projects`, `Sessions`, `Logs`, `Settings`), 20 Go truecolor themes, adaptive status bar, Go-parity inset multi-line composer (no prompt glyph, `Alt+Enter`/`Ctrl+J` newline, shared cursor geometry, mode line below), live streaming repaints with spinner/elapsed/reasoning tail/`▍` caret, paired/grouped tool rows + `todo_write` checklist + `e` expand frame, active-only 4-beat track, `ProjectPicker`/`ProjectInput` overlays, cross-tab `m` store-to-project, `ApprovalDialog` (`Reject + Suggest` note propagation), `CommandPalette`, `ModelPicker`, `ProviderPicker`, `Help`, `reduced_motion` |
 
 Intentionally out of scope for std-only Blood: encrypted credential vault, MCP SDK, `glamour`, `yaml/v3`, mobile web client, and `android/`.
 
@@ -39,7 +40,7 @@ On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
 | Metric | Go (`./build/agent-harness`) | Blood (`./build/agent-harness-blood`) | Ratio |
 |---|---:|---:|---:|
-| Binary size | 20.77 MiB (21,782,793 B) | 1.49 MiB (1,559,000 B) | **13.97x smaller** |
+| Binary size | 20.77 MiB (21,782,793 B) | 1.8 MiB (release) | **~11.5x smaller** |
 | `--version` (median) | 10.96 ms | 0.45 ms | **24.12x faster** |
 | `--help` (median) | 11.69 ms | 0.49 ms | **24.05x faster** |
 | `--diagnose` (median) | 11.40 ms | 0.57 ms | **20.10x faster** |
@@ -58,8 +59,9 @@ On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
 ### Tests & Structure
 
-- `blood test`: **49/49 passed** across 3 consecutive runs (`0.305s` / `0.315s` / `0.308s`, 29 cached, 20 executed).
-- Blood file budget: **54/54** non-test source files ≤ 400 lines (Go currently has 11 TUI files over 400 lines).
+- `blood test`: **62/62 passed** (unit, contract, streaming/chunked, tool CRUD, Chat UX/composer, and 6-tab `Projects` journeys).
+- Live PTY verification: chunked HTTP/1.1 SSE multi-turn tool loop exercised `write` → `read` → `grep` → `edit` → `delete` end-to-end inside the real TUI, plus creating a project and persisting `projects.json`.
+- Blood file budget: **63/63** non-test source files ≤ 400 lines (Go currently has 11 TUI files over 400 lines).
 
 ## Key Learnings for Go Backport
 

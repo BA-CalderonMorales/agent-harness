@@ -51,10 +51,21 @@ pub fn push_json_escaped(mut out: std.bytes.Bytes, s: str) {
         else if b == 10u8 { out.push_str("\\n") }
         else if b == 13u8 { out.push_str("\\r") }
         else if b == 9u8 { out.push_str("\\t") }
+        else if b < 32u8 {
+            let hi = hex_digit(b / 16u8)
+            let lo = hex_digit(b % 16u8)
+            out.push_str("\\u00")
+            out.push_byte(hi)
+            out.push_byte(lo)
+        }
         else { out.push_byte(b) }
         i = i + 1u64
     }
     out.push_byte(34u8)
+}
+
+priv fn hex_digit(v: u8) -> u8 {
+    if v < 10u8 { 48u8 + v } else { 87u8 + v }
 }
 
 pub fn encode_header(s: Session) -> str {
