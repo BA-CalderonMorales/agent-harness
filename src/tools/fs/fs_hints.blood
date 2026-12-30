@@ -1,0 +1,191 @@
+namespace agent_harness.tools
+
+pub const EDIT_HINT_MAX_CHARS: u64 = 1200u64
+
+priv fn lower_ascii_hint(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+        i = i + 1u64
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn pick_anchor(old_s: str) -> str {
+    let first = ""
+    let longest = ""
+    for raw in old_s.lines() {
+        let t = raw.trim()
+        if t.is_empty() { continue }
+        if first.is_empty() { first = t.clone() }
+        if t.len() > longest.len() { longest = t.clone() }
+    }
+    if first.len() >= 4u64 { first } else { longest }
+}
+
+priv fn find_best_line(lines: Vec<str>, anchor_low: str) -> Option<u64> {
+    if anchor_low.is_empty() { return .None }
+    let i: u64 = 0u64
+    loop {
+        if i >= lines.len() { break }
+        let lt = lower_ascii_hint(lines[i].trim())
+        if !lt.is_empty() && (lt.contains(anchor_low) || (lt.len() >= 4u64 && anchor_low.contains(lt))) {
+            return .Some(i)
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+// Returns a concise line-numbered snippet around the closest matching region
+// so small local models recover from edit mismatches in one turn.
+pub fn edit_not_found_hint(file_path: str, text: str, old_s: str) -> str {
+    let lines = text.lines()
+    if lines.is_empty() {
+        return "old_string not found in ${file_path} (file is empty)"
+    }
+    let anchor = lower_ascii_hint(pick_anchor(old_s))
+    let (start, end_excl) = match find_best_line(lines, anchor) {
+        .Some(idx) => {
+            let s = if idx > 4u64 { idx - 4u64 } else { 0u64 }
+            let e = s + 10u64
+            if e > lines.len() { e = lines.len() }
+            (s, e)
+        },
+        .None => {
+            let e = if lines.len() > 12u64 { 12u64 } else { lines.len() }
+            (0u64, e)
+        },
+    }
+    let snippet_lines: Vec<str> = Vec.new()
+    let i = start
+    loop {
+        if i >= end_excl { break }
+        snippet_lines.push("${i + 1u64}| ${lines[i]}")
+        i = i + 1u64
+    }
+    let snippet = std.text.join(snippet_lines, "\n")
+    if snippet.len() > EDIT_HINT_MAX_CHARS {
+        let cut = snippet.floor_char_boundary(EDIT_HINT_MAX_CHARS)
+        snippet = "${snippet[0..cut]}\n..."
+    }
+    "old_string not found in ${file_path}. Closest lines:\n${snippet}"
+}
+
+pub fn edit_multi_match_lines(text: str, old_s: str) -> str {
+    if old_s.is_empty() { return "" }
+    let line_nums: Vec<str> = Vec.new()
+    let total: u64 = 0u64
+    let pos: u64 = 0u64
+    loop {
+        if pos >= text.len() { break }
+        let idx_opt: Option<u64> = try { .Some(text.find_from(old_s, pos)?) } catch { std.NotFound => .None }
+        if idx_opt is .Some(idx) {
+            total = total + 1u64
+            if line_nums.len() < 8u64 {
+                let ln: u64 = 1u64
+                let k: u64 = 0u64
+                loop {
+                    if k >= idx { break }
+                    if text.byte(k) == 10u8 { ln = ln + 1u64 }
+                    k = k + 1u64
+                }
+                line_nums.push("${ln}")
+            }
+            pos = idx + old_s.len()
+        } else {
+            break
+        }
+    }
+    if line_nums.is_empty() { return "" }
+    let joined = std.text.join(line_nums, ", ")
+    if total > 8u64 {
+        "lines ${joined}, ..."
+    } else {
+        "lines ${joined}"
+    }
+}
+
+priv fn file_ext(name: str) -> str {
+    let dot_opt: Option<u64> = try { .Some(name.rfind(".")?) } catch { std.NotFound => .None }
+    match dot_opt {
+        .Some(idx) if idx > 0u64 && idx + 1u64 < name.len() => lower_ascii_hint(name[(idx + 1u64)..name.len()].clone()),
+        _ => "",
+    }
+}
+
+priv fn file_stem_prefix(name: str) -> str {
+    let low = lower_ascii_hint(name)
+    if low.len() >= 3u64 { low[0..3u64].clone() } else { low }
+}
+
+priv fn is_hint_ignored(name: str) -> bool {
+    name == ".git" || name == "__pycache__" || name == "node_modules" || name == ".blood-store"
+}
+
+// Suggests up to 8 sibling files inside the workspace when read fails on a typo'd path.
+pub fn nearby_file_hint(cwd: str, file_path: str) -> str needs { std.sys.Fs } {
+    let full_res: Result<str, str> = try {
+        .Ok(resolve_workspace_path(cwd, file_path)?)
+    } catch {
+        agent_harness.contracts.ToolError { .. } => .Err(""),
+    }
+    let full = match full_res {
+        .Ok(p) => p,
+        .Err(_) => return "",
+    }
+    let parent_res: Result<str, str> = try {
+        .Ok(std.path.parent(full)?)
+    } catch {
+        std.NotFound => .Err(""),
+    }
+    let parent_dir = match parent_res {
+        .Ok(d) if !d.is_empty() => d,
+        _ => return "",
+    }
+    // Verify parent stays within workspace root.
+    if (try resolve_workspace_path(cwd, parent_dir)).is_err() {
+        return ""
+    }
+    let entries_res: Result<Vec<std.sys.DirEntry>, str> = try {
+        .Ok(std.sys.Fs.list(parent_dir)?)
+    } catch {
+        std.sys.IoError { .. } => .Err(""),
+    }
+    let entries = match entries_res {
+        .Ok(list) => list,
+        .Err(_) => return "",
+    }
+    let req_name = base_name(full)
+    let req_ext = file_ext(req_name)
+    let req_pref = file_stem_prefix(req_name)
+    let priority: Vec<str> = Vec.new()
+    let others: Vec<str> = Vec.new()
+    for e in entries {
+        if is_hint_ignored(e.name) { continue }
+        let label = if e.kind == .Dir { "${e.name}/" } else { e.name.clone() }
+        let matches_ext = !req_ext.is_empty() && e.kind != .Dir && file_ext(e.name) == req_ext
+        let matches_pref = !req_pref.is_empty() && lower_ascii_hint(e.name).starts_with(req_pref)
+        if matches_ext || matches_pref {
+            priority.push(label)
+        } else {
+            others.push(label)
+        }
+    }
+    priority.sort()
+    others.sort()
+    let picked: Vec<str> = Vec.new()
+    for p in priority {
+        if picked.len() >= 8u64 { break }
+        picked.push(p.clone())
+    }
+    for o in others {
+        if picked.len() >= 8u64 { break }
+        picked.push(o.clone())
+    }
+    if picked.is_empty() { return "" }
+    "; nearby files: ${std.text.join(picked, ", ")}"
+}
