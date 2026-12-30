@@ -1,6 +1,6 @@
 namespace agent_harness.tools
 
-pub const WEB_USER_AGENT: str = "agent-harness/0.4 (+https://github.com/BA-CalderonMorales/agent-harness)"
+pub const WEB_USER_AGENT: str = "agent-harness/0.5 (+https://github.com/BA-CalderonMorales/agent-harness)"
 pub const WEB_DEFAULT_MAX_CHARS: u64 = 8000u64
 pub const WEB_MAX_CHARS_CAP: u64 = 16000u64
 pub const WEB_DEFAULT_MAX_RESULTS: u64 = 5u64

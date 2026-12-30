@@ -170,6 +170,17 @@ pub fn tool_web_search(input_json: str) -> agent_harness.contracts.ToolOutcome n
     let sources: Vec<str> = Vec.new()
     let errs: Vec<str> = Vec.new()
 
+    if is_weather_query(query) && topic.lower().trim() != "news" {
+        match try_fetch_open_meteo_weather(query) {
+            .Ok(wres) => {
+                if !wres.is_empty() {
+                    return search_outcome_or_empty(query, "Open-Meteo", wres)
+                }
+            },
+            .Err(e) => errs.push("Open-Meteo: ${e}"),
+        }
+    }
+
     if query_wants_news(query, topic) {
         run_rss_step("Bing News RSS", query, bing_news, max_res, mut combined, mut sources, mut errs)
         if combined.len() < max_res {
