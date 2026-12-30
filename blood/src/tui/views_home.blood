@@ -14,17 +14,17 @@ pub fn render_home_view(state: TuiState, width: u64, height: u64) -> Vec<str> {
 
     let qa_lines: Vec<str> = Vec.new()
     qa_lines.push(paint(p, .BoldText, "Quick Actions"))
-    qa_lines.push(action_row(p, state.home_cursor == 0u64, "n", "New chat", "Start a fresh conversation"))
-    qa_lines.push(action_row(p, state.home_cursor == 1u64, "e", "Export session", "Save redacted transcript"))
-    qa_lines.push(action_row(p, state.home_cursor == 2u64, "p", "Switch provider", "Local or hosted endpoint"))
+    qa_lines.push(action_row(p, state.home_cursor == 0u64, "n", "New chat", "Start a fresh chat"))
+    qa_lines.push(action_row(p, state.home_cursor == 1u64, "e", "Export session", "Redacted transcript"))
+    qa_lines.push(action_row(p, state.home_cursor == 2u64, "p", "Switch provider", "Local or hosted LLM"))
 
     let proj_n = state.projects.projects.len()
     let stored_n = agent_harness.projects.total_organized_chats(state.projects)
     let ws_lines: Vec<str> = Vec.new()
     ws_lines.push(paint(p, .BoldText, "Workspace"))
-    ws_lines.push("${paint(p, .Dim, "mode     ")} ${state.agent_mode.as_str()} (${state.cfg.permission_mode.as_str()} / ${state.approval_state.mode.as_str()})")
-    ws_lines.push("${paint(p, .Dim, "theme    ")} ${state.theme_name}  ${paint(p, .Dim, "effort")} ${if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }}")
-    ws_lines.push("${paint(p, .Dim, "projects ")} ${proj_n} · ${stored_n} stored  ${paint(p, .Dim, "audit")} ${state.audit_log.len()}")
+    ws_lines.push("${paint(p, .Dim, "mode     ")} ${state.agent_mode.as_str()} (${state.cfg.permission_mode.as_str()})")
+    ws_lines.push("${paint(p, .Dim, "approval ")} ${state.approval_state.mode.as_str()}  ${paint(p, .Dim, "effort")} ${if state.cfg.effort.is_empty() { "medium" } else { state.cfg.effort }}")
+    ws_lines.push("${paint(p, .Dim, "projects ")} ${proj_n} · ${stored_n} stored  ${paint(p, .Dim, "theme")} ${state.theme_name}")
 
     if iw >= 86u64 {
         let left_w = iw / 2u64 - 1u64

@@ -2,7 +2,7 @@
 
 Std-only Blood (`blood 0.0.26`) port of `agent-harness` on branch `feat/blood-rewrite` (`main` is untouched at `b7c4dc9`).
 
-Zero external Blood dependencies — `package.blood` uses only `std.*`. Every non-test `.blood` source file is within the 400-line house budget (63/63 files).
+Zero external Blood dependencies — `package.blood` uses only `std.*`. Every non-test `.blood` source file is within the 400-line house budget (65/65 files).
 
 ## Feature Parity Matrix
 
@@ -18,7 +18,7 @@ Zero external Blood dependencies — `package.blood` uses only `std.*`. Every no
 | Projects organization | — (new in Blood port) | `src/projects/` | Persistent `projects.json` (atomic `.tmp`+rename): create, rename, delete (keeps session files), assign/reassign chats across projects, lookup badges |
 | Slash commands, export & git | `internal/interface/commands/`, `internal/pkg/git/` | `src/commands/` | 31-command registry (`/projects`, `/project [new\|add\|remove]`, etc.) powering autocomplete & palette, redacted `text`/`markdown`/`json` export, `git` branch/diff/commit |
 | Headless CLI | `cmd/agent-harness/`, `internal/interface/cli/` | `src/cli/` | `--version`, `--help`, `--diagnose` (`ReadOnlyHost`), `setup [--models \| --test] [--json]`, `ask <prompt\|->`, `settings [list\|get\|set\|reset] [--json]` |
-| 6-tab TUI & journeys | `internal/interface/tui/` | `src/tui/` | Bordered frame with ANSI-aware `clip_to_width`, 4-tier degrading 6-tab bar (`Home`, `Chat`, `Projects`, `Sessions`, `Logs`, `Settings`), 20 Go truecolor themes, adaptive status bar, Go-parity inset multi-line composer (no prompt glyph, `Alt+Enter`/`Ctrl+J` newline, shared cursor geometry, mode line below), live streaming repaints with spinner/elapsed/reasoning tail/`▍` caret, paired/grouped tool rows + `todo_write` checklist + `e` expand frame, active-only 4-beat track, `ProjectPicker`/`ProjectInput` overlays, cross-tab `m` store-to-project, `ApprovalDialog` (`Reject + Suggest` note propagation), `CommandPalette`, `ModelPicker`, `ProviderPicker`, `Help`, `reduced_motion` |
+| 6-tab TUI & journeys | `internal/interface/tui/` | `src/tui/` | Bordered frame with ANSI-aware `clip_to_width`, 4-tier degrading 6-tab bar (`Home`, `Chat`, `Projects`, `Sessions`, `Logs`, `Settings`), 20 Go truecolor themes, inset adaptive status bar, 2-column `Home` dashboard, Go-parity inset multi-line composer (no prompt glyph, `Alt+Enter`/`Ctrl+J` newline, shared cursor geometry, priority mode line), live streaming repaints with spinner/elapsed/reasoning tail/`▍` caret, unified `Agent` turn bubbles with paired/grouped tool rows + `todo_write` checklist + `e` expand frame, active-only 4-beat track, rich `ApprovalDialog` diff previews + bash risk badge + `Reject + Suggest` note propagation, master-detail `Sessions` with human titles/previews, aligned `Logs` table with `f` filter (`all`/`denies/errors`/`tool runs`), categorized `Settings` with bottom rationale panel, live filterable `ModelPicker`, `Projects` tab with `ProjectPicker`/`ProjectInput` overlays & cross-tab `m` store-to-project, `CommandPalette`, `ProviderPicker`, `Help`, `reduced_motion` |
 
 Intentionally out of scope for std-only Blood: encrypted credential vault, MCP SDK, `glamour`, `yaml/v3`, mobile web client, and `android/`.
 
@@ -40,7 +40,7 @@ On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
 | Metric | Go (`./build/agent-harness`) | Blood (`./build/agent-harness-blood`) | Ratio |
 |---|---:|---:|---:|
-| Binary size | 20.77 MiB (21,782,793 B) | 1.8 MiB (release) | **~11.5x smaller** |
+| Binary size | 20.77 MiB (21,782,793 B) | 1.9 MiB (release) | **~10.9x smaller** |
 | `--version` (median) | 10.96 ms | 0.45 ms | **24.12x faster** |
 | `--help` (median) | 11.69 ms | 0.49 ms | **24.05x faster** |
 | `--diagnose` (median) | 11.40 ms | 0.57 ms | **20.10x faster** |
@@ -59,9 +59,9 @@ On this host, Blood is installed at `/home/bmoe/.blood/bin/blood`.
 
 ### Tests & Structure
 
-- `blood test`: **62/62 passed** (unit, contract, streaming/chunked, tool CRUD, Chat UX/composer, and 6-tab `Projects` journeys).
-- Live PTY verification: chunked HTTP/1.1 SSE multi-turn tool loop exercised `write` → `read` → `grep` → `edit` → `delete` end-to-end inside the real TUI, plus creating a project and persisting `projects.json`.
-- Blood file budget: **63/63** non-test source files ≤ 400 lines (Go currently has 11 TUI files over 400 lines).
+- `blood test`: **67/67 passed** (unit, contract, streaming/chunked, tool CRUD, Chat UX/composer/bubbles, approval diff previews, live model picker filtering, and all 6 polished tab journeys).
+- Live `qwen3.5-dflash2-4b-FLM` tmux verification: multi-turn `ls`/`read`/`write`/`edit` (`Reject + Suggest`)/`delete`, live 24-model Lemonade `ModelPicker`, `Projects` CRUD/storage, master-detail `Sessions`, filtered `Logs`, and categorized `Settings`.
+- Blood file budget: **65/65** non-test source files ≤ 400 lines (Go currently has 11 TUI files over 400 lines).
 
 ## Key Learnings for Go Backport
 
