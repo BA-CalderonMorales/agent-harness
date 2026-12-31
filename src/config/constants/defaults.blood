@@ -1,6 +1,6 @@
 namespace agent_harness.config
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.5.1"
 pub const DEFAULT_LEMONADE_ENDPOINT: str = "http://127.0.0.1:13305/v1"
 pub const DEFAULT_LEMONADE_MODEL: str = "gemma4-it-12b-FLM"
 pub const DEFAULT_TAGLINE: str = "Your workspace. Your models. Your way."

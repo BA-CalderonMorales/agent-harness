@@ -1,6 +1,6 @@
 # Installation Guide
 
-Installation instructions for Agent Harness (`v0.5.0`, std-only Blood).
+Installation instructions for Agent Harness (`v0.5.1`, std-only Blood).
 
 ## Quick Install
 

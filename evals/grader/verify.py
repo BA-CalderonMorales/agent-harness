@@ -17,7 +17,15 @@ def isolated_verify(base, workspace, case, before, resource_limits=None):
         for name in dirs + files:
             path = Path(root) / name
             import stat
-            if path.is_symlink() or not (stat.S_ISREG(path.stat().st_mode) or stat.S_ISDIR(path.stat().st_mode)):
+            try:
+                is_link = path.is_symlink()
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                # Transient git lock files (e.g. .git/index.lock) can disappear as a child exits.
+                if name == "index.lock" and ".git" in path.parts:
+                    continue
+                raise
+            if is_link or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                 return {"checks": {"no_symlinks": False}, "changed_files": [], "test_run": None}
     with tempfile.TemporaryDirectory(prefix="ah-private-grader-") as directory:
         target = Path(directory) / "workspace"
