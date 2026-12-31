@@ -3,7 +3,7 @@
 ## Current Shape
 
 - Root `package.blood` defines the std-only Blood (`0.0.26+`) package
-  `agent_harness` at version `0.5.0` with `src: "src"` and zero external
+  `agent_harness` at version `0.5.1` with `src: "src"` and zero external
   dependencies.
 - `src/` is organized by clear top-level domains and subdomains:
   - `src/app/` entrypoint (`main.blood`) and benchmarks (`bench.blood`)

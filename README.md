@@ -13,7 +13,7 @@
 > [NVIDIA OpenShell](docs/guides/openshell.md) (optional, Linux/macOS/WSL 2).
 
 [![Blood](https://img.shields.io/badge/Blood-0.0.26%20std--only-b12222.svg?style=flat-square)](https://blood-lang.org/)
-[![Version](https://img.shields.io/badge/version-0.5.0-blue.svg?style=flat-square)](package.blood)
+[![Version](https://img.shields.io/badge/version-0.5.1-blue.svg?style=flat-square)](package.blood)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![Docs](https://img.shields.io/badge/docs-latest-blue.svg?style=flat-square)](docs/index.md)
 [![CI](https://img.shields.io/github/actions/workflow/status/BA-CalderonMorales/agent-harness/ci.yml?style=flat-square)](https://github.com/BA-CalderonMorales/agent-harness/actions/workflows/ci.yml)
@@ -26,7 +26,7 @@
 
 ## Install
 
-Agent Harness v0.5.0 is built with **std-only Blood** (`package.blood` has zero
+Agent Harness v0.5.1 is built with **std-only Blood** (`package.blood` has zero
 external dependencies). Install the Blood toolchain and build from source:
 
 ```bash
@@ -150,7 +150,7 @@ coding agents can navigate straight to a concept. Every non-test `.blood` file
 is capped at 400 lines, enforced strictly by `make verify`.
 
 ```text
-package.blood                # std-only manifest (version 0.5.0, src: "src")
+package.blood                # std-only manifest (version 0.5.1, src: "src")
 src/
 ├── app/                     # entrypoint (main.blood) and release benchmarks
 ├── contracts/

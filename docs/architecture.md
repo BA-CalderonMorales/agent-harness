@@ -28,7 +28,7 @@ implementation stays preserved in git history at tag `v0.4.8`.
 |---|---|
 | `src/app/` | Entrypoint (`main.blood`) and release micro-benchmarks (`bench.blood`). |
 | `src/contracts/` | Algebraic effect signatures (`effects/`) and shared types/`CancelToken` (`structs/`). |
-| `src/config/` | Layered YAML/JSON config, env pins, defaults (`VERSION = "0.5.0"`), atomic user settings save. |
+| `src/config/` | Layered YAML/JSON config, env pins, defaults (`VERSION = "0.5.1"`), atomic user settings save. |
 | `src/state/` | Append-only JSONL session store, atomic rewrite, resume, legacy v1/v2/v3 compatibility. |
 | `src/projects/` | Persistent `projects.json` for creating, renaming, deleting, and assigning chats. |
 | `src/hardware/` | CPU/GPU/NPU/RAM detection (`ReadOnlyHost`) and model-fit ranking. |
